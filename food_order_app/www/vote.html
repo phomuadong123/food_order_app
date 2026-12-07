@@ -13,6 +13,7 @@
         </div>
 </header>
 <link rel="stylesheet" href="/css/vote.css?v={{ frappe.utils.generate_hash(8) }}">
+<link rel="stylesheet" href="/assets/food_order_app/css/lunch_extensions_vote.css?v={{ frappe.utils.generate_hash(8) }}">
 {% endblock %}
 
 {% block page_content %}
@@ -27,6 +28,7 @@
         <div class="vote-header-status">
             <h1 id="order-status" style="margin: 10px 0 0 0;"></h1><h1 id="deadline" style="margin: 0;"></h1>
         </div>
+        <aside id="lunch-extension-root" aria-live="polite"></aside>
     </div>
 
     <div class="vote-header-bottom">
@@ -116,6 +118,7 @@
     </div>
 </div>
 <script src="/js/vote.js"></script>
+<script src="/assets/food_order_app/js/lunch_extensions_vote.js?v={{ frappe.utils.generate_hash(8) }}"></script>
 <script>
 
     frappe.ready(async function () {

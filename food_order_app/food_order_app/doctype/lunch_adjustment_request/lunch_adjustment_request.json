@@ -1,0 +1,151 @@
+{
+    "actions": [],
+    "allow_rename": 0,
+    "creation": "2026-12-05 00:00:00.000000",
+    "doctype": "DocType",
+    "engine": "InnoDB",
+    "field_order": [
+        "source",
+        "request_type",
+        "status",
+        "idempotency_key",
+        "session",
+        "target_zalo_user",
+        "menu_item",
+        "quantity",
+        "reason",
+        "selected_orders",
+        "requested_identity",
+        "requested_at",
+        "processed_by",
+        "processed_at",
+        "rejection_reason",
+        "operation_result"
+    ],
+    "fields": [
+        {
+            "fieldname": "source",
+            "fieldtype": "Select",
+            "in_list_view": 1,
+            "label": "Source",
+            "options": "User Request\nAdmin Direct",
+            "reqd": 1
+        },
+        {
+            "fieldname": "request_type",
+            "fieldtype": "Select",
+            "in_list_view": 1,
+            "label": "Request Type",
+            "options": "Supplement\nCancellation",
+            "reqd": 1
+        },
+        {
+            "fieldname": "status",
+            "fieldtype": "Select",
+            "in_list_view": 1,
+            "label": "Status",
+            "options": "Pending\nProcessing\nApproved\nRejected\nSuperseded",
+            "reqd": 1
+        },
+        {
+            "fieldname": "idempotency_key",
+            "fieldtype": "Data",
+            "in_list_view": 1,
+            "label": "Idempotency Key",
+            "reqd": 1,
+            "unique": 1
+        },
+        {
+            "fieldname": "session",
+            "fieldtype": "Link",
+            "in_list_view": 1,
+            "label": "Lunch Session",
+            "options": "Lunch Session",
+            "reqd": 1
+        },
+        {
+            "fieldname": "target_zalo_user",
+            "fieldtype": "Link",
+            "in_list_view": 1,
+            "label": "Target Zalo User",
+            "options": "Zalo User Map",
+            "reqd": 1
+        },
+        {
+            "fieldname": "menu_item",
+            "fieldtype": "Link",
+            "label": "Lunch Menu Item",
+            "options": "Lunch Menu Item"
+        },
+        {
+            "default": "1",
+            "fieldname": "quantity",
+            "fieldtype": "Int",
+            "label": "Quantity"
+        },
+        {
+            "fieldname": "reason",
+            "fieldtype": "Small Text",
+            "label": "Requester Reason"
+        },
+        {
+            "fieldname": "selected_orders",
+            "fieldtype": "Table",
+            "label": "Selected Orders",
+            "options": "Lunch Adjustment Request Order"
+        },
+        {
+            "fieldname": "requested_identity",
+            "fieldtype": "Link",
+            "label": "Requester Identity",
+            "options": "Lunch Extension Identity"
+        },
+        {
+            "fieldname": "requested_at",
+            "fieldtype": "Datetime",
+            "label": "Requested At",
+            "read_only": 1
+        },
+        {
+            "fieldname": "processed_by",
+            "fieldtype": "Link",
+            "label": "Processed By",
+            "options": "User",
+            "read_only": 1
+        },
+        {
+            "fieldname": "processed_at",
+            "fieldtype": "Datetime",
+            "label": "Processed At",
+            "read_only": 1
+        },
+        {
+            "fieldname": "rejection_reason",
+            "fieldtype": "Small Text",
+            "label": "Rejection Reason",
+            "read_only": 1
+        },
+        {
+            "fieldname": "operation_result",
+            "fieldtype": "JSON",
+            "label": "Operation Result",
+            "read_only": 1
+        }
+    ],
+    "module": "Food Order App",
+    "name": "Lunch Adjustment Request",
+    "permissions": [
+        {
+            "read": 1,
+            "report": 1,
+            "role": "System Manager"
+        },
+        {
+            "read": 1,
+            "report": 1,
+            "role": "Lunch Management"
+        }
+    ],
+    "sort_field": "creation",
+    "sort_order": "DESC"
+}

@@ -1,0 +1,98 @@
+{
+    "actions": [],
+    "allow_rename": 0,
+    "creation": "2026-12-05 00:00:00.000000",
+    "doctype": "DocType",
+    "engine": "InnoDB",
+    "field_order": [
+        "event",
+        "status",
+        "adjustment_request",
+        "recipient_type",
+        "recipient_zalo_user",
+        "recipient_role",
+        "dedupe_key",
+        "created_at",
+        "payload"
+    ],
+    "fields": [
+        {
+            "fieldname": "event",
+            "fieldtype": "Data",
+            "in_list_view": 1,
+            "label": "Event",
+            "reqd": 1
+        },
+        {
+            "fieldname": "status",
+            "fieldtype": "Select",
+            "in_list_view": 1,
+            "label": "Status",
+            "options": "Mocked\nDelivered\nFailed",
+            "reqd": 1
+        },
+        {
+            "fieldname": "adjustment_request",
+            "fieldtype": "Link",
+            "label": "Adjustment Request",
+            "options": "Lunch Adjustment Request",
+            "reqd": 1
+        },
+        {
+            "fieldname": "recipient_type",
+            "fieldtype": "Select",
+            "in_list_view": 1,
+            "label": "Recipient Type",
+            "options": "Zalo User\nRole",
+            "reqd": 1
+        },
+        {
+            "fieldname": "recipient_zalo_user",
+            "fieldtype": "Link",
+            "label": "Recipient Zalo User",
+            "options": "Zalo User Map"
+        },
+        {
+            "fieldname": "recipient_role",
+            "fieldtype": "Link",
+            "label": "Recipient Role",
+            "options": "Role"
+        },
+        {
+            "fieldname": "dedupe_key",
+            "fieldtype": "Data",
+            "label": "Dedupe Key",
+            "reqd": 1,
+            "unique": 1
+        },
+        {
+            "fieldname": "created_at",
+            "fieldtype": "Datetime",
+            "in_list_view": 1,
+            "label": "Created At",
+            "reqd": 1
+        },
+        {
+            "fieldname": "payload",
+            "fieldtype": "JSON",
+            "label": "Payload",
+            "reqd": 1
+        }
+    ],
+    "module": "Food Order App",
+    "name": "Lunch Adjustment Notification",
+    "permissions": [
+        {
+            "read": 1,
+            "report": 1,
+            "role": "System Manager"
+        },
+        {
+            "read": 1,
+            "report": 1,
+            "role": "Lunch Management"
+        }
+    ],
+    "sort_field": "creation",
+    "sort_order": "DESC"
+}

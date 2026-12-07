@@ -1,0 +1,23 @@
+{
+    "actions": [],
+    "allow_rename": 0,
+    "creation": "2026-12-05 00:00:00.000000",
+    "doctype": "DocType",
+    "engine": "InnoDB",
+    "field_order": [
+        "lunch_order"
+    ],
+    "fields": [
+        {
+            "fieldname": "lunch_order",
+            "fieldtype": "Link",
+            "in_list_view": 1,
+            "label": "Lunch Order",
+            "options": "Lunch Order",
+            "reqd": 1
+        }
+    ],
+    "istable": 1,
+    "module": "Food Order App",
+    "name": "Lunch Adjustment Request Order"
+}

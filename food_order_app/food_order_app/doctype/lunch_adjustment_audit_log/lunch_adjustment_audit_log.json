@@ -1,0 +1,108 @@
+{
+    "actions": [],
+    "allow_rename": 0,
+    "creation": "2026-12-05 00:00:00.000000",
+    "doctype": "DocType",
+    "engine": "InnoDB",
+    "field_order": [
+        "action",
+        "outcome",
+        "actor",
+        "target_zalo_user",
+        "session",
+        "adjustment_request",
+        "lunch_order",
+        "transaction",
+        "idempotency_key",
+        "occurred_at",
+        "details"
+    ],
+    "fields": [
+        {
+            "fieldname": "action",
+            "fieldtype": "Data",
+            "in_list_view": 1,
+            "label": "Action",
+            "reqd": 1
+        },
+        {
+            "fieldname": "outcome",
+            "fieldtype": "Select",
+            "in_list_view": 1,
+            "label": "Outcome",
+            "options": "Succeeded\nRejected\nSuperseded",
+            "reqd": 1
+        },
+        {
+            "fieldname": "actor",
+            "fieldtype": "Link",
+            "in_list_view": 1,
+            "label": "Actor",
+            "options": "User",
+            "reqd": 1
+        },
+        {
+            "fieldname": "target_zalo_user",
+            "fieldtype": "Link",
+            "label": "Target Zalo User",
+            "options": "Zalo User Map"
+        },
+        {
+            "fieldname": "session",
+            "fieldtype": "Link",
+            "label": "Lunch Session",
+            "options": "Lunch Session"
+        },
+        {
+            "fieldname": "adjustment_request",
+            "fieldtype": "Link",
+            "label": "Adjustment Request",
+            "options": "Lunch Adjustment Request"
+        },
+        {
+            "fieldname": "lunch_order",
+            "fieldtype": "Link",
+            "label": "Lunch Order",
+            "options": "Lunch Order"
+        },
+        {
+            "fieldname": "transaction",
+            "fieldtype": "Link",
+            "label": "Transaction",
+            "options": "Transaction"
+        },
+        {
+            "fieldname": "idempotency_key",
+            "fieldtype": "Data",
+            "label": "Idempotency Key"
+        },
+        {
+            "fieldname": "occurred_at",
+            "fieldtype": "Datetime",
+            "in_list_view": 1,
+            "label": "Occurred At",
+            "reqd": 1
+        },
+        {
+            "fieldname": "details",
+            "fieldtype": "JSON",
+            "label": "Details"
+        }
+    ],
+    "module": "Food Order App",
+    "name": "Lunch Adjustment Audit Log",
+    "permissions": [
+        {
+            "read": 1,
+            "report": 1,
+            "role": "System Manager"
+        },
+        {
+            "read": 1,
+            "report": 1,
+            "role": "Lunch Management"
+        }
+    ],
+    "sort_field": "creation",
+    "sort_order": "DESC"
+}

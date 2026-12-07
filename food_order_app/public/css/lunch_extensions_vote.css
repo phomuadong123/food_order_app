@@ -1,0 +1,127 @@
+#lunch-extension-root {
+    margin-left: auto;
+    max-width: 360px;
+    width: 100%;
+}
+
+#lunch-extension-root .lunch-extension-widget {
+    background: #f6f9ff;
+    border: 1px solid #cddcf5;
+    border-radius: 10px;
+    color: #16325c;
+    font-size: 13px;
+    margin: 8px 0;
+    padding: 12px;
+}
+
+#lunch-extension-root .lunch-extension-title {
+    font-size: 14px;
+    font-weight: 700;
+    margin: 0 0 8px;
+}
+
+#lunch-extension-root .lunch-extension-stats {
+    display: grid;
+    gap: 4px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    margin: 0 0 8px;
+}
+
+#lunch-extension-root .lunch-extension-action {
+    background: #0b65c2;
+    border: 0;
+    border-radius: 6px;
+    color: #fff;
+    cursor: pointer;
+    margin: 4px 4px 4px 0;
+    padding: 7px 10px;
+}
+
+#lunch-extension-root .lunch-extension-action[disabled] {
+    cursor: not-allowed;
+    opacity: .6;
+}
+
+#lunch-extension-root .lunch-extension-form {
+    border-top: 1px solid #dbe6f7;
+    display: grid;
+    gap: 7px;
+    margin-top: 10px;
+    padding-top: 10px;
+}
+
+#lunch-extension-root .lunch-extension-form label {
+    font-weight: 600;
+}
+
+#lunch-extension-root .lunch-extension-form input,
+#lunch-extension-root .lunch-extension-form select,
+#lunch-extension-root .lunch-extension-form textarea {
+    border: 1px solid #9fb5d6;
+    border-radius: 5px;
+    box-sizing: border-box;
+    min-height: 32px;
+    padding: 5px;
+    width: 100%;
+}
+
+#lunch-extension-root .lunch-extension-manager {
+    border-top: 1px solid #dbe6f7;
+    margin-top: 12px;
+    padding-top: 10px;
+}
+
+#lunch-extension-root .lunch-extension-manager-toolbar,
+#lunch-extension-root .lunch-extension-pending-item {
+    align-items: center;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 8px;
+}
+
+#lunch-extension-root .lunch-extension-manager-field {
+    display: grid;
+    gap: 4px;
+}
+
+#lunch-extension-root .lunch-extension-manager-field > span {
+    font-weight: 600;
+}
+
+#lunch-extension-root .lunch-extension-secondary {
+    background: #6b7280;
+    border: 0;
+    border-radius: 6px;
+    color: #fff;
+    cursor: pointer;
+    margin: 4px 4px 4px 0;
+    padding: 7px 10px;
+}
+
+#lunch-extension-root .lunch-extension-orders {
+    max-height: 180px;
+    overflow: auto;
+}
+
+#lunch-extension-root .lunch-extension-pending-item > span {
+    flex: 1 1 180px;
+}
+
+#lunch-extension-root .lunch-extension-message {
+    color: #4e6079;
+    line-height: 1.35;
+    margin: 8px 0 0;
+}
+
+#lunch-extension-root .lunch-extension-status-list {
+    margin: 8px 0 0;
+    padding-left: 18px;
+}
+
+@media (max-width: 768px) {
+    #lunch-extension-root {
+        margin-left: 0;
+        max-width: none;
+    }
+}
