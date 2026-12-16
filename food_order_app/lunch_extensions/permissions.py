@@ -1,82 +1,107 @@
-"""Authorization helpers for the lunch-order extension APIs."""
+"""Authorization for Vote extensions from verified Zalo identity and map role.
+
+The existing Zalo callback establishes the opaque Vote cookie.  The extension
+then reads the current active ``Zalo User Map`` record for every operation.
+There is no second Grant, Identity snapshot, Desk role, or client-supplied
+``zalo_id`` authorization path.
+"""
+
+from dataclasses import dataclass
 
 import frappe
 
+from food_order_app.lunch_extensions.vote_auth import (
+    get_current_vote_principal,
+    require_vote_csrf,
+)
 
-def require_lunch_manager():
-    """Require an authenticated Desk user able to manage Lunch Orders.
 
-    Checking the effective DocType permission in addition to the role avoids
-    granting access merely because a role record happens to exist.
-    """
+MANAGER_ROLES = frozenset({"Admin", "Quản trị bếp"})
 
-    if frappe.session.user == "Guest":
-        frappe.throw("Vui lòng đăng nhập để thực hiện thao tác quản trị.", frappe.PermissionError)
 
-    roles = set(frappe.get_roles(frappe.session.user))
-    if not ({"System Manager", "Lunch Management"} & roles):
-        frappe.throw("Bạn không có quyền quản lý đăng ký bữa ăn.", frappe.PermissionError)
+@dataclass(frozen=True)
+class ExtensionPrincipal:
+    """A currently verified Zalo user for one Vote extension request."""
 
-    if not frappe.has_permission("Lunch Order", "write"):
-        frappe.throw("Tài khoản không có quyền ghi Lunch Order.", frappe.PermissionError)
-
-    return frappe.session.user
+    zalo_user: str
+    vote_session: str
+    role: str
 
 
 def require_post_for_mutation():
-    """Reject state-changing HTTP GET requests.
-
-    Frappe normally verifies CSRF for authenticated unsafe requests. This
-    explicit guard also prevents a browser link, image tag, or prefetch from
-    invoking a financial action. Direct service tests have no request object.
-    """
+    """Reject state-changing HTTP GET requests."""
 
     request = getattr(frappe.local, "request", None)
     if request is not None and request.method != "POST":
         frappe.throw("State-changing extension actions require HTTP POST.", frappe.PermissionError)
 
 
-def get_active_requester_identity():
-    """Return a verified identity mapping or ``None`` without raising."""
+def require_extension_mutation_security(principal):
+    """Require POST plus Vote-cookie CSRF for every extension mutation."""
 
-    if frappe.session.user == "Guest":
+    require_post_for_mutation()
+    if principal and getattr(frappe.local, "request", None) is not None:
+        require_vote_csrf()
+
+
+def _current_map(zalo_user, *, for_update=False):
+    if not zalo_user:
         return None
     rows = frappe.db.sql(
         """
-        SELECT identity.name, identity.zalo_user
-        FROM `tabLunch Extension Identity` identity
-        INNER JOIN `tabUser` user ON user.name = identity.frappe_user
-        INNER JOIN `tabZalo User Map` zalo_user ON zalo_user.name = identity.zalo_user
-        WHERE identity.frappe_user = %s
-          AND identity.enabled = 1
-          AND user.enabled = 1
-          AND zalo_user.is_active = 1
-        LIMIT 1
-        """,
-        (frappe.session.user,),
+        SELECT name, roles, is_active
+        FROM `tabZalo User Map`
+        WHERE name = %%s
+        LIMIT 1%s
+        """ % (" FOR UPDATE" if for_update else ""),
+        (zalo_user,),
         as_dict=True,
     )
     return rows[0] if rows else None
 
 
-def require_requester_identity():
-    """Return the Zalo identity bound to the authenticated Frappe user.
+def get_current_requester_principal(*, required=False):
+    """Resolve only a server-issued Vote identity, never a URL identity."""
 
-    The legacy public pages pass ``zalo_id`` in a URL. That value is never
-    accepted here because it is not an authenticated identity. A System
-    Manager must create the explicit mapping before a user can submit a
-    financial request through these APIs.
-    """
+    vote = get_current_vote_principal(required=False)
+    if not vote:
+        if required:
+            frappe.throw("Danh tính Vote hiện tại không khớp ngữ cảnh đã xác thực.", frappe.PermissionError)
+        return None
+    current = _current_map(vote.zalo_user)
+    if not current or not current.is_active:
+        if required:
+            frappe.throw("Tài khoản Zalo không còn hoạt động.", frappe.PermissionError)
+        return None
+    return ExtensionPrincipal(
+        zalo_user=current.name,
+        vote_session=vote.vote_session,
+        role=(current.roles or "User").strip() or "User",
+    )
 
-    if frappe.session.user == "Guest":
-        frappe.throw("Yêu cầu này cần phiên đăng nhập đã xác thực.", frappe.PermissionError)
 
-    identity = get_active_requester_identity()
-    if not identity or not identity.zalo_user:
-        frappe.throw(
-            "Tài khoản chưa được quản trị viên liên kết với người dùng Zalo; "
-            "không thể xác minh chủ sở hữu yêu cầu.",
-            frappe.PermissionError,
-        )
+def get_current_manager_principal(*, for_update=False):
+    """Require the current active map role on every manager read/mutation."""
 
-    return identity
+    vote = get_current_vote_principal(required=False)
+    if not vote:
+        return None
+    current = _current_map(vote.zalo_user, for_update=for_update)
+    if not current or not current.is_active or (current.roles or "").strip() not in MANAGER_ROLES:
+        return None
+    return ExtensionPrincipal(
+        zalo_user=current.name,
+        vote_session=vote.vote_session,
+        role=(current.roles or "").strip(),
+    )
+
+
+def require_lunch_manager():
+    principal = get_current_manager_principal(for_update=True)
+    if not principal:
+        frappe.throw("Tài khoản này không có quyền Quản trị bếp hoặc Admin đang hiệu lực.", frappe.PermissionError)
+    return principal
+
+
+def can_manage_lunch_extensions():
+    return bool(get_current_manager_principal())

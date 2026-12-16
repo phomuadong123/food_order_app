@@ -28,7 +28,7 @@
             "fieldtype": "Select",
             "in_list_view": 1,
             "label": "Status",
-            "options": "Mocked\nDelivered\nFailed",
+            "options": "Mocked\nQueued\nDelivered\nFailed",
             "reqd": 1
         },
         {

@@ -73,7 +73,7 @@ def create_payment_request(amount,zalo_id):
     }
 
 
-def send_zalo_message(user_id, message_text):
+def send_zalo_message(user_id, message_text, *, timeout=None):
     try:
         config = frappe.get_all(
             "Zalo Config",
@@ -102,7 +102,7 @@ def send_zalo_message(user_id, message_text):
             }
         }
 
-        response = requests.post(url, json=payload, headers=headers)
+        response = requests.post(url, json=payload, headers=headers, timeout=timeout)
         result = response.json()
 
         # Log để debug

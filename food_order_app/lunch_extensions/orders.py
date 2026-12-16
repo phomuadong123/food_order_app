@@ -97,6 +97,28 @@ def get_session_menu_price(session, menu_item):
     return price
 
 
+def list_session_menu_items(session):
+    """Return the menu assigned to a Lunch Session for extension workflows.
+
+    This deliberately queries the data model from the extension package rather
+    than calling the legacy public ``get_menu`` API.  It is read-only and does
+    not alter the legacy Vote menu behaviour.
+    """
+
+    session_doc = get_session_or_throw(session)
+    return frappe.db.sql(
+        """
+        SELECT mi.name, mi.item_name, mi.price
+        FROM `tabLunch Session Menu` sm
+        INNER JOIN `tabLunch Menu Item` mi ON mi.name = sm.menu_item
+        WHERE sm.parent = %s
+        ORDER BY mi.item_name ASC, mi.name ASC
+        """,
+        (session_doc.name,),
+        as_dict=True,
+    )
+
+
 def session_is_closed_or_expired(session_doc):
     """A cancellation extension is allowed only after close or deadline."""
 
@@ -104,6 +126,22 @@ def session_is_closed_or_expired(session_doc):
         return False
     if session_doc.status == "Closed":
         return True
+    return bool(session_doc.end_date and get_datetime(session_doc.end_date) <= now_datetime())
+
+
+def session_allows_user_supplement_request(session_doc):
+    """Allow a user supplement only after this session's registration cutoff.
+
+    ``Closed`` is an authoritative terminal registration state.  An ``Open``
+    session is eligible only when the server clock has passed its end date.
+    Draft and any unsupported/future session states fail closed, including a
+    cancelled state should one be introduced later.
+    """
+
+    if session_doc.status == "Closed":
+        return True
+    if session_doc.status != "Open":
+        return False
     return bool(session_doc.end_date and get_datetime(session_doc.end_date) <= now_datetime())
 
 

@@ -74,6 +74,9 @@ fixtures = [
 
 # include js in doctype views
 # doctype_js = {"doctype" : "public/js/doctype.js"}
+# Zalo User Map uses its existing ``Quyền`` field as the single business-role
+# source for the lunch extensions. No additional Desk action is attached.
+doctype_js = {}
 doctype_list_js = {
     "Lunch Session": "public/js/lunch_session_list.js",
     "Lunch Order": "public/js/lunch_order_list.js"
@@ -223,7 +226,9 @@ doctype_list_js = {
 
 # Request Events
 # ----------------
-# before_request = ["food_order_app.utils.before_request"]
+before_request = [
+    "food_order_app.lunch_extensions.feature_flags.disable_vote_page_cache",
+]
 # after_request = ["food_order_app.utils.after_request"]
 
 # Job Events

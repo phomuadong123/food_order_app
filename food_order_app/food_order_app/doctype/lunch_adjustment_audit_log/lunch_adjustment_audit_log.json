@@ -8,6 +8,7 @@
         "action",
         "outcome",
         "actor",
+        "actor_zalo_user",
         "target_zalo_user",
         "session",
         "adjustment_request",
@@ -40,6 +41,13 @@
             "label": "Actor",
             "options": "User",
             "reqd": 1
+        },
+        {
+            "fieldname": "actor_zalo_user",
+            "fieldtype": "Link",
+            "in_list_view": 1,
+            "label": "Actor Zalo User",
+            "options": "Zalo User Map"
         },
         {
             "fieldname": "target_zalo_user",

@@ -16,8 +16,10 @@
         "reason",
         "selected_orders",
         "requested_identity",
+        "requested_vote_auth_session",
         "requested_at",
         "processed_by",
+        "processed_zalo_user",
         "processed_at",
         "rejection_reason",
         "operation_result"
@@ -101,6 +103,13 @@
             "options": "Lunch Extension Identity"
         },
         {
+            "fieldname": "requested_vote_auth_session",
+            "fieldtype": "Link",
+            "label": "Requester Vote Auth Session",
+            "options": "Vote Auth Session",
+            "read_only": 1
+        },
+        {
             "fieldname": "requested_at",
             "fieldtype": "Datetime",
             "label": "Requested At",
@@ -111,6 +120,13 @@
             "fieldtype": "Link",
             "label": "Processed By",
             "options": "User",
+            "read_only": 1
+        },
+        {
+            "fieldname": "processed_zalo_user",
+            "fieldtype": "Link",
+            "label": "Processed Zalo User",
+            "options": "Zalo User Map",
             "read_only": 1
         },
         {

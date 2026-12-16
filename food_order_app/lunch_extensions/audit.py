@@ -17,6 +17,8 @@ def write_audit(
     transaction=None,
     idempotency_key=None,
     details=None,
+    actor=None,
+    actor_zalo_user=None,
 ):
     """Write an immutable audit event in the current database transaction."""
 
@@ -25,7 +27,11 @@ def write_audit(
             "doctype": "Lunch Adjustment Audit Log",
             "action": action,
             "outcome": outcome,
-            "actor": frappe.session.user,
+            # Vote-only User/Manager actions have no Desk account by design.
+            # Keep Guest as the framework-compatible actor and record the
+            # separately verified Zalo map for human-readable audit evidence.
+            "actor": actor or frappe.session.user,
+            "actor_zalo_user": actor_zalo_user,
             "session": session,
             "target_zalo_user": target_zalo_user,
             "adjustment_request": request,

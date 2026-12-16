@@ -16,6 +16,7 @@ class LunchAdjustmentRequest(Document):
         "menu_item",
         "quantity",
         "requested_identity",
+        "requested_vote_auth_session",
         "requested_at",
     )
 
@@ -64,8 +65,22 @@ class LunchAdjustmentRequest(Document):
 
     def _validate_new_request(self):
         if self.source == "User Request":
-            if self.status != "Pending" or not self.requested_identity:
-                frappe.throw("User requests must be created as Pending with a verified identity.")
+            if self.status != "Pending" or not (self.requested_identity or self.requested_vote_auth_session):
+                frappe.throw("User requests must be created as Pending with a verified identity or Vote session.")
+            if self.requested_vote_auth_session:
+                vote_session = frappe.db.get_value(
+                    "Vote Auth Session",
+                    self.requested_vote_auth_session,
+                    ["lunch_session", "zalo_user", "status"],
+                    as_dict=True,
+                )
+                if (
+                    not vote_session
+                    or vote_session.status != "Authenticated"
+                    or vote_session.lunch_session != self.session
+                    or vote_session.zalo_user != self.target_zalo_user
+                ):
+                    frappe.throw("User request Vote session is missing, inactive, or does not match its target.")
         elif self.source == "Admin Direct":
             if self.status != "Processing":
                 frappe.throw("Admin direct operations must begin in Processing state.")

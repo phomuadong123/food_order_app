@@ -1,18 +1,67 @@
 """Read-only summaries based exclusively on active Lunch Orders."""
 
 import calendar
+import json
 from datetime import date
 
 import frappe
-from frappe.utils import cint, getdate
+from frappe.utils import cint, getdate, now_datetime
 
 from food_order_app.lunch_extensions.feature_flags import require_lunch_extensions_enabled
 from food_order_app.lunch_extensions.permissions import require_lunch_manager
 
 
+def _session_is_closed_or_expired(session_doc):
+    return session_doc.status != "Open" or bool(session_doc.end_date and now_datetime() >= session_doc.end_date)
+
+
+def _after_cutoff_adjustments(session_doc):
+    """Count successful adjustment servings once from immutable request results."""
+
+    if not _session_is_closed_or_expired(session_doc):
+        return None
+    rows = frappe.db.sql(
+        """
+        SELECT source, request_type, quantity, processed_at, operation_result
+        FROM `tabLunch Adjustment Request`
+        WHERE session = %s AND status = 'Approved'
+        """,
+        (session_doc.name,),
+        as_dict=True,
+    )
+    supplement = 0
+    cancellation = 0
+    for row in rows:
+        try:
+            result = json.loads(row.operation_result or "{}")
+        except (TypeError, ValueError):
+            result = {}
+        # New records persist their timing at the financial transition.  The
+        # narrow fallback keeps existing QA/legacy extension records readable
+        # without inventing a financial record or counting Pending/Rejected.
+        after_cutoff = result.get("after_cutoff")
+        if after_cutoff is None:
+            after_cutoff = (
+                row.source == "User Request"
+                or row.request_type == "Cancellation"
+                or bool(session_doc.end_date and row.processed_at and row.processed_at >= session_doc.end_date)
+            )
+        if not after_cutoff:
+            continue
+        if row.request_type == "Supplement":
+            supplement += cint(result.get("quantity") or row.quantity)
+        elif row.request_type == "Cancellation":
+            cancellation += len(result.get("orders") or []) or cint(row.quantity)
+    return {
+        "after_cutoff_supplement_servings": supplement,
+        "after_cutoff_cancellation_servings": cancellation,
+    }
+
+
 def _session_summary(session):
     if not session or not frappe.db.exists("Lunch Session", session):
         frappe.throw("Không tìm thấy buổi ăn.")
+    session_doc = frappe.get_doc("Lunch Session", session)
 
     per_user = frappe.db.sql(
         """
@@ -35,7 +84,7 @@ def _session_summary(session):
         (session,),
         as_dict=True,
     )
-    return {
+    result = {
         "session": session,
         "total_servings": sum(cint(row.servings) for row in per_user),
         "distinct_users": len(per_user),
@@ -47,6 +96,11 @@ def _session_summary(session):
             {"menu_item": row.menu_item, "servings": cint(row.servings)} for row in menu_totals
         ],
     }
+    adjustments = _after_cutoff_adjustments(session_doc)
+    result["show_after_cutoff_adjustments"] = bool(adjustments is not None)
+    if adjustments:
+        result.update(adjustments)
+    return result
 
 
 @frappe.whitelist(allow_guest=True)
@@ -57,7 +111,7 @@ def get_session_summary(session):
     return {"success": True, "data": _session_summary(session)}
 
 
-@frappe.whitelist()
+@frappe.whitelist(allow_guest=True)
 def admin_get_session_summary(session):
     require_lunch_extensions_enabled()
     require_lunch_manager()
@@ -77,8 +131,7 @@ def _month_bounds(month):
     return first, last
 
 
-@frappe.whitelist()
-def admin_get_monthly_statistics(month):
+def _legacy_admin_get_monthly_statistics(month):
     """Admin-only monthly report by meal date, never order creation timestamp."""
 
     require_lunch_extensions_enabled()
@@ -154,6 +207,74 @@ def admin_get_monthly_statistics(month):
         (start_date, end_date),
         as_dict=True,
     )
+    users_by_map = {}
+    for row in details:
+        key = row.zalo_user
+        entry = users_by_map.setdefault(
+            key,
+            {
+                "full_name": row.full_name or row.real_name or "Không rõ",
+                "daily_servings": {},
+                "total_servings": 0,
+            },
+        )
+        meal_date = str(row.meal_date)
+        servings = cint(row.servings)
+        entry["daily_servings"][meal_date] = servings
+        entry["total_servings"] += servings
+
+    adjustment_rows = frappe.db.sql(
+        """
+        SELECT request.source, request.request_type, request.quantity, request.reason,
+               request.processed_at, request.operation_result,
+               session.date AS meal_date, session.session_name, session.end_date,
+               target.full_name, target.real_name, processor.full_name AS processor_name
+        FROM `tabLunch Adjustment Request` request
+        INNER JOIN `tabLunch Session` session ON session.name = request.session
+        LEFT JOIN `tabZalo User Map` target ON target.name = request.target_zalo_user
+        LEFT JOIN `tabUser` processor ON processor.name = request.processed_by
+        WHERE session.date BETWEEN %s AND %s
+          AND request.status = 'Approved'
+        ORDER BY session.date ASC, request.processed_at ASC, request.name ASC
+        """,
+        (start_date, end_date),
+        as_dict=True,
+    )
+    adjustments = []
+    adjustment_totals = {"supplement_servings": 0, "cancellation_servings": 0}
+    for row in adjustment_rows:
+        try:
+            operation = json.loads(row.operation_result or "{}")
+        except (TypeError, ValueError):
+            operation = {}
+        after_cutoff = operation.get("after_cutoff")
+        if after_cutoff is None:
+            after_cutoff = (
+                row.source == "User Request"
+                or row.request_type == "Cancellation"
+                or bool(row.end_date and row.processed_at and row.processed_at >= row.end_date)
+            )
+        if not after_cutoff:
+            continue
+        servings = cint(operation.get("quantity") or row.quantity)
+        if row.request_type == "Cancellation":
+            servings = len(operation.get("orders") or []) or servings
+            adjustment_totals["cancellation_servings"] += servings
+        else:
+            adjustment_totals["supplement_servings"] += servings
+        adjustments.append(
+            {
+                "meal_date": str(row.meal_date),
+                "session_name": row.session_name or "",
+                "full_name": row.full_name or row.real_name or "Không rõ",
+                "adjustment_type": "Bổ sung" if row.request_type == "Supplement" else "Hủy",
+                "servings": servings,
+                "method": "Duyệt yêu cầu" if row.source == "User Request" else "Quản trị thực hiện trực tiếp",
+                "processor_name": row.processor_name or "Không rõ",
+                "processed_at": str(row.processed_at or ""),
+                "reason": row.reason or "",
+            }
+        )
     return {
         "success": True,
         "month": month,
@@ -169,4 +290,37 @@ def admin_get_monthly_statistics(month):
             }
             for row in details
         ],
+        "users": sorted(users_by_map.values(), key=lambda row: row["full_name"].casefold()),
+        "monthly_total_servings": sum(cint(row["total_servings"]) for row in users_by_map.values()),
+        "adjustments": adjustments,
+        "adjustment_totals": adjustment_totals,
     }
+
+
+@frappe.whitelist(allow_guest=True)
+def admin_get_monthly_statistics(
+    month=None,
+    year=None,
+    page=None,
+    page_size=None,
+    adjustment_page=None,
+    adjustment_page_size=None,
+):
+    """Manager-only monthly report, always grouped by the meal date.
+
+    ``month=YYYY-MM`` remains supported for existing callers.  The dedicated
+    report page sends separate ``month`` and ``year`` controls.
+    """
+
+    require_lunch_extensions_enabled()
+    require_lunch_manager()
+    from food_order_app.lunch_extensions.monthly_statistics import get_monthly_statistics
+
+    return get_monthly_statistics(
+        month=month,
+        year=year,
+        page=page,
+        page_size=page_size,
+        adjustment_page=adjustment_page,
+        adjustment_page_size=adjustment_page_size,
+    )
