@@ -12,7 +12,8 @@
         "created_at",
         "real_name",
         "official_name",
-        "department"
+        "department",
+        "roles"
     ],
     "fields": [
         {
@@ -68,8 +69,8 @@
             "fieldname": "roles",
             "fieldtype": "Select",
             "in_list_view": 1,
-            "label": "Quyền (Admin: Quản trị viên, User: Người dùng)",
-            "options": "Admin\nUser"
+            "label": "Quyền (Admin: Quản trị viên, User: Người dùng, Quản trị bếp)",
+            "options": "Admin\nUser\nQuản trị bếp"
         },
         {
             "fieldname": "created_at",
@@ -100,16 +101,12 @@
             "write": 1
         },
         {
-            "create": 1,
-            "delete": 1,
             "email": 1,
             "export": 1,
             "print": 1,
             "read": 1,
             "report": 1,
-            "role": "Lunch Management",
-            "share": 1,
-            "write": 1
+            "role": "Lunch Management"
         }
     ],
     "row_format": "Dynamic",
@@ -117,5 +114,6 @@
     "sort_field": "creation",
     "sort_order": "DESC",
     "states": [],
+    "track_changes": 1,
     "title_field": "full_name"
 }

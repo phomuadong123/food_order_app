@@ -1,0 +1,135 @@
+{
+ "doctype": "DocType",
+ "name": "Lunch Adjustment Undo",
+ "module": "Food Order App",
+ "engine": "InnoDB",
+ "allow_rename": 0,
+ "autoname": "hash",
+ "field_order": [
+  "original_audit",
+  "adjustment_request",
+  "actor_zalo_user",
+  "idempotency_key",
+  "original_status",
+  "original_processed_at",
+  "original_actor",
+  "original_result",
+  "original_rejection_reason",
+  "reason",
+  "wallet_delta",
+  "servings_delta",
+  "after_cutoff",
+  "transactions"
+ ],
+ "fields": [
+  {
+   "fieldname": "original_audit",
+   "fieldtype": "Link",
+   "label": "Original Audit",
+   "options": "Lunch Adjustment Audit Log",
+   "reqd": 1,
+   "unique": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "adjustment_request",
+   "fieldtype": "Link",
+   "label": "Adjustment Request",
+   "options": "Lunch Adjustment Request",
+   "reqd": 1,
+   "search_index": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "actor_zalo_user",
+   "fieldtype": "Link",
+   "label": "Undo Actor",
+   "options": "Zalo User Map",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "idempotency_key",
+   "fieldtype": "Data",
+   "label": "Idempotency Key",
+   "reqd": 1,
+   "unique": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "original_status",
+   "fieldtype": "Data",
+   "label": "Original Status",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "original_processed_at",
+   "fieldtype": "Datetime",
+   "label": "Original Processed At",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "original_actor",
+   "fieldtype": "Link",
+   "label": "Original Actor",
+   "options": "Zalo User Map",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "original_result",
+   "fieldtype": "Long Text",
+   "label": "Original Result",
+   "read_only": 1
+  },
+  {
+   "fieldname": "original_rejection_reason",
+   "fieldtype": "Small Text",
+   "label": "Original Rejection Reason",
+   "read_only": 1
+  },
+  {
+   "fieldname": "reason",
+   "fieldtype": "Small Text",
+   "label": "Undo Reason",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "wallet_delta",
+   "fieldtype": "Currency",
+   "label": "Wallet Delta",
+   "read_only": 1
+  },
+  {
+   "fieldname": "servings_delta",
+   "fieldtype": "Int",
+   "label": "Servings Delta",
+   "read_only": 1
+  },
+  {
+   "fieldname": "after_cutoff",
+   "fieldtype": "Check",
+   "label": "After Cutoff",
+   "read_only": 1
+  },
+  {
+   "fieldname": "transactions",
+   "fieldtype": "Table",
+   "label": "Compensating Transactions",
+   "options": "Lunch Undo Transaction",
+   "read_only": 1
+  }
+ ],
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "report": 1
+  }
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC"
+}

@@ -1,0 +1,132 @@
+{
+    "actions": [],
+    "allow_rename": 0,
+    "creation": "2026-12-05 00:00:00.000000",
+    "doctype": "DocType",
+    "engine": "InnoDB",
+    "field_order": [
+        "frappe_user",
+        "zalo_user",
+        "enabled",
+        "extension_manager_grant_section",
+        "extension_manager_grant_status",
+        "extension_manager_grant_frappe_user",
+        "extension_manager_grant_zalo_user",
+        "extension_manager_grant_zalo_id",
+        "extension_manager_grant_map_creation",
+        "extension_manager_granted_by",
+        "extension_manager_granted_at",
+        "extension_manager_revoked_by",
+        "extension_manager_revoked_at"
+    ],
+    "fields": [
+        {
+            "fieldname": "frappe_user",
+            "fieldtype": "Link",
+            "in_list_view": 1,
+            "label": "Frappe User (nếu có)",
+            "options": "User"
+        },
+        {
+            "fieldname": "zalo_user",
+            "fieldtype": "Link",
+            "in_list_view": 1,
+            "label": "Zalo User",
+            "options": "Zalo User Map",
+            "reqd": 1,
+            "unique": 1
+        },
+        {
+            "default": "1",
+            "fieldname": "enabled",
+            "fieldtype": "Check",
+            "in_list_view": 1,
+            "label": "Enabled"
+        },
+        {
+            "collapsible": 1,
+            "fieldname": "extension_manager_grant_section",
+            "fieldtype": "Section Break",
+            "label": "Extension Kitchen Manager Grant"
+        },
+        {
+            "default": "Not Granted",
+            "fieldname": "extension_manager_grant_status",
+            "fieldtype": "Select",
+            "in_list_view": 1,
+            "label": "Extension Manager Grant Status",
+            "options": "Not Granted\nActive\nRevoked",
+            "read_only": 1
+        },
+        {
+            "fieldname": "extension_manager_grant_frappe_user",
+            "fieldtype": "Link",
+            "label": "Granted Frappe User (nếu có)",
+            "options": "User",
+            "read_only": 1
+        },
+        {
+            "fieldname": "extension_manager_grant_zalo_user",
+            "fieldtype": "Link",
+            "label": "Granted Zalo User Map",
+            "options": "Zalo User Map",
+            "read_only": 1
+        },
+        {
+            "fieldname": "extension_manager_grant_zalo_id",
+            "fieldtype": "Data",
+            "label": "Granted Zalo ID Snapshot",
+            "read_only": 1
+        },
+        {
+            "fieldname": "extension_manager_grant_map_creation",
+            "fieldtype": "Datetime",
+            "label": "Granted Map Creation Snapshot",
+            "read_only": 1
+        },
+        {
+            "fieldname": "extension_manager_granted_by",
+            "fieldtype": "Link",
+            "label": "Granted By",
+            "options": "User",
+            "read_only": 1
+        },
+        {
+            "fieldname": "extension_manager_granted_at",
+            "fieldtype": "Datetime",
+            "label": "Granted At",
+            "read_only": 1
+        },
+        {
+            "fieldname": "extension_manager_revoked_by",
+            "fieldtype": "Link",
+            "label": "Revoked By",
+            "options": "User",
+            "read_only": 1
+        },
+        {
+            "fieldname": "extension_manager_revoked_at",
+            "fieldtype": "Datetime",
+            "label": "Revoked At",
+            "read_only": 1
+        }
+    ],
+    "module": "Food Order App",
+    "name": "Lunch Extension Identity",
+    "permissions": [
+        {
+            "create": 1,
+            "delete": 1,
+            "read": 1,
+            "report": 1,
+            "role": "System Manager",
+            "write": 1
+        },
+        {
+            "read": 1,
+            "role": "Lunch Management"
+        }
+    ],
+    "sort_field": "modified",
+    "sort_order": "DESC"
+}

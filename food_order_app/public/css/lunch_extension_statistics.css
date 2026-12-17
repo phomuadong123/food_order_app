@@ -1,0 +1,132 @@
+/* Standalone Req38–41 report only. Break out of the website's narrow content
+   container without changing the widths or CSS of any legacy page. */
+.lunch-extension-statistics-page {
+    --report-blue: #0066b3;
+    --report-ink: #173752;
+    --report-line: #d4e3ef;
+    --report-muted: #52657a;
+    box-sizing: border-box;
+    color: var(--report-ink);
+    position: relative;
+    left: 50%;
+    transform: translateX(-50%);
+    width: min(1480px, calc(100vw - 36px));
+    max-width: none;
+    padding: 22px 0 38px;
+    font-size: 14px;
+    line-height: 1.45;
+}
+.lunch-extension-statistics-page *, .lunch-extension-statistics-page *::before { box-sizing: border-box; }
+.lunch-extension-statistics-page [hidden] { display: none !important; }
+.lunch-extension-report-head { display: grid; gap: 10px; margin: 0 0 15px; }
+.lunch-extension-report-head h1 { font-size: clamp(22px, 2vw, 30px); color: #07558e; text-align: left; line-height: 1.2; margin: 0; font-weight: 750; }
+.lunch-extension-report-description { margin: 6px 0 0; color: var(--report-muted); line-height: 1.45; }
+.lunch-extension-report-back, .lunch-extension-report-button {
+    background: var(--report-blue); border: 1px solid var(--report-blue); border-radius: 7px; color: #fff; cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: center; font: inherit; font-weight: 650; min-height: 40px; padding: 8px 13px; text-decoration: none;
+}
+.lunch-extension-report-back { justify-self: start; background: #fff; color: #07558e; border-color: #a6c3d9; }
+.lunch-extension-report-back:hover { background: #eef6fc; color: #07558e; }
+.lunch-extension-report-button:hover { background: #00518e; }
+.lunch-extension-report-button:disabled { cursor: wait; opacity: .7; }
+.lunch-extension-statistics-page :is(a,button,select,input,[tabindex]):focus-visible { outline: 2px solid #2587c7; outline-offset: 2px; }
+.lunch-extension-report-panel {
+    background: #fff; border: 1px solid #c4d9e9; border-radius: 12px;
+    box-shadow: 0 2px 8px #0951820a; margin-top: 13px; padding: 15px 17px; min-width: 0;
+}
+.lunch-extension-report-panel h2 { font-size: 17px; color: #07558e; font-weight: 750; line-height: 1.3; margin: 0; text-align: left; }
+.lunch-extension-report-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; margin-top: 10px; }
+.lunch-extension-report-filters label { display: grid; gap: 4px; font-weight: 650; }
+.lunch-extension-report-filters select, .lunch-extension-report-pagination :is(select,input,button) { background: #fff; color: var(--report-ink); border: 1px solid #a7bfd2; border-radius: 6px; min-height: 38px; padding: 6px 9px; font: inherit; }
+.lunch-extension-report-message { color: #a12626; margin: 6px 0 0; }
+.lunch-extension-report-message:empty { display: none; }
+#monthly-statistics-summary, .lunch-extension-report-adjustment-summary { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; margin: 10px 0; }
+.lunch-extension-report-metric { background: #edf5fb; border: 1px solid var(--report-line); color: #234c6c; border-radius: 7px; padding: 5px 9px; font-size: 13px; font-weight: 650; }
+.lunch-extension-report-metric.is-main { color: #07558e; background: #e2f1fe; }
+.lunch-extension-report-period { color: var(--report-muted); font-size: 13px; }
+.lunch-extension-report-badge { display: inline-block; font-size: 12px; line-height: 1.4; font-weight: 700; padding: 3px 8px; border-radius: 999px; }
+.lunch-extension-report-badge.is-add { color: #07558e; background: #e3f2ff; }
+.lunch-extension-report-badge.is-cancel { color: #9d2731; background: #fde7e9; }
+
+.lunch-extension-report-table-wrap { max-width: 100%; min-width: 0; border: 1px solid var(--report-line); border-radius: 8px; overflow-x: auto; overscroll-behavior-inline: contain; }
+.lunch-extension-report-table { background: #fff; border-collapse: separate; border-spacing: 0; font-size: 13px; width: 100%; min-width: max-content; }
+.lunch-extension-report-table th, .lunch-extension-report-table td { border-right: 1px solid var(--report-line); border-bottom: 1px solid var(--report-line); padding: 7px 8px; text-align: left; vertical-align: top; white-space: nowrap; }
+.lunch-extension-report-table tr > :last-child { border-right: 0; }
+.lunch-extension-report-table tbody tr:last-child td { border-bottom: 0; }
+.lunch-extension-report-table thead th { background: var(--report-blue); color: #fff; font-weight: 700; }
+.lunch-extension-report-table tbody tr:nth-child(even) td { background: #f5f9fc; }
+.lunch-extension-report-table tbody tr:hover td { background: #edf6fc; }
+.lunch-extension-report-table tfoot th { background: #dceefb; color: #07558e; }
+.lunch-extension-report-table .is-number { text-align: right; font-variant-numeric: tabular-nums; }
+.lunch-extension-report-table .is-total { background: #edf6fc; color: #07558e; font-weight: 750; }
+#monthly-statistics-table-title { margin-bottom: 3px; }
+.lunch-extension-report-sticky-index, .lunch-extension-report-sticky-name { position: sticky; z-index: 1; }
+.lunch-extension-report-sticky-index { left: 0; width: 44px; min-width: 44px; max-width: 44px; }
+.lunch-extension-report-sticky-name { left: 44px; width: 190px; min-width: 190px; max-width: 190px; white-space: normal !important; overflow-wrap: anywhere; box-shadow: 2px 0 4px #092b4a12; }
+.lunch-extension-report-table tbody :is(.lunch-extension-report-sticky-index,.lunch-extension-report-sticky-name) { background: #fff; }
+.lunch-extension-report-table tbody tr:nth-child(even) :is(.lunch-extension-report-sticky-index,.lunch-extension-report-sticky-name) { background: #f5f9fc; }
+.lunch-extension-report-table tbody tr:hover :is(.lunch-extension-report-sticky-index,.lunch-extension-report-sticky-name) { background: #edf6fc; }
+.lunch-extension-report-table.is-empty { min-width: 0; }
+.lunch-extension-report-empty { color: var(--report-muted); padding: 16px !important; text-align: center !important; white-space: normal !important; }
+.lunch-extension-adjustments-table { min-width: 0; }
+.lunch-extension-adjustments-table :is(th,td) { white-space: normal; overflow-wrap: anywhere; }
+.lunch-extension-adjustments-table :is(th,td):nth-child(1),
+.lunch-extension-adjustments-table :is(th,td):nth-child(2),
+.lunch-extension-adjustments-table :is(th,td):nth-child(6),
+.lunch-extension-adjustments-table .lunch-extension-report-badge,
+.lunch-extension-adjustments-table .lunch-extension-report-date-part { white-space: nowrap; overflow-wrap: normal; }
+.lunch-extension-adjustments-table :is(th,td):is(:nth-child(1), :nth-child(6)) { font-variant-numeric: tabular-nums; text-align: right; }
+.lunch-extension-adjustments-table td[data-label="Phiên"] { min-width: 105px; }
+.lunch-extension-adjustments-table td[data-label="Lý do"] { min-width: 95px; }
+.lunch-extension-report-pagination { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 7px 12px; margin-top: 11px; }
+.lunch-extension-report-pagination label { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; font-weight: 650; margin: 0; }
+.lunch-extension-report-pagination input { width: 65px; text-align: center; }
+.lunch-extension-report-pagination select { width: 76px; }
+.lunch-extension-report-pagination button { cursor: pointer; font-weight: 650; }
+.lunch-extension-report-pagination button:hover:not(:disabled) { background: #edf6fc; color: #07558e; border-color: #278acb; }
+.lunch-extension-report-pagination button:disabled { opacity: .55; cursor: wait; }
+.lunch-extension-report-page-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+#monthly-adjustments-range { font-size: 12px; color: var(--report-muted); }
+.lunch-extension-report-footer { position: static; margin-top: 12px; }
+
+@media (max-width: 768px) {
+    .lunch-extension-statistics-page { width: calc(100vw - 24px); padding: 14px 0 20px; }
+    .lunch-extension-report-head { gap: 9px; margin-bottom: 10px; }
+    .lunch-extension-report-head h1 { font-size: 21px; }
+    .lunch-extension-report-panel { padding: 11px; margin-top: 10px; }
+    .lunch-extension-report-filters { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 8px; }
+    .lunch-extension-report-filters .lunch-extension-report-button { grid-column: 1 / -1; min-height: 44px; }
+    .lunch-extension-report-filters select { min-height: 44px; font-size: 16px; }
+    .lunch-extension-report-table { font-size: 12px; }
+    .lunch-extension-report-table th, .lunch-extension-report-table td { padding: 6px; }
+    /* Matrix keeps its actual days visible alongside the sticky name. */
+    .lunch-extension-report-sticky-index { position: static; width: 34px; max-width: 34px; min-width: 34px; }
+    .lunch-extension-report-sticky-name { left: 0; width: 112px; min-width: 112px; max-width: 112px; }
+    .lunch-extension-report-table:not(.lunch-extension-adjustments-table) :is(th,td):not(.lunch-extension-report-sticky-index):not(.lunch-extension-report-sticky-name):not(.lunch-extension-report-empty) { min-width: 27px; text-align: center; }
+    .lunch-extension-report-pagination { display: grid; grid-template-columns: minmax(0,1fr); gap: 6px; }
+    .lunch-extension-report-page-actions { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+    .lunch-extension-report-page-actions label, #monthly-adjustments-page-summary { grid-column: span 2; }
+    .lunch-extension-report-page-actions button { width: 100%; min-height: 44px; }
+    .lunch-extension-report-pagination :is(input,select) { min-height: 44px; font-size: 16px; }
+    [data-testid="monthly-adjustments-table-wrap"] { border: 0; overflow: visible; }
+    .lunch-extension-adjustments-table, .lunch-extension-adjustments-table tbody { display: block; width: 100%; }
+    .lunch-extension-adjustments-table thead { display: none; }
+    .lunch-extension-adjustments-table tbody tr { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 7px 10px; border: 1px solid var(--report-line); background: #fff; border-radius: 9px; margin: 0 0 8px; padding: 9px; }
+    .lunch-extension-adjustments-table tbody tr:has(td[colspan]) { display: block; }
+    .lunch-extension-adjustments-table tbody td {
+        display: grid; min-width: 0; background: transparent; border: 0; padding: 0; gap: 2px; white-space: normal; text-align: left;
+    }
+    .lunch-extension-adjustments-table tbody tr:nth-child(even) td,
+    .lunch-extension-adjustments-table tbody tr:hover td { background: transparent; }
+    .lunch-extension-adjustments-table tbody td::before { content: attr(data-label); color: var(--report-muted); font-size: 11px; font-weight: 650; }
+    .lunch-extension-adjustments-table tbody td:is([data-label="STT"],[data-empty="true"]) { display: none; }
+    .lunch-extension-adjustments-table tbody td:is([data-label="Người dùng"],[data-label="Loại điều chỉnh"],[colspan])::before { content: none; }
+    .lunch-extension-adjustments-table tbody td[data-label="Người dùng"] { grid-column: 1 / -1; grid-row: 1; font-size: 14px; font-weight: 750; }
+    .lunch-extension-adjustments-table tbody td[data-label="Loại điều chỉnh"] { grid-column: 1; grid-row: 2; justify-items: start; }
+    .lunch-extension-adjustments-table tbody td[data-label="Số suất"] { grid-column: 2; grid-row: 2; font-weight: 750; text-align: left; }
+    .lunch-extension-adjustments-table tbody td[data-label="Phiên"], .lunch-extension-adjustments-table tbody td[data-label="Lý do"] { grid-column: 1 / -1; }
+}
+@media (max-width: 350px) {
+    .lunch-extension-report-page-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .lunch-extension-report-page-actions label, #monthly-adjustments-page-summary { grid-column: auto; }
+}

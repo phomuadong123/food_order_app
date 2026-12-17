@@ -1,0 +1,41 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "lunch_session",
+  "zalo_user",
+  "provider",
+  "status",
+  "state_hash",
+  "browser_nonce_hash",
+  "token_hash",
+  "csrf_hash",
+  "oauth_expires_at",
+  "oauth_consumed_at",
+  "token_issued_at",
+  "vote_expires_at"
+ ],
+ "fields": [
+  {"fieldname":"lunch_session","fieldtype":"Link","label":"Lunch Session","options":"Lunch Session","reqd":1,"read_only":1},
+  {"fieldname":"zalo_user","fieldtype":"Link","label":"Zalo User","options":"Zalo User Map","read_only":1},
+  {"fieldname":"provider","fieldtype":"Data","label":"Provider","read_only":1},
+  {"fieldname":"status","fieldtype":"Select","label":"Status","options":"Pending\nAuthenticated\nExpired\nRevoked","read_only":1},
+  {"fieldname":"state_hash","fieldtype":"Data","label":"State Hash","read_only":1,"unique":1},
+  {"fieldname":"browser_nonce_hash","fieldtype":"Data","label":"Browser Nonce Hash","read_only":1},
+  {"fieldname":"token_hash","fieldtype":"Data","label":"Token Hash","read_only":1,"unique":1},
+  {"fieldname":"csrf_hash","fieldtype":"Data","label":"CSRF Hash","read_only":1},
+  {"fieldname":"oauth_expires_at","fieldtype":"Datetime","label":"OAuth Expires At","read_only":1},
+  {"fieldname":"oauth_consumed_at","fieldtype":"Datetime","label":"OAuth Consumed At","read_only":1},
+  {"fieldname":"token_issued_at","fieldtype":"Datetime","label":"Token Issued At","read_only":1},
+  {"fieldname":"vote_expires_at","fieldtype":"Datetime","label":"Vote Expires At","read_only":1}
+ ],
+ "module": "Food Order App",
+ "name": "Vote Auth Session",
+ "permissions": [
+  {"read":1,"report":1,"role":"System Manager"}
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC"
+}

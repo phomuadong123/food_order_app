@@ -1,0 +1,297 @@
+/* Req38–41 only. No style rule targets a legacy button, table or modal.
+ * The feature-gated host is the only addition to the original action row. */
+#lunch-extension-root,
+#lunch-extension-action-host,
+.lunch-extension-modal,
+.lunch-extension-stats-dock {
+    --le-blue: #0066b3;
+    --le-ink: #173752;
+    --le-muted: #50657a;
+    --le-line: #d4e3ef;
+    --le-surface: #f6faff;
+    --le-danger: #b82931;
+    color: var(--le-ink);
+    font-size: 14px;
+    line-height: 1.4;
+}
+:is(#lunch-extension-root, #lunch-extension-action-host, .lunch-extension-modal, .lunch-extension-stats-dock) *,
+:is(#lunch-extension-root, #lunch-extension-action-host, .lunch-extension-modal, .lunch-extension-stats-dock) *::before,
+:is(#lunch-extension-root, #lunch-extension-action-host, .lunch-extension-modal, .lunch-extension-stats-dock) *::after { box-sizing: border-box; }
+:is(#lunch-extension-root, #lunch-extension-action-host, .lunch-extension-modal, .lunch-extension-stats-dock) [hidden],
+#lunch-extension-action-host[hidden], .lunch-extension-modal[hidden], #lunch-extension-root[hidden] { display: none !important; }
+#lunch-extension-root { clear: both; }
+#lunch-extension-action-host { flex: 1 1 auto; min-width: 0; }
+.lunch-extension-user-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+/* When the two new actions cannot fit between the original groups, allow
+ * the row to wrap. This affects layout only while an extension action exists. */
+.vote-header-bottom:has(> #lunch-extension-action-host:not([hidden])) { flex-wrap: wrap; }
+#lunch-extension-action-host .lunch-extension-action { flex-shrink: 0; white-space: nowrap; }
+:is(#lunch-extension-root, #lunch-extension-action-host, .lunch-extension-dialog)
+:is(.lunch-extension-action, .lunch-extension-danger, .lunch-extension-teal, .lunch-extension-outline, .lunch-extension-neutral) {
+    --button-bg: var(--le-blue);
+    --button-ink: #fff;
+    --button-line: var(--button-bg);
+    appearance: none;
+    background: var(--button-bg);
+    border: 1px solid var(--button-line);
+    border-radius: 8px;
+    color: var(--button-ink);
+    cursor: pointer;
+    font: inherit;
+    font-weight: 650;
+    min-height: 40px;
+    padding: 8px 13px;
+    text-align: center;
+    line-height: 1.25;
+    transition: filter .14s, background-color .14s, box-shadow .14s;
+}
+:is(#lunch-extension-root, .lunch-extension-dialog) .lunch-extension-danger { --button-bg: var(--le-danger); }
+:is(#lunch-extension-root, .lunch-extension-dialog) .lunch-extension-teal { --button-bg: #087a76; }
+:is(#lunch-extension-root, .lunch-extension-dialog) .lunch-extension-outline { --button-bg: #fff; --button-ink: #07558e; --button-line: #84b6d8; }
+:is(#lunch-extension-root, .lunch-extension-dialog) .lunch-extension-neutral { --button-bg: #fff; --button-ink: #334e65; --button-line: #9db1c2; }
+:is(#lunch-extension-root, #lunch-extension-action-host, .lunch-extension-modal, .lunch-extension-stats-dock) button:not(:disabled):hover { filter: brightness(.96); }
+:is(#lunch-extension-root, #lunch-extension-action-host, .lunch-extension-modal, .lunch-extension-stats-dock) :is(button, input, select, textarea, [tabindex]):focus-visible { outline: 2px solid #278acb; outline-offset: 2px; }
+:is(#lunch-extension-root, #lunch-extension-action-host, .lunch-extension-modal) button:disabled { opacity: .58; cursor: not-allowed; }
+.lunch-extension-is-loading { cursor: progress !important; }
+
+/* One viewport portal, title / total / details / fold control in that order.
+ * Height is computed from visible brand header and legacy footer. */
+.lunch-extension-stats-dock {
+    position: fixed;
+    z-index: 30;
+    right: max(10px, env(safe-area-inset-right));
+    top: var(--lunch-extension-dock-top, 104px);
+    max-height: var(--lunch-extension-dock-height, 60dvh);
+    width: 222px;
+    max-width: calc(100vw - 20px);
+    display: flex;
+    flex-direction: column;
+    background: #fff;
+    border: 1px solid #9fc7e3;
+    border-radius: 12px;
+    box-shadow: 0 3px 12px #092b4a20;
+    overflow: hidden;
+}
+.lunch-extension-stats-header { flex: 0 0 auto; padding: 9px 12px 5px; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px; }
+.lunch-extension-stats-dock.is-closed { width: auto; }
+.lunch-extension-stats-close, .lunch-extension-stats-reopen { border: 0; background: #f0f7fc; color: var(--le-blue); cursor: pointer; font: inherit; font-weight: 700; }
+.lunch-extension-stats-close { border-radius: 6px; font-size: 21px; line-height: 1; width: 28px; height: 28px; }
+.lunch-extension-stats-reopen { min-height: 44px; padding: 8px 12px; }
+.lunch-extension-stats-header > .lunch-extension-stats-summary-row { grid-column: 1 / -1; }
+.lunch-extension-stats-toggle-title { font-weight: 750; color: #07558e; font-size: 13px; }
+.lunch-extension-stats-summary-row, .lunch-extension-stat { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.lunch-extension-stats-toggle-label, .lunch-extension-stat span { color: var(--le-muted); font-size: 12px; line-height: 1.3; overflow-wrap: anywhere; }
+.lunch-extension-stats-toggle-total { color: var(--le-blue); font-size: 24px; line-height: 1; font-weight: 800; font-variant-numeric: tabular-nums; }
+.lunch-extension-stats-card { display: none; flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 12px; border-top: 1px solid var(--le-line); }
+.lunch-extension-stats-dock.is-open .lunch-extension-stats-card { display: block; }
+.lunch-extension-stat { padding: 7px 0; }
+.lunch-extension-stat + .lunch-extension-stat { border-top: 1px solid var(--le-line); }
+.lunch-extension-stat strong { color: var(--le-blue); flex: 0 0 auto; font-weight: 750; font-size: 15px; font-variant-numeric: tabular-nums; }
+.lunch-extension-statistics-link { background: none; border: 0; color: var(--le-blue); font: inherit; font-weight: 650; font-size: 12px; cursor: pointer; padding: 8px 0; text-align: left; min-height: 36px; }
+.lunch-extension-stats-toggle { flex: 0 0 auto; width: 100%; border: 0; background: #f0f7fc; color: var(--le-blue); cursor: pointer; height: 28px; display: grid; place-items: center; }
+.lunch-extension-stats-toggle-arrow { font-size: 20px; line-height: 1; }
+body.lunch-extension-modal-open { overflow: hidden; }
+body.lunch-extension-modal-open .lunch-extension-stats-dock { visibility: hidden; }
+
+/* Personal and manager summaries. */
+#lunch-extension-root :is(.lunch-extension-workspace, .lunch-extension-user-request-status) {
+    background: var(--le-surface);
+    border: 1px solid #bdd8eb;
+    border-radius: 12px;
+    padding: 14px 16px;
+    margin: 12px auto 0;
+    max-width: 1080px;
+    box-shadow: 0 2px 8px #0951820a;
+}
+#lunch-extension-root .lunch-extension-workspace:empty { display: none; }
+.lunch-extension-manager { display: grid; gap: 12px; }
+.lunch-extension-manager-title, .lunch-extension-status-heading { color: #07558e; font-size: 16px; font-weight: 750; display: block; }
+.lunch-extension-manager-toolbar { display: flex; flex-wrap: wrap; gap: 8px; }
+.lunch-extension-manager-pending-summary:empty { display: none; }
+.lunch-extension-request-summary-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 11px 0; border-top: 1px solid var(--le-line); }
+.lunch-extension-request-summary-row:last-child { padding-bottom: 0; }
+.lunch-extension-request-summary-copy { display: grid; justify-items: start; gap: 5px; min-width: 0; }
+.lunch-extension-request-summary-copy strong { color: var(--le-ink); font-size: 14px; }
+.lunch-extension-manager-request-group > button { min-width: 166px; }
+.lunch-extension-status-badges { display: flex; flex-wrap: wrap; gap: 5px; }
+.lunch-extension-status-badge { background: #edf1f5; color: #425469; border-radius: 999px; display: inline-block; width: fit-content; font-size: 12px; font-weight: 700; line-height: 1.35; padding: 3px 8px; white-space: normal; }
+.lunch-extension-status-badge.is-pending { background: #fff3cc; color: #805a00; }
+.lunch-extension-status-badge.is-approved { background: #e2f4e9; color: #17643a; }
+.lunch-extension-status-badge.is-rejected { background: #fde6e7; color: #9f2730; }
+.lunch-extension-status-badge.is-superseded { background: #edf1f5; color: #526070; }
+.lunch-extension-message { color: var(--le-muted); margin: 0; line-height: 1.45; }
+.lunch-extension-form-message { color: var(--le-danger); font-size: 13px; margin: 0; }
+
+/* Dialog has a fixed header, one flexible scroll body and optional real footer. */
+.lunch-extension-modal { position: fixed; inset: var(--le-viewport-top, 0px) 0 auto; height: var(--le-viewport-height, 100dvh); z-index: 1000; background: #092c4d85; display: flex; justify-content: center; align-items: center; padding: 12px; }
+.lunch-extension-dialog {
+    display: flex; flex-direction: column; min-height: 0; min-width: 0;
+    width: min(100%, 540px); max-height: min(100%, 90dvh, 850px);
+    background: #fff; border: 1px solid #b8d3e8; border-radius: 12px;
+    color: var(--le-ink); overflow: hidden; box-shadow: 0 12px 40px #092c4d50;
+}
+.lunch-extension-dialog.is-medium { width: min(100%, 720px); }
+.lunch-extension-dialog.is-wide { width: min(100%, 1120px); }
+.lunch-extension-dialog.is-extra-wide { width: min(100%, 1460px); }
+.lunch-extension-dialog-head { background: var(--le-surface); border-bottom: 1px solid var(--le-line); flex: 0 0 auto; padding: 10px 15px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.lunch-extension-dialog-head h2 { margin: 0; text-align: left; color: #07558e; font-size: 18px; line-height: 1.3; font-weight: 750; overflow-wrap: anywhere; }
+.lunch-extension-dialog-close { flex: 0 0 36px; display: grid; place-items: center; height: 36px; padding: 0; background: transparent; border: 0; border-radius: 7px; color: #365775; cursor: pointer; font-size: 25px; line-height: 1; }
+.lunch-extension-dialog-body { min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 15px; }
+.lunch-extension-dialog-actions { display: flex; justify-content: flex-end; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--le-line); }
+.lunch-extension-dialog > .lunch-extension-dialog-actions { flex: 0 0 auto; margin: 0; padding: 10px 15px; background: #fff; }
+.lunch-extension-dialog-actions > .lunch-extension-estimate { margin: 0 auto 0 0; }
+.lunch-extension-dialog-actions > .lunch-extension-estimate.is-grid { gap: 2px 10px; padding: 4px 8px; }
+.lunch-extension-dialog .lunch-extension-form { display: grid; gap: 12px; min-width: 0; }
+:is(.lunch-extension-dialog-field, .lunch-extension-manager-field) { display: grid; gap: 5px; min-width: 0; font-weight: 650; color: var(--le-ink); }
+.lunch-extension-dialog :is(input:not([type=checkbox]), select, textarea) { display: block; width: 100%; min-width: 0; min-height: 40px; border: 1px solid #a7bfd2; background: #fff; border-radius: 7px; padding: 7px 9px; color: var(--le-ink); font: inherit; font-weight: 400; }
+.lunch-extension-dialog textarea { min-height: 78px; resize: vertical; }
+.lunch-extension-dialog input[type=checkbox] { accent-color: var(--le-blue); appearance: auto; cursor: pointer; width: 18px; height: 18px; margin: 2px 0 0; padding: 0; flex-shrink: 0; }
+.lunch-extension-required, .lunch-extension-dialog .lunch-extension-inline-error { color: var(--le-danger); }
+.lunch-extension-inline-error { display: block; font-size: 13px; font-weight: 600; margin: 2px 0 0; overflow-wrap: anywhere; }
+.lunch-extension-dialog :is(input, select, textarea)[aria-invalid=true] { border-color: var(--le-danger); box-shadow: 0 0 0 1px var(--le-danger); }
+.lunch-extension-dialog :is(.lunch-extension-user-orders, .lunch-extension-orders, .lunch-extension-pending-selection-area).is-invalid { border: 1px solid var(--le-danger); border-radius: 8px; padding: 8px; }
+.lunch-extension-session-info { background: #eaf4fc; border-left: 3px solid var(--le-blue); border-radius: 4px; padding: 9px 11px; margin: 0; overflow-wrap: anywhere; }
+.lunch-extension-estimate { margin: 0; color: #07558e; font-weight: 650; }
+.lunch-extension-estimate.is-grid { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 10px; background: var(--le-surface); padding: 10px; border: 1px solid var(--le-line); border-radius: 8px; }
+.lunch-extension-estimate.is-grid strong { text-align: right; font-variant-numeric: tabular-nums; }
+
+/* User and order selection. */
+.lunch-extension-user-search { display: grid; min-width: 0; gap: 7px; }
+.lunch-extension-user-search-results, .lunch-extension-user-orders, .lunch-extension-orders { display: grid; gap: 5px; min-width: 0; padding: 5px; border: 1px solid var(--le-line); border-radius: 8px; background: #f8fbfd; }
+.lunch-extension-user-search-result, .lunch-extension-order-choice { display: grid; gap: 4px; width: 100%; min-width: 0; background: #fff; border: 1px solid var(--le-line); border-radius: 7px; padding: 8px 10px; text-align: left; color: var(--le-ink); cursor: pointer; font: inherit; overflow-wrap: anywhere; }
+.lunch-extension-user-search-result strong { font-weight: 750; }
+.lunch-extension-user-search-result span, .lunch-extension-order-choice-details span { font-size: 12px; color: var(--le-muted); font-weight: 400; }
+.lunch-extension-order-choice { grid-template-columns: 18px minmax(0, 1fr); align-items: start; gap: 9px; }
+.lunch-extension-order-choice:has(input:checked) { background: #eaf5ff; border-color: #2190d3; }
+.lunch-extension-order-choice:has(input:disabled) { opacity: .55; cursor: not-allowed; }
+.lunch-extension-order-choice-details { display: grid; gap: 3px; min-width: 0; }
+.lunch-extension-order-choice-details strong { overflow-wrap: anywhere; }
+.lunch-extension-order-amount { color: #07558e; font-size: 12px; }
+.lunch-extension-selected-user { display: flex; justify-content: space-between; align-items: center; gap: 8px; background: var(--le-surface); border: 1px solid var(--le-line); border-radius: 8px; padding: 10px; overflow-wrap: anywhere; }
+.lunch-extension-selected-user p { font-weight: 650; color: var(--le-ink); min-width: 0; }
+.lunch-extension-selection-clear { flex: 0 0 auto; }
+
+/* Read-only detail and selection tables: bordered grid on desktop. */
+.lunch-extension-history-section { display: grid; gap: 8px; min-width: 0; }
+.lunch-extension-history-section + .lunch-extension-history-section { margin-top: 20px; }
+.lunch-extension-history-section h3 { margin: 0; font-size: 16px; color: #07558e; font-weight: 750; }
+.lunch-extension-detail-table-wrap { overflow-x: auto; border: 1px solid var(--le-line); border-radius: 8px; min-width: 0; }
+.lunch-extension-detail-table { width: 100%; border-spacing: 0; border-collapse: separate; font-size: 13px; color: var(--le-ink); table-layout: auto; }
+.lunch-extension-detail-table th, .lunch-extension-detail-table td { padding: 8px 9px; border-bottom: 1px solid var(--le-line); border-right: 1px solid var(--le-line); text-align: left; vertical-align: top; white-space: normal; overflow-wrap: anywhere; }
+.lunch-extension-detail-table th { background: var(--le-blue); color: #fff; font-weight: 700; }
+.lunch-extension-detail-table tr > :last-child { border-right: 0; }
+.lunch-extension-detail-table tbody tr:last-child td { border-bottom: 0; }
+.lunch-extension-detail-table tbody tr:nth-child(even) > :where(td) { background: #f5f9fc; }
+.lunch-extension-detail-table tbody tr:hover > :where(td) { background: #edf6fc; }
+.lunch-extension-detail-table :is(td,th).is-number { text-align: right; font-variant-numeric: tabular-nums; }
+.lunch-extension-detail-table td[data-label="Phiên"] { min-width: 115px; }
+.lunch-extension-detail-table td[data-label="Lý do"] { min-width: 90px; }
+.lunch-extension-pending-table tr:has(input:checked) td { background: #e4f2fe; }
+.lunch-extension-detail-table :is(th,td):is([data-label="Chọn"], [data-label="STT"], [data-label="Số suất"], [data-label="Suất"], [data-label="Ngày ăn"]),
+.lunch-extension-detail-table .lunch-extension-date-part,
+.lunch-extension-detail-table .lunch-extension-status-badge { white-space: nowrap; overflow-wrap: normal; }
+.lunch-extension-history-decisions :is(th, td)[data-label="Phương thức"] { white-space: nowrap; }
+.lunch-extension-history-decisions :is(th, td)[data-label="Thao tác"] { overflow-wrap: normal; }
+.lunch-extension-history-decisions .lunch-extension-undo-action { justify-self: start; white-space: nowrap; }
+@media (min-width: 769px) {
+    .lunch-extension-history-decisions :is(th, td)[data-label="Thao tác"] { min-width: 122px; }
+}
+.lunch-extension-detail-table :is(th,td)[data-label="STT"] { text-align: right; font-variant-numeric: tabular-nums; }
+.lunch-extension-pending-table :is(td,th)[data-label="Chọn"] { width: 1%; text-align: center; }
+.lunch-extension-pending-select { display: inline-grid; place-items: center; vertical-align: middle; margin: 0; cursor: pointer; }
+.lunch-extension-pending-table .lunch-extension-pending-select input { margin: 0; }
+.lunch-extension-pending-selection-area { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 7px 14px; padding: 8px; background: #f4f9fd; border: 1px solid var(--le-line); border-radius: 8px; margin-bottom: 8px; }
+.lunch-extension-pending-selection-summary { flex-basis: 100%; margin: 0; font-size: 13px; font-weight: 700; color: #07558e; align-self: center; }
+.lunch-extension-pending-select-all { display: flex; align-items: center; gap: 7px; font-weight: 650; cursor: pointer; margin: 0; }
+.lunch-extension-pending-selection-area .lunch-extension-inline-error { flex-basis: 100%; }
+
+/* Backend paging, shared among pickers/history/pending. No client slicing. */
+.lunch-extension-server-pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 7px 10px; margin-top: 9px; }
+.lunch-extension-pagination-summary { color: var(--le-muted); margin: 0; font-size: 12px; }
+.lunch-extension-pagination-navigation { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; }
+.lunch-extension-dialog :is(.lunch-extension-pagination-size, .lunch-extension-pagination-page) { display: inline-flex; align-items: center; gap: 5px; margin: 0; font-size: 12px; font-weight: 650; }
+.lunch-extension-dialog .lunch-extension-pagination-size select { width: 72px; min-height: 34px; font-size: 13px; }
+.lunch-extension-dialog .lunch-extension-pagination-page input { width: 64px; min-height: 34px; text-align: center; font-size: 13px; }
+.lunch-extension-dialog .lunch-extension-pagination-navigation button { min-height: 34px; padding: 5px 9px; font-size: 13px; }
+.lunch-extension-picker-pager:empty, .lunch-extension-server-pager:empty { display: none; }
+.lunch-extension-confirmation-details { display: grid; gap: 9px; padding: 12px; background: var(--le-surface); border: 1px solid var(--le-line); border-radius: 8px; }
+.lunch-extension-confirmation-details dl { display: grid; grid-template-columns: minmax(100px, .7fr) minmax(0, 1fr); gap: 6px 10px; margin: 0; }
+.lunch-extension-confirmation-details dt { color: var(--le-muted); font-weight: 500; }
+.lunch-extension-confirmation-details dd { font-weight: 700; margin: 0; overflow-wrap: anywhere; }
+.lunch-extension-confirmation-list-title { color: #07558e; }
+.lunch-extension-confirmation-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; }
+.lunch-extension-confirmation-list li { display: grid; gap: 3px; border: 1px solid var(--le-line); border-radius: 8px; background: #fff; padding: 8px; overflow-wrap: anywhere; }
+.lunch-extension-confirmation-list li span { font-size: 12px; color: var(--le-muted); }
+
+@media (max-width: 1440px) {
+    .lunch-extension-stats-dock { width: 188px; }
+}
+@media (max-width: 768px) {
+    #lunch-extension-action-host { flex-basis: 100%; width: 100%; }
+    .lunch-extension-user-actions, .lunch-extension-manager-toolbar, .lunch-extension-dialog-actions { display: grid; grid-template-columns: minmax(0, 1fr); gap: 7px; }
+    :is(.lunch-extension-user-actions, .lunch-extension-manager-toolbar, .lunch-extension-dialog-actions) button,
+    .lunch-extension-request-summary-row > button, .lunch-extension-selection-clear,
+    .lunch-extension-dialog .lunch-extension-form > button { width: 100%; min-height: 44px; }
+    #lunch-extension-root :is(.lunch-extension-workspace, .lunch-extension-user-request-status) { margin: 10px 8px 0; padding: 11px; }
+    .lunch-extension-request-summary-row { grid-template-columns: minmax(0,1fr); }
+    .lunch-extension-stats-dock { width: 174px; right: 7px; }
+    .lunch-extension-stats-header { padding: 7px 9px 4px; }
+    .lunch-extension-stats-card { padding: 0 9px; }
+    .lunch-extension-stats-toggle { height: 34px; }
+    .lunch-extension-modal { align-items: center; padding: 8px; }
+    .lunch-extension-dialog { width: 100% !important; max-height: 100%; }
+    .lunch-extension-dialog-head { padding: 8px 11px; }
+    .lunch-extension-dialog-head h2 { font-size: 17px; }
+    .lunch-extension-dialog-body { padding: 11px; }
+    .lunch-extension-dialog > .lunch-extension-dialog-actions { padding: 8px 11px; }
+    .lunch-extension-dialog .lunch-extension-form { gap: 10px; }
+    .lunch-extension-dialog :is(input:not([type=checkbox]), select, textarea) { font-size: 16px; min-height: 44px; }
+    .lunch-extension-selected-user { display: grid; grid-template-columns: minmax(0,1fr); }
+    .lunch-extension-server-pager { align-items: center; justify-content: flex-start; gap: 6px 10px; }
+    .lunch-extension-pagination-summary, .lunch-extension-pagination-navigation { flex-basis: 100%; }
+    .lunch-extension-pagination-navigation { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+    .lunch-extension-dialog .lunch-extension-pagination-navigation button { width: 100%; min-height: 44px; }
+    .lunch-extension-dialog :is(.lunch-extension-pagination-size, .lunch-extension-pagination-page) { justify-content: flex-start; gap: 8px; }
+    .lunch-extension-dialog .lunch-extension-pagination-page input,
+    .lunch-extension-dialog .lunch-extension-pagination-size select { width: 70px; min-height: 44px; font-size: 16px; }
+    .lunch-extension-detail-table-wrap { border: 0; border-radius: 0; overflow: visible; }
+    .lunch-extension-detail-table, .lunch-extension-detail-table tbody { display: block; width: 100%; }
+    .lunch-extension-detail-table thead { display: none; }
+    .lunch-extension-detail-table tbody tr { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 7px 10px; background: #fff; border: 1px solid var(--le-line); border-radius: 9px; margin: 0 0 8px; padding: 9px; }
+    .lunch-extension-detail-table tbody tr:has(td[colspan]) { display: block; }
+    .lunch-extension-detail-table tbody td { display: grid; min-width: 0; width: auto; border: 0; padding: 0; text-align: left; gap: 2px; }
+    .lunch-extension-detail-table tbody tr:nth-child(even) td, .lunch-extension-detail-table tbody tr:hover td { background: transparent; }
+    .lunch-extension-detail-table tbody td::before { content: attr(data-label); color: var(--le-muted); font-size: 11px; line-height: 1.2; font-weight: 600; }
+    .lunch-extension-detail-table tbody td:is([data-label="STT"],[data-empty="true"]) { display: none; }
+    .lunch-extension-detail-table td[colspan]::before { content: none; }
+    .lunch-extension-detail-table tbody td[data-label="Phiên"], .lunch-extension-detail-table tbody td[data-label="Lý do"], .lunch-extension-detail-table tbody td[data-label="Ghi chú"], .lunch-extension-detail-table tbody td[data-label="Hành động"], .lunch-extension-detail-table tbody td[data-label="Người dùng"], .lunch-extension-detail-table tbody td[data-label="Người dùng liên quan"] { grid-column: 1 / -1; min-width: 0; }
+    .lunch-extension-detail-table tbody td[data-label="Phiên"] { font-weight: 650; }
+    .lunch-extension-history-decisions tbody td[data-label="Thao tác"] { grid-column: 1 / -1; }
+    .lunch-extension-detail-table tbody td:is([data-label="Người dùng"],[data-label="Người dùng liên quan"],[data-label="Người yêu cầu"]) { font-size: 14px; font-weight: 750; }
+    .lunch-extension-detail-table tbody td:is([data-label="Người dùng"],[data-label="Người dùng liên quan"],[data-label="Người yêu cầu"],[data-label="Chọn"],[data-label="Trạng thái"])::before { content: none; }
+    .lunch-extension-detail-table tbody td[data-label="Số suất"] { font-size: 15px; font-weight: 750; text-align: left; }
+    .lunch-extension-pending-table tbody tr { grid-template-columns: 44px minmax(0,1fr) minmax(0,1fr); }
+    .lunch-extension-pending-table tbody tr:has(input:checked) { background: #eaf5ff; border-color: #2190d3; }
+    .lunch-extension-pending-table tbody tr:has(input:checked) td { background: transparent; }
+    .lunch-extension-pending-table tbody td[data-label="Chọn"] { grid-column: 1; grid-row: 1; width: auto; }
+    .lunch-extension-pending-select { width: 44px; min-height: 44px; }
+    .lunch-extension-pending-table tbody td[data-label="Người yêu cầu"] { grid-column: 2 / -1; grid-row: 1; }
+    .lunch-extension-pending-table tbody td[data-label="Trạng thái"] { grid-column: 2 / -1; grid-row: 2; }
+    .lunch-extension-pending-table tbody td[data-label="Phiên"] { grid-column: 2 / -1; grid-row: 3; }
+    .lunch-extension-pending-table tbody td[data-label="Ngày ăn"] { grid-column: 2; grid-row: 4; }
+    .lunch-extension-pending-table tbody td[data-label="Số suất"] { grid-column: 3; grid-row: 4; }
+    .lunch-extension-pending-table tbody td[data-label="Gửi lúc"], .lunch-extension-pending-table tbody td[data-label="Lý do"] { grid-column: 2 / -1; }
+    .lunch-extension-confirmation-details dl { grid-template-columns: minmax(88px,.75fr) minmax(0,1fr); }
+}
+@media (max-width: 768px) {
+    .lunch-extension-dialog-close { flex-basis: 44px; height: 44px; }
+    .lunch-extension-dialog > .lunch-extension-dialog-actions { display: flex; }
+    .lunch-extension-dialog > .lunch-extension-dialog-actions button { flex: 1 1 105px; width: auto; }
+    .lunch-extension-dialog-actions > .lunch-extension-estimate { flex: 1 1 150px; }
+}
+@media (max-width: 350px) {
+    .lunch-extension-pagination-navigation { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (min-width: 351px) and (max-width: 768px) and (min-height: 451px) {
+    .lunch-extension-pending-selection-summary ~ .lunch-extension-neutral { flex-basis: 100%; }
+}

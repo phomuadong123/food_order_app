@@ -13,6 +13,9 @@
         </div>
 </header>
 <link rel="stylesheet" href="/css/vote.css?v={{ frappe.utils.generate_hash(8) }}">
+{% if lunch_extensions_enabled %}
+<link rel="stylesheet" href="/assets/food_order_app/css/lunch_extensions_vote.css?v={{ frappe.utils.generate_hash(8) }}">
+{% endif %}
 {% endblock %}
 
 {% block page_content %}
@@ -40,6 +43,9 @@
             </button>
         </div>
 
+        {% if lunch_extensions_enabled %}
+        <div id="lunch-extension-action-host" hidden></div>
+        {% endif %}
         <div class="vote-header-actions">
             <button style="width: 170px;" type="button" id="my-history-btn" class="vote-btn vote-btn-secondary" onclick="openMyTransactionHistory()">
                 Lịch sử của tôi
@@ -50,6 +56,10 @@
         </div>
     </div>
 </div>
+
+{% if lunch_extensions_enabled %}
+<aside id="lunch-extension-root" aria-live="polite"></aside>
+{% endif %}
 
 <div id="menu">Loading...</div>
 
@@ -116,6 +126,9 @@
     </div>
 </div>
 <script src="/js/vote.js"></script>
+{% if lunch_extensions_enabled %}
+<script src="/assets/food_order_app/js/lunch_extensions_vote.js?v={{ frappe.utils.generate_hash(8) }}"></script>
+{% endif %}
 <script>
 
     frappe.ready(async function () {
@@ -434,6 +447,21 @@
                     const deadlineDiv = document.getElementById("deadline");
                     const inactiveLockTitle = document.getElementById("inactive-lock-title");
                     const { has_order, date, start_date, end_date, full_name, status } = statusRes.message;
+                    {% if lunch_extensions_enabled %}
+                    // Expose the already-authoritative server response to the
+                    // isolated UI only. This does not alter legacy voting or
+                    // send the URL zalo_id to any extension endpoint.
+                    const authoritativeVoteStatus = {
+                        session,
+                        status,
+                        has_order: Boolean(has_order),
+                        end_date: end_date || null
+                    };
+                    window.foodOrderVoteServerStatus = authoritativeVoteStatus;
+                    window.dispatchEvent(new CustomEvent("food-order-app:vote-status", {
+                        detail: authoritativeVoteStatus
+                    }));
+                    {% endif %}
                     const badge = (status, startDate, endDate) => {
                         const now = new Date();
                         const start = startDate ? new Date(startDate) : null;
@@ -888,6 +916,17 @@
                 await loadMyTransactionHistoryContent();
             });
         }
+
+        {% if lunch_extensions_enabled %}
+        window.addEventListener("food-order-app:undo-completed", () => {
+            void updateOrderStatus();
+            void refreshWalletBalance();
+            void loadSessionVotes();
+            if (historyModalEl?.classList.contains("active")) {
+                void loadMyTransactionHistoryContent();
+            }
+        });
+        {% endif %}
 
         await checkUserActivation();
         await refreshWalletBalance();

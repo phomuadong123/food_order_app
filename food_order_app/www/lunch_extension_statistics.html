@@ -1,0 +1,115 @@
+{% extends "templates/web.html" %}
+
+{% block navbar %}
+<header class="vnpt-header-main">
+    <div class="vnpt-logo-container">
+        <a href="https://tuyenquang.vnpt.vn" class="site-logo">
+            <img src="https://tuyenquang.vnpt.vn/static/images/logo.png" alt="VNPT Tuyên Quang">
+        </a>
+        <div class="vnpt-text-group">
+            <div class="text-line1">VNPT TUYÊN QUANG</div>
+            <div class="text-line2">HỆ THỐNG QUẢN LÝ BẾP ĂN</div>
+        </div>
+    </div>
+</header>
+<link rel="stylesheet" href="/css/vote.css?v={{ frappe.utils.generate_hash(8) }}">
+<link rel="stylesheet" href="/assets/food_order_app/css/lunch_extension_statistics.css?v={{ frappe.utils.generate_hash(8) }}">
+{% endblock %}
+
+{% block page_content %}
+{% if access_denied %}
+<main class="lunch-extension-statistics-page" data-testid="monthly-statistics-denied">
+    <section class="lunch-extension-report-panel lunch-extension-report-denied">
+        <h1>Không thể mở báo cáo thống kê</h1>
+        <p class="lunch-extension-report-description">{{ access_denied_message }}</p>
+    </section>
+</main>
+{% else %}
+<main
+    id="lunch-extension-statistics-page"
+    class="lunch-extension-statistics-page"
+    data-session="{{ session_name }}"
+    data-testid="monthly-statistics-page"
+>
+    <div class="lunch-extension-report-head">
+        <a class="lunch-extension-report-back" href="{{ back_vote_url }}" data-testid="monthly-statistics-back">← Quay lại</a>
+        <div>
+            <h1>Thống kê suất ăn theo tháng</h1>
+            <p class="lunch-extension-report-description">Tổng suất ăn được tính theo ngày ăn, chỉ gồm đăng ký còn hiệu lực.</p>
+        </div>
+    </div>
+
+    <section class="lunch-extension-report-panel" aria-labelledby="monthly-statistics-filter-title">
+        <h2 id="monthly-statistics-filter-title">Khoảng thời gian</h2>
+        <div class="lunch-extension-report-filters">
+            <label>Tháng
+                <select id="monthly-statistics-month" data-testid="monthly-statistics-month"></select>
+            </label>
+            <label>Năm
+                <select id="monthly-statistics-year" data-testid="monthly-statistics-year"></select>
+            </label>
+            <button type="button" id="monthly-statistics-apply" class="lunch-extension-report-button" data-testid="monthly-statistics-apply">Xem thống kê</button>
+        </div>
+        <p id="monthly-statistics-message" class="lunch-extension-report-message" role="status"></p>
+    </section>
+
+    <section class="lunch-extension-report-panel" aria-labelledby="monthly-statistics-table-title">
+        <div class="lunch-extension-report-panel-head">
+            <div>
+                <h2 id="monthly-statistics-table-title">Danh sách đăng ký theo ngày</h2>
+                <p id="monthly-statistics-summary" class="lunch-extension-report-description"></p>
+            </div>
+        </div>
+        <div class="lunch-extension-report-table-wrap" data-testid="monthly-statistics-table-wrap" tabindex="0">
+            <table class="lunch-extension-report-table" data-testid="monthly-statistics-table">
+                <thead id="monthly-statistics-head"></thead>
+                <tbody id="monthly-statistics-body"></tbody>
+                <tfoot id="monthly-statistics-foot"></tfoot>
+            </table>
+        </div>
+    </section>
+
+    <section class="lunch-extension-report-panel" aria-labelledby="monthly-adjustments-title">
+        <h2 id="monthly-adjustments-title">Điều chỉnh sau hạn</h2>
+        <p class="lunch-extension-report-description">Điều chỉnh đã duyệt được thống kê riêng, không cộng lại vào tổng suất còn hiệu lực.</p>
+        <p id="monthly-adjustments-summary" class="lunch-extension-report-adjustment-summary"></p>
+        <div class="lunch-extension-report-table-wrap" data-testid="monthly-adjustments-table-wrap" tabindex="0">
+            <table class="lunch-extension-report-table lunch-extension-adjustments-table" data-testid="monthly-adjustments-table">
+                <thead>
+                    <tr><th>STT</th><th>Ngày ăn</th><th>Người dùng</th><th>Phiên</th><th>Loại</th><th>Suất</th><th>Phương thức</th><th>Người xử lý</th><th>Xử lý lúc</th><th>Lý do</th></tr>
+                </thead>
+                <tbody id="monthly-adjustments-body"></tbody>
+            </table>
+        </div>
+        <div class="lunch-extension-report-pagination" id="monthly-adjustments-pagination" data-testid="monthly-adjustments-pagination" hidden>
+            <label>Hiển thị
+                <select id="monthly-adjustments-page-size" data-testid="monthly-adjustments-page-size">
+                    <option value="10">10</option><option value="20" selected>20</option>
+                    <option value="50">50</option><option value="100">100</option>
+                    <option value="200">200</option><option value="500">500</option>
+                </select>
+                dòng
+            </label>
+            <span id="monthly-adjustments-range" data-testid="monthly-adjustments-range"></span>
+            <div class="lunch-extension-report-page-actions">
+                <button type="button" id="monthly-adjustments-first" data-testid="monthly-adjustments-first">Đầu</button>
+                <button type="button" id="monthly-adjustments-previous" data-testid="monthly-adjustments-previous">Trước</button>
+                <label>Trang <input id="monthly-adjustments-page" data-testid="monthly-adjustments-page" type="number" min="1" value="1" inputmode="numeric" aria-label="Nhập số trang điều chỉnh"><span id="monthly-adjustments-page-summary" data-testid="monthly-adjustments-page-summary"></span></label>
+                <button type="button" id="monthly-adjustments-next" data-testid="monthly-adjustments-next">Sau</button>
+                <button type="button" id="monthly-adjustments-last" data-testid="monthly-adjustments-last">Cuối</button>
+            </div>
+        </div>
+    </section>
+</main>
+<script src="/assets/food_order_app/js/lunch_extension_statistics.js?v={{ frappe.utils.generate_hash(8) }}"></script>
+{% endif %}
+{% endblock %}
+
+{% block footer %}
+<footer class="vnpt-footer-wrapper lunch-extension-report-footer">
+    <div class="container footer">
+        <p class="copyright">Sản phẩm được Đoàn thanh niên Viễn thông Tuyên Quang phối hợp với Phòng Nhân sự - Tổng hợp triển khai</p>
+        <p>Ban quản trị: <strong>Nguyễn Trường Sơn - Quản lý</strong> | <strong>Bùi Ánh Tuyết - Kế toán</strong> | <strong>Hà Văn Tín - Kỹ thuật</strong></p>
+    </div>
+</footer>
+{% endblock %}

@@ -47,14 +47,32 @@ def start_vote(session = None):
         base = NGROK_URL # BASE_URL or frappe.utils.get_url()
         redirect_uri = f"{base}{REDIRECT_URI}"
 
-        from urllib.parse import quote_plus
+        from urllib.parse import quote_plus, urlencode
+
+        from food_order_app.lunch_extensions.feature_flags import lunch_extensions_enabled
+        from food_order_app.lunch_extensions.vote_auth import (
+            begin_vote_oauth,
+            is_vote_oauth_origin,
+            vote_oauth_origin,
+        )
+
+        oauth_state = session
+        origin = vote_oauth_origin(BASE_URL) if lunch_extensions_enabled() else None
+        if origin and REDIRECT_URI.startswith("/") and not REDIRECT_URI.startswith("//"):
+            if not is_vote_oauth_origin(origin):
+                args = urlencode({"session": session})
+                frappe.local.response["type"] = "redirect"
+                frappe.local.response["location"] = f"{origin}/api/method/food_order_app.api.start_vote?{args}"
+                return
+            redirect_uri = f"{origin}{REDIRECT_URI}"
+            oauth_state = begin_vote_oauth(session)
         encoded_redirect_uri = quote_plus(redirect_uri)
 
         oauth_url = (
             f"https://oauth.zaloapp.com/v4/permission?"
             f"app_id={ZALO_APP_ID}"
             f"&redirect_uri={encoded_redirect_uri}"
-            f"&state={session}"
+            f"&state={quote_plus(oauth_state)}"
         )
 
         frappe.local.response["type"] = "redirect"
@@ -116,6 +134,21 @@ def zalo_callback(code=None, state=None):
         if not code:
             log("ERROR | Missing OAuth code")
             return {"error": "missing_code"}
+
+        from food_order_app.lunch_extensions.feature_flags import lunch_extensions_enabled
+        from food_order_app.lunch_extensions.vote_auth import (
+            OAUTH_STATE_PREFIX,
+            consume_vote_oauth,
+            establish_from_legacy_callback,
+            vote_oauth_origin,
+        )
+
+        vote_origin = None
+        if (state or "").startswith(OAUTH_STATE_PREFIX):
+            vote_origin = vote_oauth_origin(BASE_URL) if lunch_extensions_enabled() else None
+            state = consume_vote_oauth(state, vote_origin)
+            if not state:
+                return {"error": "invalid_vote_state"}
         
         # STEP 1: GET ACCESS TOKEN
         try:
@@ -264,7 +297,13 @@ def zalo_callback(code=None, state=None):
         if state == "payment_request":
             final_url = f"{PRODUCTION_DOMAIN}/payment?zalo_id={zalo_id}"
         else:
-            final_url = f"{PRODUCTION_DOMAIN}/vote?session={state or ''}&zalo_id={zalo_id}"
+            if vote_origin:
+                try:
+                    establish_from_legacy_callback(state, user)
+                except Exception:
+                    frappe.db.rollback()
+                    frappe.log_error(frappe.get_traceback(), "Vote extension session after legacy callback")
+            final_url = f"{vote_origin or PRODUCTION_DOMAIN}/vote?session={state or ''}&zalo_id={zalo_id}"
 
         frappe.local.response["type"] = "redirect"
         frappe.local.response["location"] = final_url
@@ -459,7 +498,10 @@ def vote(session, menu_item, zalo_id, quantity=1):
 
         # 6. GET WALLET
         wallet_name = frappe.db.get_value("Lunch Wallet", {"zalo_user": user}, "name")
-        wallet_balance = frappe.db.get_value("Lunch Wallet", wallet_name, "balance")
+        wallet_balance = (
+            frappe.db.get_value("Lunch Wallet", wallet_name, "balance", for_update=True)
+            if wallet_name else None
+        )
 
         if wallet_balance is None:
             return {"success": False, "message": "không tìm thấy ví của người dùng"}
@@ -537,6 +579,24 @@ def cancel_vote(session, zalo_id):
         if not active_orders:
             return {"success": False, "message": "Không tìm thấy đăng ký bữa ăn nào để hủy"}
 
+        # Re-read under the same Order row locks used by extension cancellation.
+        # A competing transaction can deactivate an Order after the first read.
+        names = sorted(order.name for order in active_orders)
+        placeholders = ", ".join(["%s"] * len(names))
+        active_orders = frappe.db.sql(
+            f"""
+            SELECT name, menu_item
+            FROM `tabLunch Order`
+            WHERE name IN ({placeholders}) AND is_active = 1
+            ORDER BY name
+            FOR UPDATE
+            """,
+            tuple(names),
+            as_dict=True,
+        )
+        if not active_orders:
+            return {"success": False, "message": "Không tìm thấy đăng ký bữa ăn nào để hủy"}
+
         total_refund_amount = 0
         cancelled_order_names = []
 
@@ -568,6 +628,7 @@ def cancel_vote(session, zalo_id):
         }
 
     except Exception as e:
+        frappe.db.rollback()
         frappe.log_error(frappe.get_traceback(), "Cancel Vote Error")
         return {"success": False, "message": f"Có lỗi xảy ra: {str(e)}"}
 
@@ -869,7 +930,7 @@ def update_wallet_on_transaction(doc, method=None):
     if getattr(frappe.flags, "skip_update_wallet", False):
         return
 
-    wallet = frappe.get_doc("Lunch Wallet", {"zalo_user": doc.zalo_user})
+    wallet = frappe.get_doc("Lunch Wallet", {"zalo_user": doc.zalo_user}, for_update=True)
     
     if not wallet:
         frappe.throw(f"Không tìm thấy ví cho người dùng {doc.zalo_user}")
