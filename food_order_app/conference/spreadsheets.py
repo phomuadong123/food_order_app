@@ -1,0 +1,154 @@
+from io import BytesIO
+
+import frappe
+from openpyxl import Workbook, load_workbook
+from zipfile import BadZipFile, ZipFile
+
+from food_order_app.branding import UNIT
+from food_order_app.conference import api
+
+AGENCY_COLUMNS = (
+    ("agency_code", "Mã cơ quan"), ("agency_name", "Tên cơ quan"), ("abbreviation", "Tên viết tắt"),
+    ("active", "Hoạt động"), ("notes", "Ghi chú"),
+)
+GUEST_COLUMNS = (
+    ("guest_code", "Mã khách mời"), ("full_name", "Họ và tên"), ("position", "Chức vụ"),
+    ("agency", "Mã cơ quan"), ("phone", "Điện thoại"), ("active", "Hoạt động"), ("notes", "Ghi chú"),
+)
+COLUMNS = {
+    "agency": AGENCY_COLUMNS, "guest": GUEST_COLUMNS, "invite": GUEST_COLUMNS,
+    "conferences": (("conference_code", "Mã hội nghị"), ("conference_name", "Tên hội nghị"),
+                    ("starts_on", "Bắt đầu"), ("ends_on", "Kết thúc"), ("venue", "Địa điểm"),
+                    ("deadline", "Hạn xác nhận"), ("status", "Trạng thái")),
+    "service": (("conference_name", "Hội nghị"), ("meal_date", "Ngày ăn"), ("meal_period", "Bữa ăn"),
+                ("venue", "Địa điểm ăn"), ("quantity", "Số suất"), ("coordinator", "Phụ trách"),
+                ("status", "Phục vụ"), ("note", "Ghi chú")),
+    "daily": (("date", "Ngày"), ("daily", "Cơm hằng ngày"), ("conference", "Cơm hội nghị"),
+              ("total", "Tổng số suất")),
+}
+
+
+def _sheet(book, title, columns, rows):
+    sheet = book.create_sheet(title)
+    sheet.append([UNIT])
+    sheet.append([label for _, label in columns])
+    for row in rows:
+        sheet.append([row.get(key) for key, _ in columns])
+        for cell in sheet[sheet.max_row]:
+            if isinstance(cell.value, str):
+                cell.data_type = "s"
+    sheet.freeze_panes = "A3"
+    sheet.auto_filter.ref = f"A2:{sheet.cell(sheet.max_row, len(columns)).coordinate}"
+    for index in range(1, len(columns) + 1):
+        sheet.column_dimensions[sheet.cell(2, index).column_letter].width = 24
+
+
+def _conference_sheets(book, conference):
+    detail = api.detail(conference)
+    meals = detail["summary"]["meals"]
+    invites = detail["invites"]
+    if detail["status"] in (api.CLOSED, api.DONE):
+        meals = detail["closure"]["summary"]["meals"]
+        invites = detail["closure"]["invites"]
+    _sheet(book, "Hội nghị", COLUMNS["conferences"], [detail])
+    _sheet(book, "Số suất từng bữa", COLUMNS["service"][:5],
+           [dict(meal, conference_name=detail["conference_name"]) for meal in meals])
+    columns = (("guest_name", "Họ và tên"), ("position", "Chức vụ"), ("agency_name", "Cơ quan"),
+               ("delivery", "Gửi Zalo"), ("responded_on", "Thời gian phản hồi"),
+               ("response_source", "Nguồn xác nhận"), ("response_note", "Ghi chú")) + tuple(
+                   (meal["name"], f'{meal["meal_period"]} {meal["meal_date"]}') for meal in meals
+               )
+    groups = {"Tham gia": [], "Không tham gia": [], "Chưa phản hồi": []}
+    rows = []
+    for invite in invites:
+        answers = invite["answers"]
+        row = dict(invite, **{meal["name"]: {"yes": "Có", "no": "Không"}.get(
+            answers.get(meal["name"]), "Chưa phản hồi") for meal in meals})
+        rows.append(row)
+        group = "Tham gia" if "yes" in answers.values() else "Không tham gia" if answers else "Chưa phản hồi"
+        groups[group].append(row)
+    _sheet(book, "Danh sách khách mời", columns, rows)
+    for label, members in groups.items():
+        _sheet(book, label, columns, members)
+
+
+@frappe.whitelist(methods=["GET"])
+def export_xlsx(kind, conference=None):
+    api._require(api._kitchen() if kind in ("service", "daily") else api._office())
+    book = Workbook()
+    book.remove(book.active)
+    if kind == "conference":
+        _conference_sheets(book, conference)
+    elif kind in ("agency_template", "guest_template", "invite_template"):
+        _sheet(book, "Mẫu nhập", COLUMNS[kind.removesuffix("_template")], [])
+    else:
+        api._check(kind in ("agency", "guest", "conferences", "service", "daily"), "Báo cáo không hợp lệ.")
+        readers = {"agency": lambda: api.catalog("agency"), "guest": lambda: api.catalog("guest"),
+                   "conferences": api.conferences, "service": api.service_plan, "daily": api.daily_totals}
+        rows = readers[kind]()
+        if kind == "guest":
+            agencies = {row.name: row.agency_code for row in api.catalog("agency")}
+            rows = [dict(row, agency=agencies.get(row.agency)) for row in rows]
+        _sheet(book, "Danh sách", COLUMNS[kind], rows)
+    output = BytesIO()
+    book.save(output)
+    frappe.response.update(filename=f"vptutq-{kind}.xlsx", filecontent=output.getvalue(), type="download")
+
+
+def _rows(file, columns):
+    raw = file.stream.read(2_000_001)
+    api._check(len(raw) <= 2_000_000, "Tệp Excel vượt quá 2 MB.")
+    try:
+        with ZipFile(BytesIO(raw)) as archive:
+            api._check(sum(item.file_size for item in archive.infolist()) <= 16_000_000,
+                       "Nội dung giải nén của tệp Excel quá lớn.")
+        workbook = load_workbook(BytesIO(raw), read_only=True, data_only=False, keep_links=False)
+    except (BadZipFile, ValueError, KeyError, OSError):
+        frappe.throw("Không đọc được tệp Excel. Hãy dùng tệp mẫu.")
+    try:
+        sheet = workbook.active
+        api._check(sheet.max_row is None or sheet.max_row <= 1002, "Tệp Excel có quá 1.000 dòng dữ liệu.")
+        headers = tuple(cell.value for cell in next(sheet.iter_rows(min_row=2, max_row=2, max_col=len(columns)), ()))
+        api._check(headers == tuple(label for _, label in columns), "Tiêu đề cột không đúng theo mẫu Excel.")
+        for line, cells in enumerate(sheet.iter_rows(min_row=3, max_col=len(columns)), 3):
+            api._check(line <= 1002, "Tệp Excel có quá 1.000 dòng dữ liệu.")
+            if not any(cell.value is not None for cell in cells):
+                continue
+            api._check(not any(cell.data_type == "f" for cell in cells), f"Dòng {line} có công thức Excel.")
+            yield line, {key: cell.value for (key, _), cell in zip(columns, cells) if cell.value is not None}
+    finally:
+        workbook.close()
+
+
+@frappe.whitelist(methods=["POST"])
+def import_xlsx(kind, conference=None):
+    api._require(api._office())
+    api._check(kind in ("agency", "guest", "invite"), "Danh mục không hợp lệ.")
+    file = frappe.request.files.get("file")
+    api._check(file and file.filename.lower().endswith(".xlsx"), "Hãy chọn tệp .xlsx.")
+    conf = api._conference(conference, True) if kind == "invite" else None
+    kind_for_save = "guest" if kind == "invite" else kind
+    table = api.CATALOGS[kind_for_save][0]
+    code_field = COLUMNS[kind][0][0]
+    seen = set()
+    guests = []
+    for line, row in _rows(file, COLUMNS[kind]):
+        code = str(row.get(code_field) or "").strip()
+        api._check(code and code.casefold() not in seen, f"Dòng {line} thiếu mã hoặc trùng mã trong tệp.")
+        seen.add(code.casefold())
+        row[code_field] = code
+        existing = frappe.db.get_value(table, {code_field: code}, "name")
+        if kind == "invite" and existing:
+            guests.append(existing)
+            continue
+        if kind_for_save == "guest":
+            agency_code = str(row.get("agency") or "").strip()
+            row["agency"] = frappe.db.get_value(api.AGENCY, {"agency_code": agency_code}, "name")
+            api._check(row["agency"], f"Dòng {line} có mã cơ quan chưa được khai báo.")
+        if "active" in row:
+            active = str(row["active"]).strip().lower()
+            api._check(active in ("1", "0", "true", "false", "có", "không"), f"Dòng {line} có trạng thái sai.")
+            row["active"] = int(active in ("1", "true", "có"))
+        name = api._save_catalog(kind_for_save, row, existing)
+        guests.append(name)
+    return api._add_guests(conf, guests) if conf else len(guests)

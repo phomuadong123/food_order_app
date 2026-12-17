@@ -1,0 +1,166 @@
+import os
+from datetime import timedelta
+from urllib.parse import urlencode
+
+import frappe
+from frappe.utils import now_datetime
+
+from food_order_app.branding import SHORT, TITLE
+from food_order_app.conference import api
+from food_order_app.lunch_extensions import vote_auth
+
+OFFICE_USER = "vanphong@vptutq.example"
+KITCHEN_USER = "bep@vptutq.example"
+DAILY_USERS = [f"datcom{index}@vptutq.example" for index in range(1, 4)]
+
+
+def demo_site():
+    return frappe.local.site == "vptutq.localhost" and frappe.conf.get("vptutq_demo") is True
+
+
+def _ensure(doctype, filters, **values):
+    name = frappe.db.exists(doctype, filters)
+    if name:
+        return frappe.get_doc(doctype, name)
+    return api._insert(doctype, **values)
+
+
+def install_roles():
+    for role in (api.OFFICE, api.KITCHEN):
+        _ensure("Role", role, role_name=role, desk_access=1)
+
+
+def _seed_users(password):
+    accounts = [
+        (OFFICE_USER, "Cán bộ Văn phòng Demo", (api.OFFICE,)),
+        (KITCHEN_USER, "Quản trị bếp Demo", (api.KITCHEN, "Lunch Management")),
+        *[(email, f"Người đặt cơm Demo {index}", ()) for index, email in enumerate(DAILY_USERS, 1)],
+    ]
+    for email, full_name, roles in accounts:
+        _ensure("User", email, email=email, first_name=full_name,
+                user_type="System User" if roles else "Website User",
+                send_welcome_email=0, new_password=password, enabled=1,
+                roles=[dict(role=role) for role in roles])
+
+
+def _seed_daily(today):
+    meals = [
+        _ensure("Lunch Menu Item", {"item_name": name}, item_name=name, price=price, active=1).name
+        for name, price in (("Cơm gà và rau luộc", 30000), ("Cơm cá kho và canh", 32000), ("Cơm đậu sốt cà chua", 25000))
+    ]
+    mappings = []
+    for email, role in [(OFFICE_USER, "Admin"), (KITCHEN_USER, "Quản trị bếp"),
+                        *[(email, "User") for email in DAILY_USERS]]:
+        identity = f"vptutq-demo-{email.split('@')[0]}"
+        person = frappe.db.get_value("User", email, "first_name")
+        mapping = _ensure("Zalo User Map", {"zalo_id": identity}, zalo_id=identity, roles=role,
+                          full_name=person, real_name=person, is_active=1)
+        _ensure("Lunch Wallet", {"zalo_user": mapping.name}, zalo_user=mapping.name,
+                full_name_zalo=person, real_name=person, balance=180000)
+        mappings.append(mapping)
+    for label, start, end in (("Phiên cơm đang mở Demo", -1, 4), ("Phiên cơm đã đóng Demo", -3, -1)):
+        date = today + timedelta(hours=end)
+        session = _ensure("Lunch Session", {"session_name": label}, session_name=label, date=date.date(),
+                          start_date=today + timedelta(hours=start), end_date=date,
+                          menu_items=[dict(menu_item=name) for name in meals])
+        mapping = mappings[-1]
+        _ensure("Lunch Order", {"session": session.name, "zalo_user": mapping.name, "menu_item": meals[0]},
+                session=session.name, session_name=label, session_date=session.date,
+                zalo_user=mapping.name, full_name_zalo=mapping.full_name, menu_item=meals[0],
+                name_menu="Cơm gà và rau luộc", is_active=1, created_at=today)
+
+
+def _seed_conferences(now):
+    agencies = [_ensure(api.AGENCY, {"agency_code": f"CQ{index:02}"}, agency_code=f"CQ{index:02}",
+                        agency_name=f"Đơn vị mô phỏng {index:02}", abbreviation=f"ĐV{index:02}", active=1).name
+                for index in range(1, 7)]
+    guests = []
+    for index in range(1, 25):
+        code = f"KM{index:02}"
+        zalo_id = None if index == 2 else f"demo-fail-{code}" if index == 3 else f"demo-verified-{code}"
+        guests.append(_ensure(api.GUEST, {"guest_code": code}, guest_code=code,
+                              full_name=f"Khách mời Demo {index:02}", position="Đại biểu mô phỏng",
+                              agency=agencies[(index - 1) % len(agencies)], zalo_id=zalo_id,
+                              zalo_verified=int(bool(zalo_id)), active=1).name)
+    starts = now + timedelta(days=2)
+    for code, label, periods, desired in (
+        ("HN01", "Họp điều phối công tác phục vụ", ("Trưa",), api.DRAFT),
+        ("HN02", "Hội nghị triển khai nhiệm vụ quý", ("Trưa",), api.OPEN),
+        ("HN03", "Hội nghị tổng kết công tác", ("Trưa", "Tối"), api.CLOSED),
+        ("HN04", "Chương trình làm việc liên cơ quan", ("Sáng", "Trưa", "Tối"), api.OPEN),
+    ):
+        if frappe.db.exists(api.CONFERENCE, {"conference_code": code}):
+            continue
+        name = api.save_conference(dict(
+            conference_code=code, conference_name=label, organizer=agencies[0],
+            starts_on=starts.replace(hour=8, minute=0), ends_on=starts + timedelta(days=1),
+            venue="Hội trường mô phỏng", deadline=now + timedelta(days=1),
+            coordinator="Điều phối viên Demo", contact="vanphong@vptutq.example",
+            meals=[dict(meal_date=(starts + timedelta(days=int(index == 2))).date(),
+                        meal_period=period, venue="Nhà ăn mô phỏng") for index, period in enumerate(periods)],
+        ))
+        conf = api._conference(name, True)
+        api._add_guests(conf, guests[:12])
+        if desired == api.DRAFT:
+            continue
+        api.transition(name, "open")
+        api.send(name)
+        conf = api._conference(name, True)
+        for index, row in enumerate(api._invites(conf), 1):
+            if index % 3:
+                answers = {meal.name: "yes" if index % 3 == 1 else "no" for meal in conf.meals}
+                api.record_response(name, row.name, answers, "Điện thoại", "Ghi nhận mẫu")
+        if desired == api.CLOSED:
+            api.transition(name, "close", accept_pending=True)
+
+
+def seed():
+    if not demo_site():
+        frappe.throw("Dữ liệu mẫu chỉ chạy trên site vptutq.localhost được bật chế độ demo.")
+    password = os.environ.get("VPTUTQ_DEMO_PASSWORD")
+    if not password:
+        frappe.throw("Thiếu VPTUTQ_DEMO_PASSWORD.")
+    frappe.set_user("Administrator")
+    install_roles()
+    system = frappe.get_single("System Settings")
+    system.update(dict(time_zone="Asia/Ho_Chi_Minh", language="vi"))
+    system.save(ignore_permissions=True)
+    settings = frappe.get_single("Website Settings")
+    settings.update(dict(app_name=SHORT, title_prefix=SHORT, brand_html=SHORT, home_page="com-hoi-nghi",
+                         footer_powered="", disable_signup=1, app_logo=None))
+    settings.save(ignore_permissions=True)
+    _seed_users(password)
+    today = now_datetime()
+    _seed_daily(today)
+    _seed_conferences(today)
+
+
+def demo_vote(session=None):
+    from food_order_app.lunch_extensions.feature_flags import require_lunch_extensions_enabled
+
+    require_lunch_extensions_enabled()
+    email = frappe.session.user
+    if email not in (OFFICE_USER, KITCHEN_USER, *DAILY_USERS):
+        frappe.local.response.update(type="redirect", location="/login?redirect-to=/dat-com-demo")
+        return
+    identity = f"vptutq-demo-{email.split('@')[0]}"
+    user = frappe.db.get_value("Zalo User Map", {"zalo_id": identity, "is_active": 1}, "name")
+    if not session:
+        session = frappe.db.get_value("Lunch Session", {"session_name": "Phiên cơm đang mở Demo"}, "name")
+    vote_auth.establish_from_legacy_callback(session, user)
+    frappe.local.response.update(type="redirect", location=f"/vote?{urlencode(dict(session=session, zalo_id=identity))}")
+
+
+@frappe.whitelist()
+def sample_links():
+    api._require(api._office())
+    if not demo_site():
+        frappe.throw("Danh sách đường dẫn chỉ có trên site demo.")
+    result = {}
+    for code in ("HN02", "HN03", "HN04"):
+        name = frappe.db.get_value(api.CONFERENCE, {"conference_code": code}, "name")
+        for event in api.detail(name)["events"]:
+            if event["action"] == api.MOCKED and event["details"].get("link"):
+                result[code] = event["details"]["link"]
+                break
+    return result

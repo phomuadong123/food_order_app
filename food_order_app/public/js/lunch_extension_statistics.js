@@ -203,7 +203,6 @@
     function init() {
         const root = document.getElementById("lunch-extension-statistics-page");
         if (!root || !window.frappe) return;
-        document.title = "Thống kê suất ăn theo tháng | VNPT Tuyên Quang";
         const current = new Date();
         const monthSelect = document.getElementById("monthly-statistics-month");
         const yearSelect = document.getElementById("monthly-statistics-year");

@@ -2,11 +2,10 @@ import frappe
 import qrcode
 import io
 import base64
-from frappe.utils import now, now_datetime
+from frappe.utils import now, now_datetime, get_url
 import requests
 from food_order_app.api import call_zalo_api
 
-SERVER_URL = "http://bep-an.vnpt-tuyenquang.vn:5544"
 
 
 @frappe.whitelist(allow_guest=True)
@@ -30,9 +29,9 @@ def create_payment_request(amount,zalo_id):
     full_name = user_data.full_name
 
     bank_info = {
-        "bank": "BIDV",
-        "account_number": "3453098888",  
-        "account_name": "BUI THI TUYET",
+        "bank": frappe.conf.get("vptutq_bank_name") or "Ngân hàng mô phỏng",
+        "account_number": frappe.conf.get("vptutq_bank_account") or "DEMO",
+        "account_name": frappe.conf.get("vptutq_bank_holder") or "TÀI KHOẢN DEMO",
         "content": f"Nap tien cho user {full_name} vào thoi gian: {now()}"
     }
 
@@ -62,7 +61,7 @@ def create_payment_request(amount,zalo_id):
     message = (
             f"Yêu cầu nạp tiền mới từ {full_name} - Số tiền: {amount} VNĐ.\n"
             f"Vui lòng kiểm tra và duyệt yêu cầu tại link!\n"
-            f"{SERVER_URL}/api/method/food_order_app.api.payment_request"
+            f"{get_url()}/api/method/food_order_app.api.payment_request"
         )
     notify_admins_by_zalo(message)
     return {
@@ -401,5 +400,3 @@ def get_user_transactions(zalo_id, from_date=None, to_date=None, limit=10, offse
     except Exception as e:
         frappe.log_error(f"Error in get_user_transactions: {str(e)}", "Payment API")
         return {"success": False, "message": "Error retrieving transaction history"}
-
-

@@ -1,5 +1,7 @@
 app_name = "food_order_app"
-app_title = "Food Order App"
+from food_order_app.branding import SHORT
+
+app_title = SHORT
 app_publisher = "your name"
 app_description = "Food ordering system"
 app_email = "tuantigiatq@gmail.com"
@@ -278,3 +280,8 @@ before_request = [
 # ------------
 # List of apps whose translatable strings should be excluded from this app's translations.
 # ignore_translatable_strings_from = []
+
+
+
+jinja = {"methods": ["food_order_app.branding.vptutq_brand"]}
+after_migrate = ["food_order_app.conference.demo.install_roles"]

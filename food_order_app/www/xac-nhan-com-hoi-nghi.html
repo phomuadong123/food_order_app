@@ -1,0 +1,15 @@
+{% extends "templates/web.html" %}
+{% block navbar %}{% endblock %}
+{% block content %}
+<link rel="stylesheet" href="/assets/food_order_app/css/conference.css">
+<meta name="referrer" content="no-referrer">
+<meta name="vpt-csrf" content="{{ csrf_token | e }}">
+{% include "templates/includes/vptutq_header.html" %}
+<main class="vpt-wrap vpt-main vpt-guest">
+  <h1>Xác nhận tham gia cơm hội nghị</h1>
+  <p id="vpt-status" role="status" aria-live="polite">Đang mở thông tin hội nghị…</p>
+  <section id="vpt-guest"></section>
+</main>
+<script defer src="/assets/food_order_app/js/conference.js"></script>
+{% endblock %}
+{% block footer %}<footer class="vpt-footer"><div class="vpt-wrap">{{ brand.copyright }}</div></footer>{% endblock %}

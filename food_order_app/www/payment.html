@@ -1,15 +1,14 @@
 {% extends "templates/web.html" %}
+{% set brand = vptutq_brand() %}
 {% block navbar %}
 <header class="vnpt-header-main">
-        <div class="vnpt-logo-container">
-            <a href="https://tuyenquang.vnpt.vn" class="site-logo">
-                <img src="https://tuyenquang.vnpt.vn/static/images/logo.png" alt="VNPT Tuyên Quang Logo">
-            </a>
-            <div class="vnpt-text-group">
-                <div class="text-line1">VNPT TUYÊN QUANG</div>
-                <div class="text-line2">HỆ THỐNG QUẢN LÝ BẾP ĂN</div>
-            </div>
+    <div class="vnpt-logo-container">
+        {% if brand.logo %}<img class="site-logo" src="{{ brand.logo | e }}" alt="">{% endif %}
+        <div class="vnpt-text-group">
+            <div class="text-line1">{{ brand.unit }}</div>
+            <div class="text-line2">{{ brand.title }}</div>
         </div>
+    </div>
 </header>
 <link rel="stylesheet" href="/css/vote.css?v={{ frappe.utils.generate_hash(8) }}">
 <link rel="stylesheet" href="/css/payment.css?v={{ frappe.utils.generate_hash(8) }}">
@@ -116,15 +115,6 @@
 
 {% block footer %}
 <footer class="vnpt-footer-wrapper">
-    <div class="container footer">
-        <div>
-            <p class="copyright">Sản phẩm được Đoàn thanh niên Viễn thông Tuyên Quang phối hợp với Phòng Nhân sự - Tổng hợp triển khai</p>
-            <p>
-                Ban quản trị: <strong>Nguyễn Trường Sơn - Quản lý</strong> |
-                <strong>Bùi Ánh Tuyết - Kế toán</strong> | 
-                <strong>Hà Văn Tín - Kỹ thuật</strong>
-            </p>
-        </div>
-    </div>
+    <div class="container footer"><p class="copyright">{{ brand.copyright }}</p></div>
 </footer>
 {% endblock %}

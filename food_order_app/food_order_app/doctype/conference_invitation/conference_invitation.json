@@ -1,0 +1,110 @@
+{
+ "doctype": "DocType",
+ "name": "Conference Invitation",
+ "module": "Food Order App",
+ "engine": "InnoDB",
+ "field_order": [
+  "conference",
+  "guest",
+  "invitation_key",
+  "guest_name",
+  "position",
+  "agency_name",
+  "agency",
+  "token_digest",
+  "token_until",
+  "delivery",
+  "answers",
+  "responded_on",
+  "response_source",
+  "response_note"
+ ],
+ "fields": [
+  {
+   "fieldname": "conference",
+   "label": "Hội nghị",
+   "fieldtype": "Link",
+   "options": "Meal Conference",
+   "reqd": 1
+  },
+  {
+   "fieldname": "guest",
+   "label": "Khách mời",
+   "fieldtype": "Link",
+   "options": "Conference Guest",
+   "reqd": 1
+  },
+  {
+   "fieldname": "invitation_key",
+   "label": "Mã duy nhất",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "guest_name",
+   "label": "Họ tên",
+   "fieldtype": "Data",
+   "reqd": 1
+  },
+  {
+   "fieldname": "position",
+   "label": "Chức vụ",
+   "fieldtype": "Data"
+  },
+  {
+   "fieldname": "agency_name",
+   "label": "Tên cơ quan",
+   "fieldtype": "Data"
+  },
+  {
+   "fieldname": "agency",
+   "label": "Cơ quan",
+   "fieldtype": "Link",
+   "options": "Conference Agency"
+  },
+  {
+   "fieldname": "token_digest",
+   "label": "Mã xác nhận",
+   "fieldtype": "Data",
+   "unique": 1
+  },
+  {
+   "fieldname": "token_until",
+   "label": "Hiệu lực",
+   "fieldtype": "Datetime"
+  },
+  {
+   "fieldname": "delivery",
+   "label": "Trạng thái gửi",
+   "fieldtype": "Data"
+  },
+  {
+   "fieldname": "answers",
+   "label": "Xác nhận",
+   "fieldtype": "Long Text"
+  },
+  {
+   "fieldname": "responded_on",
+   "label": "Thời gian phản hồi",
+   "fieldtype": "Datetime"
+  },
+  {
+   "fieldname": "response_source",
+   "label": "Nguồn xác nhận",
+   "fieldtype": "Data"
+  },
+  {
+   "fieldname": "response_note",
+   "label": "Ghi chú",
+   "fieldtype": "Small Text"
+  }
+ ],
+ "autoname": "hash",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1
+  }
+ ]
+}

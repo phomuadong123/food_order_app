@@ -1,0 +1,51 @@
+{
+ "doctype": "DocType",
+ "name": "Conference Agency",
+ "module": "Food Order App",
+ "engine": "InnoDB",
+ "field_order": [
+  "agency_code",
+  "agency_name",
+  "abbreviation",
+  "active",
+  "notes"
+ ],
+ "fields": [
+  {
+   "fieldname": "agency_code",
+   "label": "Mã cơ quan",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "agency_name",
+   "label": "Tên cơ quan",
+   "fieldtype": "Data",
+   "reqd": 1
+  },
+  {
+   "fieldname": "abbreviation",
+   "label": "Tên viết tắt",
+   "fieldtype": "Data"
+  },
+  {
+   "fieldname": "active",
+   "label": "Hoạt động",
+   "fieldtype": "Check",
+   "default": "1"
+  },
+  {
+   "fieldname": "notes",
+   "label": "Ghi chú",
+   "fieldtype": "Small Text"
+  }
+ ],
+ "autoname": "hash",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1
+  }
+ ]
+}

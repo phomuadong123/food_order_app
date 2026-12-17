@@ -1,17 +1,16 @@
 {% extends "templates/web.html" %}
+{% set brand = vptutq_brand() %}
 {% block navbar %}
 <header class="vnpt-header-main">
-        <script src="https://cdn.tailwindcss.com"></script>
-        <div class="vnpt-logo-container">
-            <a href="https://tuyenquang.vnpt.vn" class="site-logo">
-                <img src="https://tuyenquang.vnpt.vn/static/images/logo.png" alt="VNPT Tuyên Quang Logo">
-            </a>
-            <div class="vnpt-text-group">
-                <div class="text-line1">VNPT TUYÊN QUANG</div>
-                <div class="text-line2">HỆ THỐNG QUẢN LÝ BẾP ĂN</div>
-            </div>
+    <div class="vnpt-logo-container">
+        {% if brand.logo %}<img class="site-logo" src="{{ brand.logo | e }}" alt="">{% endif %}
+        <div class="vnpt-text-group">
+            <div class="text-line1">{{ brand.unit }}</div>
+            <div class="text-line2">{{ brand.title }}</div>
         </div>
+    </div>
 </header>
+<script src="https://cdn.tailwindcss.com"></script>
 <link rel="stylesheet" href="/css/vote.css?v={{ frappe.utils.generate_hash(8) }}">
 {% if lunch_extensions_enabled %}
 <link rel="stylesheet" href="/assets/food_order_app/css/lunch_extensions_vote.css?v={{ frappe.utils.generate_hash(8) }}">
@@ -24,7 +23,7 @@
         display: flex;
         align-items: center;
         justify-content: space-between;
-    "><h3 id="header-bep-an">Bếp ăn VNPT Tuyên Quang</h3> <span id="session-status">trang thai</span></div>
+    "><h3 id="header-bep-an">{{ brand.short }}</h3> <span id="session-status">trang thai</span></div>
 
     <div class="vote-header-top">
         <div class="vote-header-status">
@@ -939,15 +938,6 @@
 
 {% block footer %}
  <footer class="vnpt-footer-wrapper">
-        <div class="container footer">
-            <div >
-                <p class="copyright">Sản phẩm được Đoàn thanh niên Viễn thông Tuyên Quang phối hợp với Phòng Nhân sự - Tổng hợp triển khai</p>
-                     <p>
-                Ban quản trị: <strong>Nguyễn Trường Sơn - Quản lý</strong> |
-                <strong>Bùi Ánh Tuyết - Kế toán</strong> | 
-                <strong>Hà Văn Tín - Kỹ thuật</strong>
-            </p>
-            </div>
-        </div>
-    </footer>
+    <div class="container footer"><p class="copyright">{{ brand.copyright }}</p></div>
+</footer>
 {% endblock %}

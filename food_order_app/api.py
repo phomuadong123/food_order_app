@@ -4,7 +4,7 @@ import frappe
 import os
 import requests
 import traceback
-from frappe.utils import now, now_datetime, add_days, getdate
+from frappe.utils import now, now_datetime, add_days, getdate, get_url
 from datetime import datetime, timedelta
 
 logger = frappe.logger("lunch_api")
@@ -19,8 +19,6 @@ REDIRECT_URI = os.getenv("ZALO_REDIRECT_URI")
 ZALO_OA_ACCESS_TOKEN = os.getenv("ZALO_OA_ACCESS_TOKEN")
 GROUP_ID_ZALO = os.getenv("GROUP_ID_ZALO")
 BASE_URL = os.getenv("BASE_URL")
-NGROK_URL = "https://mia-hotels-packard-circular.trycloudflare.com"
-SERVER_URL = "http://bep-an.vnpt-tuyenquang.vn:5544"
 
 
 # =========================
@@ -29,6 +27,11 @@ SERVER_URL = "http://bep-an.vnpt-tuyenquang.vn:5544"
 
 @frappe.whitelist(allow_guest=True)
 def start_vote(session = None):
+    from food_order_app.conference.demo import demo_site, demo_vote
+
+    if demo_site():
+        return demo_vote(session)
+
     if not ZALO_APP_ID:
         frappe.log_error("ZALO_APP_ID is not configured", "start_vote")
         return {"error": "start_vote_failed", "detail": "ZALO_APP_ID not configured"}
@@ -44,7 +47,7 @@ def start_vote(session = None):
             return {"error": "start_vote_failed", "detail": "No active session available"}
 
     try:
-        base = NGROK_URL # BASE_URL or frappe.utils.get_url()
+        base = BASE_URL or get_url()
         redirect_uri = f"{base}{REDIRECT_URI}"
 
         from urllib.parse import quote_plus, urlencode
@@ -88,8 +91,18 @@ def start_vote(session = None):
     
 @frappe.whitelist(allow_guest=True)
 def payment_request(session = None):
+    from food_order_app.conference.demo import demo_site
+
+    if demo_site():
+        email = frappe.session.user
+        identity = 'vptutq-demo-' + email.partition('@')[0]
+        frappe.local.response.update(type='redirect', location=f'/payment?zalo_id={identity}' if email.endswith('@vptutq.example') else '/login')
+        return
+    if not ZALO_APP_ID or not REDIRECT_URI:
+        frappe.throw('Chưa cấu hình tài khoản Zalo.')
+
     try:
-        base = NGROK_URL # BASE_URL or frappe.utils.get_url()
+        base = BASE_URL or get_url()
         redirect_uri = f"{base}{REDIRECT_URI}"
 
         from urllib.parse import quote_plus
@@ -293,7 +306,7 @@ def zalo_callback(code=None, state=None):
 
         # STEP 6: REDIRECT
 
-        PRODUCTION_DOMAIN = SERVER_URL
+        PRODUCTION_DOMAIN = BASE_URL or get_url()
         if state == "payment_request":
             final_url = f"{PRODUCTION_DOMAIN}/payment?zalo_id={zalo_id}"
         else:
@@ -1355,7 +1368,7 @@ def check_and_renew_sessions():
 
         # tạo session mới
         new_name = frappe.generate_hash(10)
-        link = f"{SERVER_URL}/api/method/food_order_app.api.start_vote?session={new_name}"
+        link = f"{BASE_URL or get_url()}/api/method/food_order_app.api.start_vote?session={new_name}"
         start_time = datetime.combine(getdate(), last_session["start_date"].time())
         end_time = datetime.combine(today_date, last_session["end_date"].time())
 
