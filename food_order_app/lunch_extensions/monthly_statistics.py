@@ -178,18 +178,45 @@ def get_monthly_statistics(
     adjustment_page_size = adjustment_page_size or 20
     adjustment_where = """
         session.date BETWEEN %s AND %s
-        AND request.status = 'Approved'
         AND (
-            request.source = 'User Request'
-            OR request.request_type = 'Cancellation'
-            OR (session.end_date IS NOT NULL AND request.processed_at >= session.end_date)
+            (request.status = 'Approved' AND (
+                request.source = 'User Request'
+                OR request.request_type = 'Cancellation'
+                OR (session.end_date IS NOT NULL AND request.processed_at >= session.end_date)
+            ))
+            OR (request.status = 'Undo' AND request.after_cutoff = 1)
+        )
+    """
+    adjustments_cte = """
+        WITH adjustment_entries AS (
+            SELECT r.name, r.session, r.target_zalo_user, r.source, r.request_type,
+                   r.status, r.quantity, r.reason, r.processed_at, r.operation_result, r.processed_by,
+                   r.processed_zalo_user, 0 AS after_cutoff, 0 AS wallet_delta, 0 AS servings_delta,
+                   (r.source = 'Admin Direct' AND EXISTS (
+                       SELECT 1 FROM `tabLunch Adjustment Undo` u WHERE u.adjustment_request = r.name
+                   )) AS undone
+            FROM `tabLunch Adjustment Request` r
+            WHERE r.status = 'Approved'
+            UNION ALL
+            SELECT u.name, r.session, r.target_zalo_user, r.source, r.request_type,
+                   u.original_status, r.quantity, r.reason, u.original_processed_at, u.original_result, NULL,
+                   u.original_actor, u.after_cutoff, 0, 0, 1
+            FROM `tabLunch Adjustment Undo` u
+            JOIN `tabLunch Adjustment Request` r ON r.name = u.adjustment_request
+            WHERE r.source = 'User Request' AND u.original_status = 'Approved'
+            UNION ALL
+            SELECT u.name, r.session, r.target_zalo_user, r.source, r.request_type,
+                   'Undo', r.quantity, u.reason, u.creation, NULL, NULL,
+                   u.actor_zalo_user, u.after_cutoff, u.wallet_delta, u.servings_delta, 0
+            FROM `tabLunch Adjustment Undo` u
+            JOIN `tabLunch Adjustment Request` r ON r.name = u.adjustment_request
         )
     """
     adjustment_total = cint(
         frappe.db.sql(
-            """
+            adjustments_cte + """
             SELECT COUNT(*)
-            FROM `tabLunch Adjustment Request` request
+            FROM adjustment_entries request
             INNER JOIN `tabLunch Session` session ON session.name = request.session
             WHERE """ + adjustment_where,
             (start_date, end_date),
@@ -199,10 +226,11 @@ def get_monthly_statistics(
     adjustment_page_number, adjustment_size, adjustment_pages = adjustment_pager
     adjustment_offset = (adjustment_page_number - 1) * adjustment_size
     adjustment_rows = frappe.db.sql(
-        """
+        adjustments_cte + """
         SELECT
             request.source, request.request_type, request.quantity, request.reason,
             request.processed_at, request.operation_result,
+            request.status, request.undone, request.wallet_delta, request.servings_delta,
             session.date AS meal_date, session.session_name, session.end_date,
             target.full_name, target.real_name,
             COALESCE(
@@ -211,7 +239,7 @@ def get_monthly_statistics(
                 processor.full_name,
                 processor.name
             ) AS processor_name
-        FROM `tabLunch Adjustment Request` request
+        FROM adjustment_entries request
         INNER JOIN `tabLunch Session` session ON session.name = request.session
         LEFT JOIN `tabZalo User Map` target ON target.name = request.target_zalo_user
         LEFT JOIN `tabZalo User Map` processor_zalo ON processor_zalo.name = request.processed_zalo_user
@@ -224,13 +252,13 @@ def get_monthly_statistics(
         as_dict=True,
     )
     adjustment_totals_row = frappe.db.sql(
-        """
+        adjustments_cte + """
         SELECT
             COALESCE(SUM(CASE WHEN request.request_type = 'Supplement' THEN request.quantity ELSE 0 END), 0) AS supplement_servings,
             COALESCE(SUM(CASE WHEN request.request_type = 'Cancellation' THEN request.quantity ELSE 0 END), 0) AS cancellation_servings
-        FROM `tabLunch Adjustment Request` request
+        FROM adjustment_entries request
         INNER JOIN `tabLunch Session` session ON session.name = request.session
-        WHERE """ + adjustment_where,
+        WHERE request.status = 'Approved' AND request.undone = 0 AND """ + adjustment_where,
         (start_date, end_date),
         as_dict=True,
     )[0]
@@ -240,7 +268,8 @@ def get_monthly_statistics(
         "cancellation_servings": cint(adjustment_totals_row.cancellation_servings),
     }
     for row in adjustment_rows:
-        after_cutoff, result = _is_after_cutoff(row)
+        is_undo = row.status == "Undo"
+        after_cutoff, result = (True, {}) if is_undo else _is_after_cutoff(row)
         if not after_cutoff:
             continue
         servings = cint(result.get("quantity") or row.quantity)
@@ -251,9 +280,15 @@ def get_monthly_statistics(
                 "meal_date": str(row.meal_date),
                 "session_name": row.session_name or "",
                 "full_name": row.full_name or row.real_name or "Không rõ",
-                "adjustment_type": "Bổ sung" if row.request_type == "Supplement" else "Hủy",
-                "servings": servings,
-                "method": "Duyệt yêu cầu" if row.source == "User Request" else "Quản trị thực hiện trực tiếp",
+                "adjustment_type": "Hoàn tác" if is_undo else ("Bổ sung" if row.request_type == "Supplement" else "Hủy"),
+                "servings": row.servings_delta if is_undo else servings,
+                "method": (
+                    ("Bổ sung" if row.request_type == "Supplement" else "Hủy")
+                    if is_undo else ("Đã hoàn tác" if row.undone else (
+                        "Duyệt yêu cầu" if row.source == "User Request" else "Quản trị thực hiện trực tiếp"
+                    ))
+                ),
+                "wallet_delta": float(row.wallet_delta) if is_undo else None,
                 "processor_name": row.processor_name or "Không rõ",
                 "processed_at": str(row.processed_at or ""),
                 "reason": row.reason or "",

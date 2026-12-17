@@ -1,0 +1,43 @@
+{
+ "doctype": "DocType",
+ "name": "Lunch Undo Transaction",
+ "module": "Food Order App",
+ "engine": "InnoDB",
+ "istable": 1,
+ "field_order": [
+  "lunch_order",
+  "original_transaction",
+  "compensating_transaction"
+ ],
+ "fields": [
+  {
+   "fieldname": "lunch_order",
+   "fieldtype": "Link",
+   "label": "Lunch Order",
+   "options": "Lunch Order",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "original_transaction",
+   "fieldtype": "Link",
+   "label": "Original Transaction",
+   "options": "Transaction",
+   "reqd": 1,
+   "unique": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "compensating_transaction",
+   "fieldtype": "Link",
+   "label": "Compensating Transaction",
+   "options": "Transaction",
+   "reqd": 1,
+   "unique": 1,
+   "read_only": 1
+  }
+ ],
+ "permissions": [],
+ "sort_field": "creation",
+ "sort_order": "DESC"
+}

@@ -917,6 +917,17 @@
             });
         }
 
+        {% if lunch_extensions_enabled %}
+        window.addEventListener("food-order-app:undo-completed", () => {
+            void updateOrderStatus();
+            void refreshWalletBalance();
+            void loadSessionVotes();
+            if (historyModalEl?.classList.contains("active")) {
+                void loadMyTransactionHistoryContent();
+            }
+        });
+        {% endif %}
+
         await checkUserActivation();
         await refreshWalletBalance();
         loadMenu()

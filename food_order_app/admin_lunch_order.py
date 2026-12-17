@@ -3,6 +3,8 @@ from datetime import datetime, time
 import frappe
 from frappe.utils import flt, getdate, now
 
+from food_order_app.lunch_extensions.orders import get_effective_order_pay
+
 
 logger = frappe.logger("lunch_admin")
 
@@ -347,46 +349,8 @@ def admin_cancel_lunch_order(lunch_order):
 
         _get_locked_wallet(order.zalo_user)
 
-        refund_transactions = frappe.db.sql(
-            """
-            SELECT name
-            FROM `tabTransaction`
-            WHERE reference = %s AND type = 'Refund'
-            FOR UPDATE
-            """,
-            (order.name,),
-            as_dict=True,
-        )
-        if refund_transactions:
-            frappe.throw("Đăng ký này đã có giao dịch hoàn tiền. Không thể hoàn thêm.")
-
-        pay_transactions = frappe.db.sql(
-            """
-            SELECT name, amount
-            FROM `tabTransaction`
-            WHERE reference = %s AND type = 'Pay' AND zalo_user = %s
-            ORDER BY creation asc, name asc
-            FOR UPDATE
-            """,
-            (order.name, order.zalo_user),
-            as_dict=True,
-        )
-        if not pay_transactions:
-            frappe.throw(
-                "Không tìm thấy giao dịch thanh toán của đăng ký này. "
-                "Không thực hiện hoàn tiền để tránh sai lệch dữ liệu."
-            )
-        if len(pay_transactions) != 1:
-            frappe.throw(
-                "Có nhiều giao dịch thanh toán liên kết với đăng ký này. "
-                "Không thể tự động hoàn tiền an toàn."
-            )
-
-        pay_transaction = pay_transactions[0]
-        pay_amount = flt(pay_transaction.amount)
-        if pay_amount >= 0:
-            frappe.throw("Giao dịch thanh toán có số tiền không hợp lệ. Không thể hoàn tiền tự động.")
-        refund_amount = abs(pay_amount)
+        pay_transaction = get_effective_order_pay(order)
+        refund_amount = abs(flt(pay_transaction.amount))
 
         frappe.db.set_value("Lunch Order", order.name, "is_active", 0)
         refund_transaction = frappe.get_doc(

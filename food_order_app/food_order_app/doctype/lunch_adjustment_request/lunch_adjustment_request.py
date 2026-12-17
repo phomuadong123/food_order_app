@@ -58,6 +58,12 @@ class LunchAdjustmentRequest(Document):
                 frappe.throw(f"Request field {fieldname} is immutable after creation.")
 
         previous_status = previous.status
+        if self.status == "Pending" and previous_status in ("Approved", "Rejected"):
+            if self.source == "User Request" and frappe.db.exists(
+                "Lunch Adjustment Undo",
+                {"name": self.flags.reopen_from_undo, "adjustment_request": self.name, "original_status": previous_status},
+            ):
+                return
         if self.status != previous_status and self.status not in self._ALLOWED_TRANSITIONS.get(previous_status, set()):
             frappe.throw(f"Invalid lunch adjustment state transition: {previous_status} -> {self.status}.")
         if self.status == "Rejected" and not (self.rejection_reason or "").strip():

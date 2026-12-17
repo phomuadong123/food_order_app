@@ -190,6 +190,12 @@ body.lunch-extension-modal-open .lunch-extension-stats-dock { visibility: hidden
 .lunch-extension-detail-table :is(th,td):is([data-label="Chọn"], [data-label="STT"], [data-label="Số suất"], [data-label="Suất"], [data-label="Ngày ăn"]),
 .lunch-extension-detail-table .lunch-extension-date-part,
 .lunch-extension-detail-table .lunch-extension-status-badge { white-space: nowrap; overflow-wrap: normal; }
+.lunch-extension-history-decisions :is(th, td)[data-label="Phương thức"] { white-space: nowrap; }
+.lunch-extension-history-decisions :is(th, td)[data-label="Thao tác"] { overflow-wrap: normal; }
+.lunch-extension-history-decisions .lunch-extension-undo-action { justify-self: start; white-space: nowrap; }
+@media (min-width: 769px) {
+    .lunch-extension-history-decisions :is(th, td)[data-label="Thao tác"] { min-width: 122px; }
+}
 .lunch-extension-detail-table :is(th,td)[data-label="STT"] { text-align: right; font-variant-numeric: tabular-nums; }
 .lunch-extension-pending-table :is(td,th)[data-label="Chọn"] { width: 1%; text-align: center; }
 .lunch-extension-pending-select { display: inline-grid; place-items: center; vertical-align: middle; margin: 0; cursor: pointer; }
@@ -260,6 +266,7 @@ body.lunch-extension-modal-open .lunch-extension-stats-dock { visibility: hidden
     .lunch-extension-detail-table td[colspan]::before { content: none; }
     .lunch-extension-detail-table tbody td[data-label="Phiên"], .lunch-extension-detail-table tbody td[data-label="Lý do"], .lunch-extension-detail-table tbody td[data-label="Ghi chú"], .lunch-extension-detail-table tbody td[data-label="Hành động"], .lunch-extension-detail-table tbody td[data-label="Người dùng"], .lunch-extension-detail-table tbody td[data-label="Người dùng liên quan"] { grid-column: 1 / -1; min-width: 0; }
     .lunch-extension-detail-table tbody td[data-label="Phiên"] { font-weight: 650; }
+    .lunch-extension-history-decisions tbody td[data-label="Thao tác"] { grid-column: 1 / -1; }
     .lunch-extension-detail-table tbody td:is([data-label="Người dùng"],[data-label="Người dùng liên quan"],[data-label="Người yêu cầu"]) { font-size: 14px; font-weight: 750; }
     .lunch-extension-detail-table tbody td:is([data-label="Người dùng"],[data-label="Người dùng liên quan"],[data-label="Người yêu cầu"],[data-label="Chọn"],[data-label="Trạng thái"])::before { content: none; }
     .lunch-extension-detail-table tbody td[data-label="Số suất"] { font-size: 15px; font-weight: 750; text-align: left; }

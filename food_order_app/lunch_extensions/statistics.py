@@ -23,8 +23,12 @@ def _after_cutoff_adjustments(session_doc):
     rows = frappe.db.sql(
         """
         SELECT source, request_type, quantity, processed_at, operation_result
-        FROM `tabLunch Adjustment Request`
+        FROM `tabLunch Adjustment Request` request
         WHERE session = %s AND status = 'Approved'
+          AND NOT EXISTS (
+              SELECT 1 FROM `tabLunch Adjustment Undo` reversal
+              WHERE request.source = 'Admin Direct' AND reversal.adjustment_request = request.name
+          )
         """,
         (session_doc.name,),
         as_dict=True,

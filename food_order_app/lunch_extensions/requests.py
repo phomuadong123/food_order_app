@@ -38,6 +38,9 @@ from food_order_app.lunch_extensions.permissions import (
 )
 
 
+from food_order_app.lunch_extensions.undo import describe_history_action, latest_undo
+
+
 IDEMPOTENCY_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{15,127}$")
 DUPLICATE_ERRORS = (frappe.DuplicateEntryError, frappe.UniqueValidationError)
 LIST_PAGE_SIZES = (10, 20, 50, 100, 200, 500)
@@ -277,6 +280,7 @@ def _write_completion_evidence(document, action, operation_result, *, actor=None
             actor=actor,
             actor_zalo_user=actor_zalo_user,
         )
+    version = latest_undo(document.name)
     enqueue_mock_notification(
         event=f"lunch_adjustment_{document.status.lower()}",
         request=document.name,
@@ -287,6 +291,7 @@ def _write_completion_evidence(document, action, operation_result, *, actor=None
             "request_type": document.request_type,
             "result": operation_result,
         },
+        dedupe_key=f"{version}:approved:{document.target_zalo_user}" if version else None,
     )
 
 
@@ -623,6 +628,7 @@ def get_my_adjustment_requests(limit=50, session=None, request_type=None, page=N
             request.rejection_reason, request.operation_result, request.menu_item,
             session.date AS meal_date, session.session_name,
             menu.item_name AS menu_item_name,
+            EXISTS(SELECT 1 FROM `tabLunch Adjustment Undo` reversal WHERE reversal.adjustment_request = request.name) AS has_undo,
             COALESCE(
                 NULLIF(processor_zalo.full_name, ''),
                 NULLIF(processor_zalo.real_name, ''),
@@ -681,6 +687,7 @@ def get_my_adjustment_requests(limit=50, session=None, request_type=None, page=N
                 "processed_at": format_datetime(row.processed_at, "dd/MM/yyyy HH:mm") if row.processed_at else "",
                 "rejection_reason": row.rejection_reason or "",
                 "result_summary": summary,
+                "has_undo": bool(row.has_undo),
             }
         )
     if not paginated:
@@ -949,6 +956,8 @@ def admin_list_pending_adjustment_requests(session=None, limit=100, request_type
             request.reason,
             request.requested_at,
             meal_session.date AS meal_date, meal_session.session_name,
+            (SELECT reversal.name FROM `tabLunch Adjustment Undo` reversal
+             WHERE reversal.adjustment_request = request.name ORDER BY reversal.creation DESC, reversal.name DESC LIMIT 1) AS decision_version,
             GROUP_CONCAT(request_order.lunch_order ORDER BY request_order.idx SEPARATOR ',')
                 AS selected_orders
         FROM `tabLunch Adjustment Request` request
@@ -1015,15 +1024,21 @@ def admin_get_adjustment_history(
     """
 
     require_lunch_extensions_enabled()
-    require_lunch_manager()
+    manager = require_lunch_manager()
     if not session or not frappe.db.exists("Lunch Session", session):
         frappe.throw("Không tìm thấy buổi ăn.")
     paginated = any(value is not None for value in (request_page, request_page_size, audit_page, audit_page_size))
     if paginated:
         request_total = cint(
             frappe.db.sql(
-                "SELECT COUNT(*) FROM `tabLunch Adjustment Request` WHERE session = %s AND status != 'Pending'",
-                (session,),
+                """
+                SELECT
+                    (SELECT COUNT(*) FROM `tabLunch Adjustment Request` WHERE session = %s AND status != 'Pending')
+                    + (SELECT COUNT(*) FROM `tabLunch Adjustment Undo` reversal
+                       JOIN `tabLunch Adjustment Request` request ON request.name = reversal.adjustment_request
+                       WHERE request.session = %s AND request.source = 'User Request')
+                """,
+                (session, session),
             )[0][0]
         )
         audit_total = cint(
@@ -1045,19 +1060,32 @@ def admin_get_adjustment_history(
 
     requests = frappe.db.sql(
         """
+        WITH decisions AS (
+            SELECT r.name, r.status, r.processed_by, r.processed_zalo_user, r.processed_at,
+                   r.rejection_reason, r.operation_result, reversal.name AS undo_name
+            FROM `tabLunch Adjustment Request` r
+            LEFT JOIN `tabLunch Adjustment Undo` reversal ON reversal.adjustment_request = r.name AND r.source = 'Admin Direct'
+            WHERE r.session = %s AND r.status != 'Pending'
+            UNION ALL
+            SELECT r.name, reversal.original_status, NULL, reversal.original_actor, reversal.original_processed_at,
+                   reversal.original_rejection_reason, reversal.original_result, reversal.name
+            FROM `tabLunch Adjustment Undo` reversal
+            JOIN `tabLunch Adjustment Request` r ON r.name = reversal.adjustment_request
+            WHERE r.session = %s AND r.source = 'User Request'
+        )
         SELECT
-            request.name,
+            request.name, request.session, request.target_zalo_user,
             request.source,
             request.request_type,
-            request.status,
+            decision.status, decision.undo_name,
             request.quantity,
             request.reason,
             request.requested_at,
-            request.processed_by,
-            request.processed_zalo_user,
-            request.processed_at,
-            request.rejection_reason,
-            request.operation_result,
+            decision.processed_by,
+            decision.processed_zalo_user,
+            decision.processed_at,
+            decision.rejection_reason,
+            decision.operation_result,
             meal_session.date AS meal_date, meal_session.session_name,
             user_map.full_name,
             user_map.real_name,
@@ -1070,27 +1098,28 @@ def admin_get_adjustment_history(
             menu.item_name AS menu_item_name,
             GROUP_CONCAT(request_order.lunch_order ORDER BY request_order.idx SEPARATOR ',')
                 AS selected_orders
-        FROM `tabLunch Adjustment Request` request
+        FROM decisions decision
+        JOIN `tabLunch Adjustment Request` request ON request.name = decision.name
         LEFT JOIN `tabZalo User Map` user_map ON user_map.name = request.target_zalo_user
-        LEFT JOIN `tabZalo User Map` processor_zalo ON processor_zalo.name = request.processed_zalo_user
-        LEFT JOIN `tabUser` processor ON processor.name = request.processed_by
+        LEFT JOIN `tabZalo User Map` processor_zalo ON processor_zalo.name = decision.processed_zalo_user
+        LEFT JOIN `tabUser` processor ON processor.name = decision.processed_by
         LEFT JOIN `tabLunch Menu Item` menu ON menu.name = request.menu_item
         LEFT JOIN `tabLunch Session` meal_session ON meal_session.name = request.session
         LEFT JOIN `tabLunch Adjustment Request Order` request_order
             ON request_order.parent = request.name
-        WHERE request.session = %s AND request.status != 'Pending'
         GROUP BY
-            request.name, request.source, request.request_type, request.status,
+            request.name, request.session, request.target_zalo_user, request.source, request.request_type,
+            decision.status, decision.undo_name,
             request.quantity, request.reason, request.requested_at,
-            request.processed_by, request.processed_zalo_user, request.processed_at, request.rejection_reason,
-            request.operation_result,
+            decision.processed_by, decision.processed_zalo_user, decision.processed_at, decision.rejection_reason,
+            decision.operation_result,
             user_map.full_name, user_map.real_name,
             processor_zalo.full_name, processor_zalo.real_name, processor.full_name, processor.name,
             menu.item_name, meal_session.date, meal_session.session_name
-        ORDER BY COALESCE(request.processed_at, request.requested_at) DESC, request.name DESC
+        ORDER BY COALESCE(decision.processed_at, request.requested_at) DESC, request.name DESC, decision.undo_name DESC
         LIMIT %s OFFSET %s
         """,
-        (session, request_limit, request_offset),
+        (session, session, request_limit, request_offset),
         as_dict=True,
     )
     audit = frappe.db.sql(
@@ -1105,6 +1134,8 @@ def admin_get_adjustment_history(
             audit.lunch_order,
             audit.transaction,
             audit.occurred_at,
+            CASE WHEN audit.action = 'Adjustment Undone'
+                 THEN JSON_UNQUOTE(JSON_EXTRACT(audit.details, '$.reason')) ELSE NULL END AS reason,
             user_map.full_name,
             user_map.real_name,
             COALESCE(
@@ -1125,11 +1156,13 @@ def admin_get_adjustment_history(
         as_dict=True,
     )
     for row in requests:
+        row.undo_action = describe_history_action(manager, row)
         row.financial_summary = _history_financial_summary(row.operation_result, row.request_type)
         # ``operation_result`` also contains transaction/order identifiers and
         # a Wallet balance. They are not necessary for this presentation-only
         # manager history and must remain server-side.
         row.pop("operation_result", None)
+        row.pop("target_zalo_user", None)
     response = {"success": True, "requests": requests, "audit": audit}
     if paginated:
         response["request_pagination"] = request_pager
@@ -1138,7 +1171,7 @@ def admin_get_adjustment_history(
 
 
 @frappe.whitelist(allow_guest=True)
-def admin_decide_adjustment_request(request, decision, rejection_reason=None):
+def admin_decide_adjustment_request(request, decision, rejection_reason=None, decision_version=None):
     """Approve or reject a pending user request under one row lock."""
 
     require_lunch_extensions_enabled()
@@ -1205,6 +1238,9 @@ def admin_decide_adjustment_request(request, decision, rejection_reason=None):
             return _response(document, replayed=True)
         if document.status != "Pending":
             frappe.throw("Yêu cầu đang được xử lý; hãy thử lại sau.")
+        version = latest_undo(document.name)
+        if (decision_version or None) != version:
+            frappe.throw("Yêu cầu đã được mở lại. Hãy tải lại danh sách trước khi xử lý.")
 
         if decision == "reject":
             reason = (rejection_reason or "").strip()
@@ -1234,6 +1270,7 @@ def admin_decide_adjustment_request(request, decision, rejection_reason=None):
                 request=document.name,
                 recipient_zalo_user=document.target_zalo_user,
                 payload={"request": document.name, "status": "Rejected", "reason": reason},
+                dedupe_key=f"{version}:rejected:{document.target_zalo_user}" if version else None,
             )
         elif document.request_type == "Supplement":
             _run_supplement(

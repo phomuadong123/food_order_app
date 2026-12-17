@@ -252,11 +252,13 @@ def _lock_selected_orders(order_names):
     return rows
 
 
-def _get_exact_original_pay(order):
+def get_effective_order_pay(order):
+    """Find the original debit for an active order under the ledger locks."""
     refunds = frappe.db.sql(
         """
-        SELECT name FROM `tabTransaction`
-        WHERE reference = %s AND type = 'Refund'
+        SELECT ledger.name FROM `tabTransaction` ledger
+        LEFT JOIN `tabLunch Undo Transaction` reversal ON reversal.original_transaction = ledger.name
+        WHERE ledger.reference = %s AND ledger.type = 'Refund' AND reversal.name IS NULL
         FOR UPDATE
         """,
         (order.name,),
@@ -267,10 +269,11 @@ def _get_exact_original_pay(order):
 
     pays = frappe.db.sql(
         """
-        SELECT name, amount
-        FROM `tabTransaction`
-        WHERE reference = %s AND type = 'Pay' AND zalo_user = %s
-        ORDER BY creation ASC, name ASC
+        SELECT ledger.name, ledger.amount
+        FROM `tabTransaction` ledger
+        LEFT JOIN `tabLunch Undo Transaction` reversal ON reversal.compensating_transaction = ledger.name
+        WHERE ledger.reference = %s AND ledger.type = 'Pay' AND ledger.zalo_user = %s AND reversal.name IS NULL
+        ORDER BY ledger.creation ASC, ledger.name ASC
         FOR UPDATE
         """,
         (order.name, order.zalo_user),
@@ -318,7 +321,7 @@ def _cancel_orders_unlocked(
             frappe.throw("Chỉ được hủy bổ sung sau khi buổi ăn đã đóng hoặc hết hạn.")
 
     _lock_wallets([order.zalo_user for order in orders])
-    original_pays = {order.name: _get_exact_original_pay(order) for order in orders}
+    original_pays = {order.name: get_effective_order_pay(order) for order in orders}
 
     refunds = []
     for order in orders:

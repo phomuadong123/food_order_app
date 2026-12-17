@@ -86,6 +86,7 @@
 			"Cancellation Approved": "Đã duyệt hủy",
 			"Supplement Rejected": "Đã từ chối bổ sung",
 			"Cancellation Rejected": "Đã từ chối hủy",
+			"Adjustment Undone": "Hoàn tác xử lý",
 			"Cancellation Request Superseded": "Yêu cầu hủy không còn hiệu lực",
 		})[value] || value || "Không rõ";
 	}
@@ -959,7 +960,7 @@
 						{ label: "Lý do", value: (row) => row.reason || "—" },
 						{ label: "Người xử lý", value: (row) => row.processor_name || "—" },
 						{ label: "Xử lý lúc", value: (row) => displayDateTime(row.processed_at) || "—" },
-						{ label: "Kết quả", value: (row) => row.rejection_reason || row.result_summary || "—" },
+						{ label: "Kết quả", value: (row) => [row.rejection_reason || row.result_summary, row.has_undo && "Đã hoàn tác quyết định trước"].filter(Boolean).join(" · ") || "—" },
 					], records);
 					const filteredCount = Number(payload?.summary?.[type]?.total || 0);
 					if (filteredCount > records.length && pager.total_pages > 1) {
@@ -1136,6 +1137,98 @@
 		return wrap;
 	}
 
+	async function openUndoConfirmation(history, session, originalAudit, refresh) {
+		history.overlay.hidden = true;
+		const dialog = openDialog("Xác nhận hoàn tác", "is-medium");
+		dialog.overlay.addEventListener("lunch-extension-dialog-closed", () => {
+			history.overlay.hidden = false;
+		}, { once: true });
+		const cancel = managerButton("Quay lại", "lunch-extension-neutral");
+		cancel.addEventListener("click", dialog.close);
+		dialog.setFooter(cancel);
+		const updateHistory = managerButton("Cập nhật lịch sử");
+		updateHistory.addEventListener("click", () => {
+			dialog.close();
+			void refresh(false);
+		});
+		const showUnavailable = (root, error, fallback) => {
+			const status = error?.status;
+			const message = [401, 403].includes(status)
+				? "Phiên đăng nhập hoặc quyền hoàn tác đã thay đổi."
+				: [404, 409, 417, 422].includes(status)
+					? "Thao tác này không còn đủ điều kiện hoàn tác."
+					: fallback;
+			setFormMessage(root, message);
+			dialog.setFooter(cancel, updateHistory);
+			updateHistory.focus();
+		};
+		const method = "food_order_app.lunch_extensions.undo";
+		const identity = { session, original_audit: originalAudit };
+		let preview;
+		try {
+			preview = await call(`${method}.preview_undo`, identity);
+			if (!dialog.overlay.isConnected) return;
+			if (!preview?.success) throw new Error("Undo unavailable");
+		} catch (error) {
+			if (dialog.overlay.isConnected) {
+				showUnavailable(dialog.body, error, "Chưa tải được thông tin hoàn tác.");
+			}
+			return;
+		}
+		dialog.body.append(confirmationDetails([
+			["Người dùng", preview.target_name || "—"],
+			["Ngày ăn", displayMealDate(preview.meal_date)],
+			["Phiên", preview.session_name || "—"],
+			["Thao tác gốc", `${preview.source === "Admin Direct" ? "Trực tiếp" : requestStatusLabel(preview.original_status)} · ${requestTypeLabel(preview.request_type)}`],
+			["Người xử lý ban đầu", preview.processor_name || "—"],
+			["Xử lý lúc", displayDateTime(preview.processed_at)],
+			["Số suất liên quan", preview.quantity],
+			["Trạng thái sau hoàn tác", preview.status_after === "Pending" ? "Chờ duyệt" : "Đã hoàn tác"],
+			["Bù trừ ví", preview.wallet_delta ? `${preview.wallet_delta > 0 ? "Hoàn" : "Trừ"} ${formatMoney(Math.abs(preview.wallet_delta))}` : "0 VNĐ"],
+		]));
+		const reason = document.createElement("textarea");
+		reason.maxLength = 1000;
+		reason.required = true;
+		reason.placeholder = "Nhập lý do hoàn tác";
+		const form = document.createElement("div");
+		form.className = "lunch-extension-form";
+		const reasonField = managerField("Lý do hoàn tác *", reason);
+		form.append(reasonField);
+		dialog.body.append(form);
+		const confirm = managerButton("Xác nhận hoàn tác", "lunch-extension-danger");
+		dialog.setFooter(cancel, confirm);
+		let attempt = null;
+		reason.addEventListener("input", () => clearInlineValidation(reasonField, reason));
+		confirm.addEventListener("click", async () => {
+			if (confirm.disabled) return;
+			if (!attempt && !reason.value.trim()) {
+				setInlineValidation(reasonField, reason, "Vui lòng nhập lý do hoàn tác.");
+				focusFirstInvalid([reason]);
+				return;
+			}
+			attempt ||= { ...identity, version: preview.version, reason: reason.value.trim(), idempotency_key: requestKey("undo") };
+			reason.disabled = true;
+			cancel.disabled = true;
+			setButtonLoading(confirm, true);
+			try {
+				const result = await call(`${method}.undo_adjustment`, attempt);
+				if (!result?.success) throw new Error("Unconfirmed undo");
+				dialog.close();
+				void refresh();
+			} catch (error) {
+				setButtonLoading(confirm, false);
+				cancel.disabled = false;
+				if ([400, 401, 403, 404, 409, 417, 422].includes(error?.status)) {
+					showUnavailable(form, error, "Không thể hoàn tác thao tác này.");
+				} else {
+					confirm.textContent = "Gửi lại";
+					confirm.disabled = false;
+					setFormMessage(form, "Chưa nhận được xác nhận. Bấm Gửi lại để kiểm tra cùng thao tác.");
+				}
+			}
+		});
+	}
+
 	async function openManagerHistory(session) {
 		const dialog = openDialog("Lịch sử xử lý", "is-extra-wide");
 		pinCloseButton(dialog);
@@ -1143,7 +1236,7 @@
 		let auditPage = 1;
 		let requestPageSize = 10;
 		let auditPageSize = 10;
-		const render = async (section) => {
+		const render = async (section, completed = false) => {
 			dialog.body.replaceChildren(textNode("p", "Đang tải lịch sử…", "lunch-extension-message"));
 			try {
 				const result = await call(`${extensionMethod}.admin_get_adjustment_history`, {
@@ -1154,8 +1247,13 @@
 				const history = Array.isArray(result.requests) ? result.requests : [];
 				const audit = Array.isArray(result.audit) ? result.audit : [];
 				dialog.body.replaceChildren();
+				if (completed) {
+					const notice = textNode("p", "Đã hoàn tác thao tác.", "lunch-extension-message");
+					notice.setAttribute("role", "status");
+					dialog.body.append(notice);
+				}
 				const requestSection = document.createElement("section");
-				requestSection.className = "lunch-extension-history-section";
+				requestSection.className = "lunch-extension-history-section lunch-extension-history-decisions";
 				requestSection.appendChild(textNode("h3", "Yêu cầu đã xử lý"));
 				appendDetailTable(requestSection, [
 					{ label: "STT", value: (_row, index) => (Number(result.request_pagination?.page || 1) - 1) * Number(result.request_pagination?.page_size || 10) + index + 1 },
@@ -1171,6 +1269,23 @@
 					{ label: "Kết quả", render: (row) => statusBadge(row.status) },
 					{ label: "Phương thức", value: (row) => row.source === "Admin Direct" ? "Trực tiếp" : "Xử lý yêu cầu" },
 					{ label: "Lý do", value: (row) => row.rejection_reason || row.reason || "—" },
+					{ label: "Thao tác", render: (row) => {
+						const action = row.undo_action;
+						if (action?.state === "undone") return statusBadge("Undone", "Đã hoàn tác");
+						if (action?.state === "blocked") return textNode("span", action.reason);
+						if (action?.state !== "available") return textNode("span", "—");
+						const button = managerButton("Hoàn tác", "lunch-extension-action lunch-extension-undo-action");
+						button.addEventListener("click", () => void openUndoConfirmation(
+							dialog, session, action.original_audit, async (success = true) => {
+								await render("requests", success);
+								if (success) {
+									void refreshExtensionData();
+									window.dispatchEvent(new Event("food-order-app:undo-completed"));
+								}
+							}
+						));
+						return button;
+					} },
 				], history);
 				requestSection.appendChild(createServerPager(
 					result.request_pagination,
@@ -1778,7 +1893,10 @@
 					const results = [];
 					for (const item of items) {
 						try {
-							const result = await call(`${extensionMethod}.admin_decide_adjustment_request`, { request: item.name, decision, rejection_reason: reason || undefined });
+							const result = await call(`${extensionMethod}.admin_decide_adjustment_request`, {
+								request: item.name, decision, rejection_reason: reason || undefined,
+								decision_version: item.decision_version || undefined,
+							});
 							results.push(Boolean(result?.success && !result.replayed));
 						} catch (error) { results.push(false); }
 					}

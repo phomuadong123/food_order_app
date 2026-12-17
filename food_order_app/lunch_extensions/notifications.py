@@ -88,7 +88,19 @@ def _message_payload(*, event, request, payload):
     processed_at = format_datetime(context.processed_at, "dd/MM/yyyy HH:mm") if context.processed_at else ""
 
     lines = []
-    if event.startswith("lunch_adjustment_pending"):
+    if event in ("lunch_adjustment_undone", "lunch_adjustment_pending_reopened"):
+        delta = data.get("wallet_delta", 0)
+        lines = [
+            f"Đã hoàn tác xử lý {action}.",
+            f"Ngày ăn: {meal_date}",
+            f"Số suất: {context.quantity or 0}",
+        ]
+        if delta:
+            lines.append(f"{'Hoàn vào ví' if delta > 0 else 'Trừ ví'}: {abs(delta):,.0f} VNĐ")
+        if context.status == "Pending":
+            lines.append("Trạng thái: Chờ duyệt")
+        lines.extend([f"Lý do: {data['reason']}", f"Mở Vote: {vote_url}"])
+    elif event.startswith("lunch_adjustment_pending"):
         lines = [
             f"Yêu cầu {action} mới.",
             f"Người yêu cầu: {requester}",
@@ -276,7 +288,7 @@ def _active_manager_recipients():
     return [row.zalo_user for row in rows]
 
 
-def enqueue_kitchen_manager_notification(*, event, request, payload):
+def enqueue_kitchen_manager_notification(*, event, request, payload, dedupe_prefix=None):
     """Create one mocked message per currently eligible manager.
 
     This intentionally models the recipient-selection discipline of the legacy
@@ -290,7 +302,7 @@ def enqueue_kitchen_manager_notification(*, event, request, payload):
             request=request,
             recipient_zalo_user=recipient,
             payload=payload,
-            dedupe_key=f"{request}:{event}:Zalo User:{recipient}",
+            dedupe_key=f"{dedupe_prefix or request}:{event}:Zalo User:{recipient}",
         )
         for recipient in _active_manager_recipients()
     ]

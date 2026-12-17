@@ -172,10 +172,15 @@
             const adjustmentLabels = ["STT", "Ngày ăn", "Người dùng", "Phiên", "Loại điều chỉnh", "Số suất", "Phương thức", "Người xử lý", "Xử lý lúc", "Lý do"];
             adjustments.forEach((item, index) => {
                 const row = document.createElement("tr");
+                const walletDelta = Number(item.wallet_delta || 0);
+                const walletEffect = walletDelta
+                    ? `${walletDelta > 0 ? "Hoàn" : "Trừ"} ${Math.abs(walletDelta).toLocaleString("vi-VN")} VNĐ`
+                    : "";
+                const reason = [item.reason, walletEffect].filter(Boolean).join(" · ");
                 [
                     adjustmentOffset + index + 1, displayDate(item.meal_date), item.full_name || "Không rõ", item.session_name || "—", item.adjustment_type || "",
                     item.servings || 0, item.method === "Quản trị thực hiện trực tiếp" ? "Trực tiếp" : item.method || "", item.processor_name || "Không rõ",
-                    displayDateTime(item.processed_at), item.reason || "",
+                    displayDateTime(item.processed_at), reason,
                 ].forEach((value, index) => {
                     const cell = document.createElement("td");
                     if (index === 5) cell.className = "is-number";
