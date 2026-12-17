@@ -11,6 +11,7 @@
   "starts_on",
   "ends_on",
   "venue",
+  "registration_starts_on",
   "deadline",
   "coordinator",
   "contact",
@@ -20,10 +21,13 @@
   "status",
   "closure",
   "closed_by",
+  "closed_by_zalo",
   "closed_on",
   "service"
  ],
  "fields": [
+  {"fieldname":"closed_by_zalo","fieldtype":"Link","label":"Người chốt qua Zalo","options":"Zalo User Map","read_only":1},
+  {"fieldname":"registration_starts_on","fieldtype":"Datetime","label":"Bắt đầu đăng ký"},
   {
    "fieldname": "conference_code",
    "label": "Mã hội nghị",

@@ -5,10 +5,12 @@
 <meta name="referrer" content="no-referrer">
 <meta name="vpt-csrf" content="{{ csrf_token | e }}">
 {% include "templates/includes/vptutq_header.html" %}
-<main class="vpt-wrap vpt-main vpt-guest">
-  <h1>Xác nhận tham gia cơm hội nghị</h1>
+<main class="vpt-wrap vpt-main">
   <p id="vpt-status" role="status" aria-live="polite">Đang mở thông tin hội nghị…</p>
-  <section id="vpt-guest"></section>
+  <section id="vpt-guest" data-conference="{{ (conference or '') | e }}"
+           data-auth-url="{{ auth_url | e }}" data-demo="{{ 1 if local_demo else 0 }}"></section>
+  <section id="vpt-content" hidden></section>
+  <dialog id="vpt-dialog"></dialog>
 </main>
 <script defer src="/assets/food_order_app/js/conference.js"></script>
 {% endblock %}

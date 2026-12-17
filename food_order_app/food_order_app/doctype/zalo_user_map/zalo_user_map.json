@@ -8,6 +8,7 @@
         "zalo_id",
         "full_name",
         "is_active",
+        "oa_follower",
         "avatar",
         "created_at",
         "real_name",
@@ -37,6 +38,12 @@
             "in_list_view": 1,
             "in_standard_filter": 1,
             "label": "Kích hoạt"
+        },
+        {
+            "default": "0",
+            "fieldname": "oa_follower",
+            "fieldtype": "Check",
+            "label": "Đã xác minh quan tâm OA"
         },
         {
             "fieldname": "real_name",

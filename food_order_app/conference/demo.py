@@ -6,16 +6,56 @@ import frappe
 from frappe.utils import now_datetime
 
 from food_order_app.branding import SHORT, TITLE
-from food_order_app.conference import api
+from food_order_app.conference import access, api, notifications
 from food_order_app.lunch_extensions import vote_auth
 
 OFFICE_USER = "vanphong@vptutq.example"
 KITCHEN_USER = "bep@vptutq.example"
 DAILY_USERS = [f"datcom{index}@vptutq.example" for index in range(1, 4)]
+DEMO_IDENTITIES = {
+    "admin": "vptutq-demo-vanphong",
+    "kitchen": "vptutq-demo-bep",
+    "guest": "demo-verified-KM01",
+    "uninvited": "vptutq-demo-datcom3",
+}
+DEMO_CODE = "HN05"
 
 
 def demo_site():
     return frappe.local.site == "vptutq.localhost" and frappe.conf.get("vptutq_demo") is True
+
+
+def conference_demo_request():
+    request = getattr(frappe.local, "request", None)
+    return bool(
+        demo_site() and os.environ.get("VPTUTQ_LOCAL_CONFERENCE_DEMO") == "1"
+        and frappe.conf.get("host_name") == notifications.MOCK_ORIGIN
+        and request and request.host.lower() in {"localhost", "127.0.0.1", "localhost:8085", "127.0.0.1:8085"}
+    )
+
+
+@frappe.whitelist(allow_guest=True, methods=["GET"])
+def open_conference(identity, page=None):
+    if not conference_demo_request():
+        frappe.throw("Đường dẫn chỉ có trên site demo localhost.", frappe.PermissionError)
+    zalo_id = DEMO_IDENTITIES.get(identity)
+    user = frappe.db.get_value(access.MAP, {"zalo_id": zalo_id}, "name") if zalo_id else None
+    api._require(access.eligible(access.profile(user)))
+    conference = frappe.db.get_value(api.CONFERENCE, {"conference_code": DEMO_CODE}, "name") if page == "vote" else None
+    if page == "vote":
+        api._check(conference, "Chưa có phiên Vote mẫu.")
+    vote_auth.establish_from_legacy_callback(None, user, conference=True, local_demo=True)
+    return access.redirect(access.target(conference, page))
+
+
+@frappe.whitelist(allow_guest=True, methods=["POST"])
+def redeem_message(ticket):
+    access.no_store()
+    notifications.require_mock()
+    user, conference = notifications.ticket_recipient(ticket)
+    api._require(user)
+    vote_auth.establish_from_legacy_callback(None, user.name, conference=True, local_demo=True)
+    return access.target(conference)
 
 
 def _ensure(doctype, filters, **values):
@@ -70,24 +110,49 @@ def _seed_daily(today):
                 name_menu="Cơm gà và rau luộc", is_active=1, created_at=today)
 
 
-def _seed_conferences(now):
+def _seed_legacy_catalog():
     agencies = [_ensure(api.AGENCY, {"agency_code": f"CQ{index:02}"}, agency_code=f"CQ{index:02}",
                         agency_name=f"Đơn vị mô phỏng {index:02}", abbreviation=f"ĐV{index:02}", active=1).name
                 for index in range(1, 7)]
-    guests = []
     for index in range(1, 25):
         code = f"KM{index:02}"
         zalo_id = None if index == 2 else f"demo-fail-{code}" if index == 3 else f"demo-verified-{code}"
-        guests.append(_ensure(api.GUEST, {"guest_code": code}, guest_code=code,
-                              full_name=f"Khách mời Demo {index:02}", position="Đại biểu mô phỏng",
-                              agency=agencies[(index - 1) % len(agencies)], zalo_id=zalo_id,
-                              zalo_verified=int(bool(zalo_id)), active=1).name)
+        _ensure(api.GUEST, {"guest_code": code}, guest_code=code,
+                full_name=f"Khách mời Demo {index:02}", position="Đại biểu mô phỏng",
+                agency=agencies[(index - 1) % len(agencies)], zalo_id=zalo_id,
+                zalo_verified=int(bool(zalo_id)), active=1)
+    return agencies
+
+
+def prepare_conference_demo():
+    from food_order_app.conference.migrate import link_legacy_invitations
+
+    if not demo_site():
+        frappe.throw("Dữ liệu mẫu chỉ chạy trên site vptutq.localhost.")
+    frappe.set_user("Administrator")
+    agencies = _seed_legacy_catalog()
+    for guest in frappe.get_all(api.GUEST, filters={"guest_code": ["in", [f"KM{i:02}" for i in range(1, 25)]],
+                                                  "zalo_verified": 1},
+                                fields=["guest_code", "full_name", "position", "agency", "zalo_id"]):
+        if guest.zalo_id and guest.zalo_id in (f"demo-verified-{guest.guest_code}", f"demo-fail-{guest.guest_code}"):
+            _ensure(access.MAP, {"zalo_id": guest.zalo_id}, zalo_id=guest.zalo_id,
+                    full_name=guest.full_name, official_name=guest.position, roles="User",
+                    department=frappe.db.get_value(api.AGENCY, guest.agency, "agency_name"),
+                    oa_follower=1, is_active=0)
+    link_legacy_invitations()
+
+    guests = [frappe.db.get_value(access.MAP, {"zalo_id": zalo_id}, "name") for zalo_id in (
+        "demo-verified-KM01", "demo-fail-KM03", "demo-verified-KM04", "demo-verified-KM05",
+        DEMO_IDENTITIES["admin"],
+    )]
+    guests = [name for name in guests if name]
+    now = now_datetime()
     starts = now + timedelta(days=2)
     for code, label, periods, desired in (
         ("HN01", "Họp điều phối công tác phục vụ", ("Trưa",), api.DRAFT),
-        ("HN02", "Hội nghị triển khai nhiệm vụ quý", ("Trưa",), api.OPEN),
         ("HN03", "Hội nghị tổng kết công tác", ("Trưa", "Tối"), api.CLOSED),
-        ("HN04", "Chương trình làm việc liên cơ quan", ("Sáng", "Trưa", "Tối"), api.OPEN),
+        (DEMO_CODE, "Hội nghị triển khai nhiệm vụ quý", ("Trưa", "Tối", "Sáng"), api.OPEN),
+        ("HN06", "Hội nghị giao ban đã hết hạn", ("Trưa",), api.EXPIRED),
     ):
         if frappe.db.exists(api.CONFERENCE, {"conference_code": code}):
             continue
@@ -95,16 +160,16 @@ def _seed_conferences(now):
             conference_code=code, conference_name=label, organizer=agencies[0],
             starts_on=starts.replace(hour=8, minute=0), ends_on=starts + timedelta(days=1),
             venue="Hội trường mô phỏng", deadline=now + timedelta(days=1),
+            registration_starts_on=now - timedelta(hours=1),
             coordinator="Điều phối viên Demo", contact="vanphong@vptutq.example",
             meals=[dict(meal_date=(starts + timedelta(days=int(index == 2))).date(),
                         meal_period=period, venue="Nhà ăn mô phỏng") for index, period in enumerate(periods)],
         ))
         conf = api._conference(name, True)
-        api._add_guests(conf, guests[:12])
+        api._add_guests(conf, guests)
         if desired == api.DRAFT:
             continue
         api.transition(name, "open")
-        api.send(name)
         conf = api._conference(name, True)
         for index, row in enumerate(api._invites(conf), 1):
             if index % 3:
@@ -112,6 +177,9 @@ def _seed_conferences(now):
                 api.record_response(name, row.name, answers, "Điện thoại", "Ghi nhận mẫu")
         if desired == api.CLOSED:
             api.transition(name, "close", accept_pending=True)
+        elif desired == api.EXPIRED:
+            conf.db_set("registration_starts_on", now - timedelta(days=2))
+            conf.db_set("deadline", now - timedelta(days=1))
 
 
 def seed():
@@ -132,7 +200,7 @@ def seed():
     _seed_users(password)
     today = now_datetime()
     _seed_daily(today)
-    _seed_conferences(today)
+    prepare_conference_demo()
 
 
 def demo_vote(session=None):
@@ -151,16 +219,18 @@ def demo_vote(session=None):
     frappe.local.response.update(type="redirect", location=f"/vote?{urlencode(dict(session=session, zalo_id=identity))}")
 
 
-@frappe.whitelist()
+@frappe.whitelist(allow_guest=True, methods=["GET"])
 def sample_links():
-    api._require(api._office())
-    if not demo_site():
-        frappe.throw("Danh sách đường dẫn chỉ có trên site demo.")
+    access.no_store()
+    access.check_management("office")
+    notifications.require_mock()
     result = {}
-    for code in ("HN02", "HN03", "HN04"):
+    for code in ("HN02", "HN03", "HN04", DEMO_CODE):
         name = frappe.db.get_value(api.CONFERENCE, {"conference_code": code}, "name")
+        if not name:
+            continue
         for event in api.detail(name)["events"]:
-            if event["action"] == api.MOCKED and event["details"].get("link"):
+            if event["action"] == notifications.MOCKED and event["details"].get("link"):
                 result[code] = event["details"]["link"]
                 break
     return result

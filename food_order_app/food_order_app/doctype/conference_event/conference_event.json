@@ -8,9 +8,13 @@
   "invitation",
   "action",
   "actor",
+  "recipient_zalo_user",
+  "access_digest",
   "details"
  ],
  "fields": [
+  {"fieldname":"recipient_zalo_user","fieldtype":"Link","label":"Người nhận Zalo","options":"Zalo User Map","read_only":1},
+  {"fieldname":"access_digest","fieldtype":"Data","label":"Mã truy cập","unique":1,"hidden":1},
   {
    "fieldname": "conference",
    "label": "Hội nghị",

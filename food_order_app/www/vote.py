@@ -13,4 +13,9 @@ def get_context(context):
     except Exception:
         enabled = False
 
-    return {"lunch_extensions_enabled": enabled}
+    conference_management = False
+    if enabled:
+        from food_order_app.lunch_extensions.permissions import can_manage_lunch_extensions
+
+        conference_management = can_manage_lunch_extensions()
+    return {"lunch_extensions_enabled": enabled, "conference_management": conference_management}

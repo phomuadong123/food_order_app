@@ -6,6 +6,7 @@
  "field_order": [
   "conference",
   "guest",
+  "zalo_user",
   "invitation_key",
   "guest_name",
   "position",
@@ -31,8 +32,14 @@
    "fieldname": "guest",
    "label": "Khách mời",
    "fieldtype": "Link",
-   "options": "Conference Guest",
-   "reqd": 1
+   "options": "Conference Guest"
+  },
+  {
+   "fieldname": "zalo_user",
+   "label": "Người dùng Zalo",
+   "fieldtype": "Link",
+   "options": "Zalo User Map",
+   "search_index": 1
   },
   {
    "fieldname": "invitation_key",

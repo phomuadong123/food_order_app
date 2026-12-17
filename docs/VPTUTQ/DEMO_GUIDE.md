@@ -1,18 +1,20 @@
-# Hướng dẫn demo
+# Hướng dẫn demo cơm hội nghị
 
-Đăng nhập tại [localhost:8085/login](http://localhost:8085/login). Mỗi vai trò nên dùng cửa sổ trình duyệt riêng.
+Mỗi link cấp phiên Vote cho một danh tính Zalo mẫu trên localhost 8085. Dùng các hồ sơ trình duyệt riêng hoặc lần lượt mở link để đổi danh tính trong cùng trình duyệt.
 
-| Vai trò | Tên đăng nhập | Tên biến mật khẩu trong `deploy/vptutq/.env` |
-| --- | --- | --- |
-| Quản trị hệ thống | `Administrator` | `VPTUTQ_ADMIN_PASSWORD` |
-| Cán bộ Văn phòng | `vanphong@vptutq.example` | `VPTUTQ_DEMO_PASSWORD` |
-| Quản trị bếp | `bep@vptutq.example` | `VPTUTQ_DEMO_PASSWORD` |
-| Người dùng đặt cơm | `datcom1@vptutq.example`, `datcom2@vptutq.example`, `datcom3@vptutq.example` | `VPTUTQ_DEMO_PASSWORD` |
+| Màn hình | Link trực tiếp |
+| --- | --- |
+| Quản lý bằng Zalo quản trị | [Quản lý cơm hội nghị](http://localhost:8085/api/method/food_order_app.conference.demo.open_conference?identity=admin) |
+| Tạo phiên bằng Zalo quản trị | [Tạo phiên Vote](http://localhost:8085/api/method/food_order_app.conference.demo.open_conference?identity=admin&page=create) |
+| Vote bằng Zalo khách mời | [Vote khách mời HN05](http://localhost:8085/api/method/food_order_app.conference.demo.open_conference?identity=guest&page=vote) |
+| Vote bằng Zalo quản trị | [Vote quản trị HN05](http://localhost:8085/api/method/food_order_app.conference.demo.open_conference?identity=admin&page=vote) |
+| Vote bằng Zalo quản trị bếp | [Vote quản trị bếp HN05](http://localhost:8085/api/method/food_order_app.conference.demo.open_conference?identity=kitchen&page=vote) |
+| Tổng hợp số suất đã chốt | [Tổng hợp phục vụ](http://localhost:8085/api/method/food_order_app.conference.demo.open_conference?identity=kitchen&page=service) |
 
-Mở file `.env` trong VS Code trên máy demo để xem giá trị tương ứng. Tài khoản và mật khẩu này chỉ dùng cho site local.
+1. Mở link tạo phiên. Nhập thông tin, các bữa ăn, mốc bắt đầu đăng ký và hạn xác nhận. Tìm người dùng theo họ tên, chức vụ hoặc cơ quan. Dùng **Xem người đã chọn** để rà soát và lưu bản nháp.
+2. Chọn **Mở đăng ký** rồi **Gửi tất cả**. Mục **Tin nhắn Zalo giả lập** lưu Zalo User ID, nội dung, trạng thái và link riêng. Có thể gửi khách mới, nhắc người chưa phản hồi đủ và gửi link theo dõi cho quản trị và bếp.
+3. Mở link cá nhân bằng một hồ sơ trình duyệt khác. Chọn tham gia hoặc không tham gia theo từng bữa và lưu. Khách mời Demo 01 có hồ sơ Zalo xác minh quan tâm OA và tham gia bằng danh tính này.
+4. Mở Vote bằng Zalo quản trị để xem thống kê, lọc khách và xuất Excel. **Chốt danh sách** khóa tự đăng ký và lưu số suất từng bữa. **Mở lại** yêu cầu lý do và hạn còn hiệu lực, trước khi bếp bắt đầu phục vụ.
+5. Mở **Tổng hợp phục vụ** bằng Zalo bếp để xem số suất đã chốt và cập nhật tiến độ. `HN01` là bản nháp, `HN03` đã chốt, `HN05` lấy ý kiến nhiều bữa và `HN06` đã hết hạn.
 
-1. Đăng nhập Văn phòng và mở [Quản lý cơm hội nghị](http://localhost:8085/com-hoi-nghi). Các tab danh mục chứa cơ quan và khách mời mẫu. `HN01` là bản nháp, `HN02` đang nhận xác nhận, `HN03` đã chốt, `HN04` trải qua nhiều bữa.
-2. Mở hội nghị và xem bảng **Tin nhắn Zalo giả lập**. Chọn **Mở xác nhận** để mở link của khách mẫu. Có thể dùng [Danh sách URL mẫu](http://localhost:8085/api/method/food_order_app.conference.demo.sample_links) sau khi đăng nhập Văn phòng. URL mở trình duyệt ngay trên máy demo. Mở link trong cửa sổ ẩn danh để trình diễn vai trò khách mời.
-3. Khi hội nghị đang nhận xác nhận, chọn từng bữa và lưu rồi xem số liệu trên màn hình Văn phòng. Chốt hội nghị để khóa sửa và cố định số suất. Hồ sơ `HN03` có thể dùng để trình diễn chế độ chỉ xem.
-4. Đăng nhập bếp và mở [Tổng hợp phục vụ](http://localhost:8085/com-hoi-nghi#service) hoặc [Báo cáo, thống kê](http://localhost:8085/com-hoi-nghi#daily). Màn hình phục vụ hiển thị các bữa đã chốt và cho phép cập nhật tiến độ.
-5. Đăng nhập người đặt cơm và mở [Đặt cơm hằng ngày](http://localhost:8085/dat-com-demo). Màn hình này cấp cookie phiên cho danh tính demo và chuyển đến Vote. Quản trị hệ thống xem [Workspace bếp](http://localhost:8085/app/food_order_app).
+Frappe Desk vẫn dùng tài khoản kỹ thuật tại [Đăng nhập kỹ thuật](http://localhost:8085/login). Với luồng đặt cơm hằng ngày, dùng tài khoản `datcom1@vptutq.example`, `datcom2@vptutq.example` hoặc `datcom3@vptutq.example` với biến `VPTUTQ_DEMO_PASSWORD` trong `deploy/vptutq/.env`. Sau khi đăng nhập, mở [Vote hằng ngày](http://localhost:8085/dat-com-demo).

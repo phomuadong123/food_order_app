@@ -131,6 +131,31 @@ def payment_request(session = None):
 # ZALO CALLBACK
 # =========================
 
+@frappe.whitelist(allow_guest=True, methods=["GET"])
+def start_conference_vote(conference=None, view=None):
+    from urllib.parse import urlencode
+
+    from food_order_app.conference import access
+    from food_order_app.conference.demo import demo_site
+    from food_order_app.lunch_extensions.vote_auth import begin_vote_oauth, is_vote_oauth_origin, vote_oauth_origin
+
+    if conference and not frappe.db.exists("Meal Conference", conference):
+        frappe.throw("Không tìm thấy hội nghị.")
+    destination = access.target(conference, view)
+    if access.principal():
+        return access.redirect(destination)
+    if demo_site():
+        return access.redirect(destination)
+    origin = vote_oauth_origin(BASE_URL)
+    if not (origin and ZALO_APP_ID and REDIRECT_URI and REDIRECT_URI.startswith("/") and not REDIRECT_URI.startswith("//")):
+        frappe.throw("Chưa cấu hình xác thực Zalo cho hội nghị.")
+    if not is_vote_oauth_origin(origin):
+        return access.redirect(f"{origin}{access.auth_path(conference, view)}")
+    state = begin_vote_oauth("conference:" + destination)
+    query = urlencode(dict(app_id=ZALO_APP_ID, redirect_uri=origin + REDIRECT_URI, state=state))
+    return access.redirect(f"https://oauth.zaloapp.com/v4/permission?{query}")
+
+
 @frappe.whitelist(allow_guest=True)
 def zalo_callback(code=None, state=None):
 
@@ -157,8 +182,9 @@ def zalo_callback(code=None, state=None):
         )
 
         vote_origin = None
+        conference_state = (state or "").startswith(OAUTH_STATE_PREFIX + "conference:")
         if (state or "").startswith(OAUTH_STATE_PREFIX):
-            vote_origin = vote_oauth_origin(BASE_URL) if lunch_extensions_enabled() else None
+            vote_origin = vote_oauth_origin(BASE_URL) if conference_state or lunch_extensions_enabled() else None
             state = consume_vote_oauth(state, vote_origin)
             if not state:
                 return {"error": "invalid_vote_state"}
@@ -262,6 +288,15 @@ def zalo_callback(code=None, state=None):
             log(f"STEP 3 FAILED | {str(e)}")
             frappe.log_error(frappe.get_traceback(), f"[{trace_id}] USER LOOKUP TRACE")
             return {"error": "user_lookup_failed"}
+
+        if conference_state:
+            from food_order_app.conference import access
+            from food_order_app.conference.demo import demo_site
+
+            if demo_site() or not access.eligible(access.profile(user)):
+                return {"error": "conference_identity_unavailable"}
+            establish_from_legacy_callback(None, user, conference=True)
+            return access.redirect(state.removeprefix("conference:"))
 
         # STEP 4: CREATE USER
         if not user:

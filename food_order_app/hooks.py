@@ -231,7 +231,7 @@ doctype_list_js = {
 before_request = [
     "food_order_app.lunch_extensions.feature_flags.disable_vote_page_cache",
 ]
-# after_request = ["food_order_app.utils.after_request"]
+after_request = ["food_order_app.conference.access.protect_response"]
 
 # Job Events
 # ----------

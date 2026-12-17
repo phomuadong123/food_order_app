@@ -10,12 +10,14 @@
   "agency",
   "phone",
   "zalo_id",
+  "zalo_user",
   "zalo_verified",
   "oa_follow",
   "active",
   "notes"
  ],
  "fields": [
+  {"fieldname":"zalo_user","fieldtype":"Link","label":"Hồ sơ Zalo","options":"Zalo User Map","read_only":1},
   {
    "fieldname": "guest_code",
    "label": "Mã khách mời",

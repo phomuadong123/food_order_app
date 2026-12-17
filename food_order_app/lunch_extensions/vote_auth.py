@@ -31,7 +31,7 @@ VOTE_TTL_SECONDS = 8 * 60 * 60
 class VotePrincipal:
     vote_session: str
     zalo_user: str
-    lunch_session: str
+    lunch_session: str | None
 
 
 def _digest(value):
@@ -47,12 +47,12 @@ def _request_cookie(name):
     return request.cookies.get(name) if request else None
 
 
-def _set_cookie(name, value, *, httponly, max_age):
+def _set_cookie(name, value, *, httponly, max_age, secure=True):
     frappe.local.cookie_manager.set_cookie(
         name,
         value,
         httponly=httponly,
-        secure=True,
+        secure=secure,
         samesite="Lax",
         max_age=max_age,
     )
@@ -102,8 +102,8 @@ def _clear_cookies():
         manager.delete_cookie([TOKEN_COOKIE, CSRF_COOKIE])
 
 
-def _new_vote_session(lunch_session, zalo_user, *, provider):
-    if not lunch_session or not frappe.db.exists("Lunch Session", lunch_session):
+def _new_vote_session(lunch_session, zalo_user, *, provider, conference=False):
+    if not conference and (not lunch_session or not frappe.db.exists("Lunch Session", lunch_session)):
         frappe.throw("Không tìm thấy buổi ăn để xác thực Vote.", frappe.PermissionError)
     if not zalo_user or not frappe.db.exists("Zalo User Map", zalo_user):
         frappe.throw("Không tìm thấy người dùng Zalo đã xác thực.", frappe.PermissionError)
@@ -129,19 +129,24 @@ def _new_vote_session(lunch_session, zalo_user, *, provider):
     return document, token, csrf_token
 
 
-def establish_from_legacy_callback(lunch_session, zalo_user):
-    """Issue the extension cookie after the legacy callback verified Zalo."""
+def establish_from_legacy_callback(lunch_session, zalo_user, *, conference=False, local_demo=False):
+    """Issue the shared Vote cookie after verification of the Zalo identity."""
+    if local_demo:
+        from food_order_app.conference.demo import conference_demo_request
 
+        if not conference or not conference_demo_request():
+            frappe.throw("Phiên giả lập chỉ có trên localhost.", frappe.PermissionError)
     document, token, csrf_token = _new_vote_session(
         lunch_session,
         zalo_user,
-        provider="Zalo OAuth callback",
+        provider="Local conference demo" if local_demo else "Zalo OAuth callback",
+        conference=conference,
     )
     # The existing callback is a GET and therefore needs its own durable commit
     # before redirecting to the unchanged Vote URL.
     frappe.db.commit()
-    _set_cookie(TOKEN_COOKIE, token, httponly=True, max_age=VOTE_TTL_SECONDS)
-    _set_cookie(CSRF_COOKIE, csrf_token, httponly=False, max_age=VOTE_TTL_SECONDS)
+    _set_cookie(TOKEN_COOKIE, token, httponly=True, max_age=VOTE_TTL_SECONDS, secure=not local_demo)
+    _set_cookie(CSRF_COOKIE, csrf_token, httponly=False, max_age=VOTE_TTL_SECONDS, secure=not local_demo)
     return document
 
 
@@ -152,7 +157,7 @@ def _current_session_row():
     rows = frappe.db.sql(
         f"""
         SELECT auth.name, auth.lunch_session, auth.zalo_user, auth.csrf_hash,
-               auth.status, auth.vote_expires_at, user_map.is_active
+               auth.status, auth.vote_expires_at, auth.provider, user_map.is_active, user_map.oa_follower
         FROM `tab{DOCTYPE}` auth
         INNER JOIN `tabZalo User Map` user_map ON user_map.name = auth.zalo_user
         WHERE auth.token_hash = %s
@@ -164,18 +169,23 @@ def _current_session_row():
     return rows[0] if rows else None
 
 
-def get_current_vote_principal(*, required=False):
+def get_current_vote_principal(*, required=False, conference=False):
     row = _current_session_row()
     valid = bool(
         row
         and row.status == "Authenticated"
         and row.vote_expires_at
         and row.vote_expires_at > now_datetime()
-        and int(row.is_active or 0)
+        and (row.lunch_session or conference)
+        and (row.is_active or (conference and row.oa_follower))
     )
+    if valid and row.provider == "Local conference demo":
+        from food_order_app.conference.demo import conference_demo_request
+
+        valid = conference_demo_request()
     if valid:
         return VotePrincipal(row.name, row.zalo_user, row.lunch_session)
-    if row:
+    if row and (conference or row.lunch_session):
         _clear_cookies()
     if required:
         frappe.throw("Phiên Vote không hợp lệ, đã hết hạn hoặc người dùng đã bị vô hiệu hóa.", frappe.PermissionError)

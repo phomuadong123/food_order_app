@@ -18,7 +18,7 @@
   "vote_expires_at"
  ],
  "fields": [
-  {"fieldname":"lunch_session","fieldtype":"Link","label":"Lunch Session","options":"Lunch Session","reqd":1,"read_only":1},
+  {"fieldname":"lunch_session","fieldtype":"Link","label":"Lunch Session","options":"Lunch Session","read_only":1},
   {"fieldname":"zalo_user","fieldtype":"Link","label":"Zalo User","options":"Zalo User Map","read_only":1},
   {"fieldname":"provider","fieldtype":"Data","label":"Provider","read_only":1},
   {"fieldname":"status","fieldtype":"Select","label":"Status","options":"Pending\nAuthenticated\nExpired\nRevoked","read_only":1},

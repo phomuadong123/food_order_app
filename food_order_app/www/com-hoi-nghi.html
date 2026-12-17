@@ -5,23 +5,27 @@
 {% include "templates/includes/vptutq_header.html" %}
 <main class="vpt-wrap vpt-main">
   <nav class="vpt-tabs" aria-label="Nghiệp vụ">
-    <a href="{{ '/dat-com-demo' if frappe.session.user != 'Administrator' else '/app/food_order_app' }}">Đặt cơm hằng ngày</a>
+    {% if kitchen %}<button data-tab="conferences">Quản lý cơm hội nghị</button>{% endif %}
     {% if office %}
-    <button data-tab="conferences">Quản lý cơm hội nghị</button>
-    <button data-tab="guest">Danh mục khách mời</button>
     <button data-tab="agency">Danh mục cơ quan, đơn vị</button>
     {% endif %}
+    {% if technical %}<button data-tab="guest">Danh mục khách mời cũ</button>{% endif %}
     {% if kitchen %}
     <button data-tab="service">Tổng hợp phục vụ</button>
     <button data-tab="daily">Báo cáo, thống kê</button>
     {% endif %}
   </nav>
-  {% if guest %}
+  {% if not kitchen %}
   <h1>Quản lý cơm hội nghị</h1>
-  <p><a class="vpt-primary" href="/login?redirect-to=/com-hoi-nghi">Đăng nhập</a></p>
-  {% elif not kitchen %}
-  <h1>Quản lý cơm hội nghị</h1><p>Tài khoản này chưa được cấp quyền quản lý cơm hội nghị.</p>
+  {% if person %}
+  <p>{{ person | e }} chưa được cấp quyền quản lý cơm hội nghị.</p>
+  {% elif local_demo %}
+  <p>Mở đường dẫn quản lý đã nhận qua Zalo giả lập.</p>
   {% else %}
+  <a class="vpt-primary" href="{{ auth_url | e }}">Xác thực qua Zalo</a>
+  {% endif %}
+  {% else %}
+  {% if person %}<p class="vpt-person">{{ person | e }} · {{ "Quản trị" if office else "Quản trị bếp" }}</p>{% endif %}
   <p id="vpt-status" role="status" aria-live="polite"></p>
   <section id="vpt-content" data-office="{{ 1 if office else 0 }}"></section>
   <dialog id="vpt-dialog"></dialog>

@@ -72,6 +72,10 @@ def create_payment_request(amount,zalo_id):
     }
 
 
+def direct_message_payload(user_id, message_text):
+    return {"recipient": {"user_id": user_id}, "message": {"text": message_text}}
+
+
 def send_zalo_message(user_id, message_text, *, timeout=None):
     try:
         config = frappe.get_all(
@@ -92,14 +96,7 @@ def send_zalo_message(user_id, message_text, *, timeout=None):
             "Content-Type": "application/json"
         }
 
-        payload = {
-            "recipient": {
-                "user_id": user_id
-            },
-            "message": {
-                "text": message_text
-            }
-        }
+        payload = direct_message_payload(user_id, message_text)
 
         response = requests.post(url, json=payload, headers=headers, timeout=timeout)
         result = response.json()

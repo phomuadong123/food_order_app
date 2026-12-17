@@ -46,6 +46,9 @@
         <div id="lunch-extension-action-host" hidden></div>
         {% endif %}
         <div class="vote-header-actions">
+            {% if conference_management %}
+            <a class="vote-btn vote-btn-secondary" href="/com-hoi-nghi">Quản lý cơm hội nghị</a>
+            {% endif %}
             <button style="width: 170px;" type="button" id="my-history-btn" class="vote-btn vote-btn-secondary" onclick="openMyTransactionHistory()">
                 Lịch sử của tôi
             </button>

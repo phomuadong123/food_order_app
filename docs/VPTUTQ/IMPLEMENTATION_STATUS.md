@@ -1,37 +1,29 @@
 # Tiến độ triển khai VPTUTQ
 
-## Baseline và source
+## Môi trường
 
-- Bản `origin/vptutq` ban đầu là `b1a04f3b7aa636ed8d02e69852efcff10ff756c0`. Cây mã trùng với REQ42 `2c4134156ff32f257b216fa38f5cf5b5752c2f4e` và chứa REQ38–41 `7226a98517491748f673ab6a2b5b4d60adf32eff`.
-- Source chính thức nằm tại `D:\bepan\food_order_app_vptutq`, nhánh `vptutq` tracking `origin/vptutq`. Thư mục Temp chỉ phục vụ chuyển mã và kiểm tra. Đã đối chiếu mã băm 43 tệp triển khai khi tiếp tục phiên. Tệp thử, script smoke và ảnh nằm ngoài repository.
-- Baseline chứa các sửa lỗi backend QA về replay, duyệt/từ chối hủy và trường Phiên trong báo cáo tháng. Bản vá QA được tạo trên cây mã khác. Không chép working tree QA vào project mới.
+- Source tại `D:\bepan\food_order_app_vptutq`, nhánh `vptutq`, trên baseline `0586127c3d2241a6e16bdad14741c9c1079871f6`. Docker Compose `vptutq` phục vụ `vptutq.localhost` trên `127.0.0.1:8085`.
+- Giả lập hội nghị kiểm tra tên site, cờ site, địa chỉ local và biến runtime riêng của backend Compose. Frontend chỉ mở trên loopback. OAuth thật dùng callback kế thừa và cấu hình HTTPS của site.
 
-## Môi trường và chức năng
+## Phần đã triển khai
 
-- Docker Compose `vptutq` đang chạy trên `127.0.0.1:8085`. Site `vptutq.localhost` dùng Frappe 15.103.3 và MariaDB với database `vptutq`, hai Redis riêng, worker, scheduler, websocket, mạng và volume riêng. Bench đã cài app, migrate và build thành công.
-- Giữ kiến trúc đặt cơm, ví, duyệt, lịch sử và các luồng REQ38–42. Bổ sung nhận diện Văn phòng Tỉnh uỷ và điểm đăng nhập demo cho Vote. Mã QR thanh toán VNPT cũ đã được gỡ khỏi cây mã hiện hành.
-- Đã triển khai danh mục cơ quan và khách mời, hội nghị nhiều ngày và nhiều bữa, danh sách mời có thông tin tại thời điểm lập, hộp tin Zalo giả lập, trang xác nhận riêng, lịch sử phản hồi và chốt suất, theo dõi phục vụ, tổng hợp số suất hằng ngày và xuất Excel.
-- Nạp dữ liệu độc lập gồm 6 cơ quan, 24 khách mời, 4 hội nghị, các tài khoản mẫu, thực đơn, phiên ăn và ví mẫu. Hội nghị có mã `SMOKE-*` là dữ liệu phát sinh từ kiểm tra kỹ thuật trên site demo.
+- Mở rộng `Vote Auth Session` để dùng cookie Zalo chung cho hội nghị. Backend đọc vai trò `Admin` và `Quản trị bếp` từ `Zalo User Map`. Bếp xem và xuất danh sách, xem số suất, cập nhật phục vụ. Quản trị thực hiện các thao tác quản lý phiên.
+- Dùng tên, phòng ban và chức vụ trên hồ sơ Zalo. Thêm trạng thái xác minh quan tâm OA trên cùng hồ sơ để mời người chưa có ví hoặc quyền đặt cơm hằng ngày. Hồ sơ cũ được liên kết theo Zalo ID đã xác minh và giữ lại lịch sử.
+- Dùng lại dữ liệu hội nghị nhiều bữa, bản chốt, lịch sử và báo cáo phục vụ. Bổ sung mốc mở đăng ký, chọn người dùng Zalo, theo dõi phản hồi từng bữa, nhập danh sách mời theo Zalo ID và xuất Excel. Bảng phục vụ lấy số suất từ bản chốt.
+- Mô phỏng tin theo từng Zalo User ID bằng cấu trúc tin trực tiếp của luồng nạp tiền và dùng danh sách quản trị đang hoạt động của luồng thông báo REQ38–42.
 
-## Smoke test
+## Kiểm tra trên localhost 8085
 
 | Hạng mục | Kết quả |
 | --- | --- |
-| Đăng nhập Admin và Văn phòng, mở workspace và danh mục hội nghị | Đạt trên Chrome |
-| Xuất và nhập lại danh mục khách mời Excel | Đạt với 24 dòng |
-| Tạo hội nghị, thêm khách, chống thêm trùng | Đạt |
-| Gửi giả lập thành công, chưa liên kết và thất bại | Đạt |
-| Mở link khách mời ở 390 px, lưu lựa chọn, khóa sửa sau chốt | Đạt |
-| Cảnh báo khi còn khách chưa phản hồi và lưu chốt | Đạt |
-| Mở lại, đổi hạn và giữ bản chốt trước | Đạt |
-| Link xác nhận mẫu HN02, HN03, HN04 | Đạt, HN03 chỉ xem |
-| Bếp xem số suất chốt, cập nhật tiến độ, bị từ chối khi mở chi tiết dành cho Văn phòng | Đạt |
-| Người dùng đặt cơm mở Vote với cookie xác thực, mở trang ví và bị từ chối API quản lý hội nghị | Đạt |
-| QA 8081, QA 8083 và demo 8085 | Cả ba trả HTTP 200 ở trang đăng nhập. Các container QA tiếp tục chạy |
-| Source cũ | Git status khớp kiểm tra ban đầu, gồm bốn file chỉnh sửa và các tệp untracked hiện hữu |
+| Migrate DocType và liên kết dữ liệu lịch sử | Đạt |
+| Mở form tạo phiên bằng Zalo quản trị, lọc và chọn khách, lưu bản nháp | Đạt trên Edge |
+| Chống mời trùng, gửi từng người, mở link riêng cho khách và bếp | Đạt |
+| Khách chỉ xem dữ liệu của mình, lưu các bữa độc lập, từ chối yêu cầu thiếu CSRF | Đạt ở viewport 390 px |
+| Khách ngoài danh sách bị từ chối. Bếp không chốt hoặc tự đăng ký khi ngoài danh sách | Đạt |
+| Chốt phiên khóa sửa. Số suất bếp khớp, cập nhật tiến độ và tải Excel | Đạt |
+| Vote hằng ngày hiển thị ví và mở quản lý hội nghị bằng phiên Zalo quản trị hiện có | Đạt trên Edge |
 
-## Phạm vi giai đoạn sau
+Smoke test hội nghị nằm trong `tests/local_e2e_conference.py`. Các phiên có mã `SMOKE-ZALO-*` là dữ liệu thử trên site demo.
 
-- Zalo OA thật, xác minh liên kết qua API OA, chuyển khoản ngân hàng thật, triển khai Production, UAT và kiểm thử hồi quy toàn diện thuộc giai đoạn sau.
-- Smoke test Vote xác nhận điểm vào, cookie, màn hình và quyền. Các biến thể phê duyệt, hoàn tác, giao dịch ví và OAuth Zalo thật chưa chạy lại toàn diện trên site mới.
-- Ứng dụng hiện dùng image Frappe cục bộ đã có trên máy. Các dịch vụ và dữ liệu hoạt động trên project và site VPTUTQ riêng.
+OAuth và gửi tin qua Zalo thật, đồng bộ OA qua API, trình duyệt trong Zalo, UAT và hồi quy toàn diện chưa được kiểm thử. Luồng hội nghị hiện dùng xác minh quan tâm OA lưu trên hồ sơ chung và dữ liệu giả lập.
