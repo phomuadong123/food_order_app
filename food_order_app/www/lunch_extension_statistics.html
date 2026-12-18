@@ -1,6 +1,7 @@
 {% extends "templates/web.html" %}
 
 {% set brand = vptutq_brand() %}
+{% set title = 'Thống kê suất ăn theo tháng | ' ~ brand.unit %}
 {% block navbar %}
 <header class="vnpt-header-main">
     <div class="vnpt-logo-container">
@@ -13,6 +14,7 @@
 </header>
 <link rel="stylesheet" href="/css/vote.css?v={{ frappe.utils.generate_hash(8) }}">
 <link rel="stylesheet" href="/assets/food_order_app/css/lunch_extension_statistics.css?v={{ frappe.utils.generate_hash(8) }}">
+<link rel="stylesheet" href="/assets/food_order_app/css/vptutq_theme.css?v=4">
 {% endblock %}
 
 {% block page_content %}

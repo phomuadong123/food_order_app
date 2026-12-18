@@ -1,8 +1,8 @@
 import frappe
 
 UNIT = "Văn phòng Tỉnh uỷ tỉnh Tuyên Quang"
-TITLE = "HỆ THỐNG QUẢN LÝ BẾP ĂN VĂN PHÒNG TỈNH UỶ TỈNH TUYÊN QUANG"
-SHORT = "Bếp ăn Văn phòng Tỉnh uỷ"
+TITLE = "Hệ thống quản lý Bếp ăn"
+SHORT = "Đặt cơm hằng ngày"
 COPYRIGHT = "Bản quyền và kỹ thuật: VNPT Tuyên Quang"
 
 

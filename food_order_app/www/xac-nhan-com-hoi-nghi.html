@@ -1,4 +1,5 @@
 {% extends "templates/web.html" %}
+{% set title = 'Đăng ký cơm hội nghị | ' ~ brand.unit %}
 {% block navbar %}{% endblock %}
 {% block content %}
 <link rel="stylesheet" href="/assets/food_order_app/css/conference.css">
@@ -12,6 +13,6 @@
   <section id="vpt-content" hidden></section>
   <dialog id="vpt-dialog"></dialog>
 </main>
-<script defer src="/assets/food_order_app/js/conference.js"></script>
+<script defer src="/assets/food_order_app/js/conference.js?v=3"></script>
 {% endblock %}
 {% block footer %}<footer class="vpt-footer"><div class="vpt-wrap">{{ brand.copyright }}</div></footer>{% endblock %}

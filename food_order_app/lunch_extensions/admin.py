@@ -43,6 +43,11 @@ def _page_arguments(page, page_size, total_records):
 
 
 def _page_result(rows, page, page_size):
+    from food_order_app.release_policy import strict_web_enabled
+
+    if strict_web_enabled():
+        for row in rows:
+            row.pop("zalo_id", None)
     current, size, total_pages, start = _page_arguments(page, page_size, len(rows))
     return {
         "data": rows[start:start + size],

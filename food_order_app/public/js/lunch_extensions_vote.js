@@ -12,7 +12,8 @@
 	let extensionPollTimer = null;
 	let extensionPollInFlight = false;
 	const initialVoteParams = new URLSearchParams(window.location.search);
-	const initialVoteZaloId = initialVoteParams.get("zalo_id");
+	const productionIdentity = document.getElementById("food-order-website-session")?.dataset.verified === "1";
+	const initialVoteZaloId = productionIdentity ? null : initialVoteParams.get("zalo_id");
 
 	function requestKey(prefix) {
 		if (window.crypto && window.crypto.randomUUID) return `${prefix}-${window.crypto.randomUUID()}`;
@@ -1398,7 +1399,7 @@
 		wrap.className = "lunch-extension-user-search";
 		const input = document.createElement("input");
 		input.type = "search";
-		input.placeholder = "Tìm tên, Zalo ID hoặc phòng ban";
+		input.placeholder = productionIdentity ? "Tìm tên hoặc phòng ban" : "Tìm tên, Zalo ID hoặc phòng ban";
 		input.autocomplete = "off";
 		input.dataset.testid = "manager-user-search";
 		const results = document.createElement("div");
@@ -1625,7 +1626,7 @@
 		const sessionInfo = textNode("p", "Đang tải thông tin buổi ăn…", "lunch-extension-session-info");
 		const search = document.createElement("input");
 		search.type = "search";
-		search.placeholder = "Tìm tên, Zalo ID, phòng ban hoặc món ăn";
+		search.placeholder = productionIdentity ? "Tìm tên, phòng ban hoặc món ăn" : "Tìm tên, Zalo ID, phòng ban hoặc món ăn";
 		search.autocomplete = "off";
 		search.dataset.testid = "manager-order-search";
 		const orders = document.createElement("div");

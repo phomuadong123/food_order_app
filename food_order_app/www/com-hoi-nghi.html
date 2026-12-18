@@ -1,4 +1,5 @@
 {% extends "templates/web.html" %}
+{% set title = 'Quản lý cơm hội nghị | ' ~ brand.unit %}
 {% block navbar %}{% endblock %}
 {% block content %}
 <link rel="stylesheet" href="/assets/food_order_app/css/conference.css">
@@ -30,7 +31,7 @@
   <section id="vpt-content" data-office="{{ 1 if office else 0 }}"></section>
   <dialog id="vpt-dialog"></dialog>
   <meta name="vpt-csrf" content="{{ csrf_token | e }}">
-  <script defer src="/assets/food_order_app/js/conference.js"></script>
+  <script defer src="/assets/food_order_app/js/conference.js?v=3"></script>
   {% endif %}
 </main>
 {% endblock %}

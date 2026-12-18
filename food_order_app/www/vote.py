@@ -4,7 +4,10 @@ def get_context(context):
     # The feature switch is process-scoped.  A cached page rendered by an
     # ON process must never cause the extension markup or JavaScript to leak
     # into a request served by an OFF process.
+    from food_order_app.verified_web import site_page
+
     context.no_cache = 1
+    context.verified_web = site_page("daily", "/vote", frappe.form_dict.get("session"), allow_inactive=True)
 
     try:
         from food_order_app.lunch_extensions.feature_flags import lunch_extensions_enabled

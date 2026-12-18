@@ -19,8 +19,9 @@ def _transport_mode():
     missing/unknown value remains safely mocked.
     """
 
-    site = (getattr(frappe.local, "site", "") or "").lower()
-    if site.endswith(".localhost"):
+    from food_order_app.release_policy import isolated_demo, production_origin, strict_web_enabled
+
+    if isolated_demo() or (strict_web_enabled() and not production_origin()):
         return "mock"
     mode = str(frappe.conf.get("lunch_extensions_notification_transport") or "mock").strip().lower()
     return "zalo" if mode == "zalo" else "mock"

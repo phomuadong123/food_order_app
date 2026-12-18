@@ -53,7 +53,7 @@ def _data(value, default):
 
 
 def _event(conf, action, details, invite=None, **values):
-    _insert(EVENT, conference=conf.name, invitation=invite, action=action,
+    return _insert(EVENT, conference=conf.name, invitation=invite, action=action,
             actor=access.actor(), details=frappe.as_json(details), **values)
 
 
@@ -75,6 +75,19 @@ def _state(conf):
 def _meal(row):
     return dict(name=row.name, meal_date=row.meal_date, meal_period=row.meal_period, venue=row.venue)
 
+
+def _display_actor(actor):
+    if actor and actor.startswith("Zalo: "):
+        return actor.removeprefix("Zalo: ").rsplit(" (", 1)[0]
+    return (frappe.db.get_value("User", actor, "full_name") or "Quản trị") if actor else "—"
+
+def _public_event(event):
+    data = _data(event.details, {})
+    if data.get("transport"):
+        data = {key: data.get(key) for key in ("recipient", "transport", "kind")}
+    elif event.action == "Lưu danh sách chốt":
+        data = {"summary": data.get("summary", {})}
+    return dict(event, actor=_display_actor(event.actor), details=data)
 
 def _invites(conf):
     return frappe.get_all(INVITE, filters={"conference": conf.name}, fields=INVITE_FIELDS,
@@ -178,7 +191,8 @@ def _detail(conf, office):
                             order_by="creation desc, name") if office else []
     return dict(name=conf.name, **{field: conf.get(field) for field in CONFERENCE_FIELDS},
                 status=_state(conf), invites=invites, meals=meals, summary=_summary(meals, invites),
-                events=[dict(event, details=_data(event.details, {})) for event in events],
+                events=[_public_event(event) for event in events],
+                can_notify=bool(office and notifications.transport_mode()),
                 closure=_data(conf.closure, {}), service=_data(conf.service, {}),
                 tracking_url=access.auth_path(conf.name))
 
@@ -285,26 +299,39 @@ def preview(conference, invitation):
 
 
 @frappe.whitelist(allow_guest=True, methods=["POST"])
-def send(conference, invitations=None, mode="all"):
+def send(conference, invitations=None, mode="all", expected_count=None):
     access.check_management("office", mutation=True)
-    notifications.require_mock()
+    transport = notifications.require_transport()
     conf = _conference(conference, True)
-    _check(_state(conf) in (OPEN, SCHEDULED), "Hội nghị chưa mở lấy ý kiến hoặc đã hết hạn.")
+    _check(_state(conf) in (OPEN, SCHEDULED), "Hội nghị chưa mở đăng ký hoặc đã hết hạn.")
     _check(mode in ("all", "selected", "pending", "new"), "Phạm vi gửi không hợp lệ.")
-    selected = set(frappe.parse_json(invitations) or [])
+    selected = frappe.parse_json(invitations) or []
+    _check(isinstance(selected, list) and all(isinstance(item, str) for item in selected),
+           "Danh sách người nhận không hợp lệ.")
+    selected = set(selected)
     counts = notifications.delivery_counts()
     meals = {meal.name for meal in conf.meals}
-    for row in _invites(conf):
+    rows = _invites(conf)
+    if mode == "selected":
+        _check(selected and selected <= {row.name for row in rows}, "Kiểm tra lại khách mời đã chọn.")
+    recipients = []
+    for row in rows:
         if mode == "selected" and row.name not in selected:
             continue
         if mode == "pending" and meals <= _data(row.answers, {}).keys():
             continue
+        if mode == "all" and notifications.already_dispatched(row.delivery):
+            continue
         if mode == "new" and row.delivery != "Chưa gửi":
             continue
+        recipients.append(row)
+    _check(expected_count is None or str(expected_count) == str(len(recipients)),
+           "Số người nhận đã thay đổi. Hãy tải lại danh sách trước khi gửi.")
+    for row in recipients:
         invite = _invitation(conf, row.name)
-        status = notifications.deliver_mock(
+        status = notifications.dispatch(
             conf, access.profile(invite.zalo_user), invite.guest_name,
-            lambda link: _message(conf, invite.guest_name, link), invite.name,
+            lambda link: _message(conf, invite.guest_name, link), invite.name, kind=mode, transport=transport,
         )
         invite.db_set("delivery", status)
         counts[status] += 1
@@ -312,35 +339,49 @@ def send(conference, invitations=None, mode="all"):
 
 
 @frappe.whitelist(allow_guest=True, methods=["POST"])
-def send_tracking(conference):
+def send_tracking(conference, expected_count=None):
     access.check_management("office", mutation=True)
-    notifications.require_mock()
+    transport = notifications.require_transport()
     conf = _conference(conference, True)
     counts = notifications.delivery_counts()
-    for name in notifications.manager_recipients():
+    recipients = notifications.manager_recipients()
+    _check(expected_count is None or str(expected_count) == str(len(recipients)),
+           "Số người nhận đã thay đổi. Hãy kiểm tra lại trước khi gửi.")
+    for name in recipients:
         user = access.profile(name)
         recipient = access.name_of(user) if user else name
-        status = notifications.deliver_mock(
+        status = notifications.dispatch(
             conf, user, recipient, lambda link: (
                 f"Kính gửi Ông/Bà {recipient},\n\nTheo dõi đăng ký cơm hội nghị: "
                 f"{conf.conference_name}\n{link}"
-            ),
+            ), kind="tracking", transport=transport,
         )
         counts[status] += 1
     return counts
 
 
-def _save_answers(conf, invite, answers, source, note=""):
+@frappe.whitelist(allow_guest=True, methods=["GET"])
+def tracking_count():
+    access.no_store()
+    access.check_management("office")
+    return len(notifications.manager_recipients())
+
+def _save_answers(conf, invite, answers, source, note="", *, replace_answers=False):
     valid = {meal.name for meal in conf.meals}
     _check(isinstance(answers, dict) and answers and answers.keys() <= valid
            and all(value in ("yes", "no") for value in answers.values()), "Chọn xác nhận cho ít nhất một bữa ăn.")
     before = _data(invite.answers, {})
-    answers = {**before, **answers}
+    if not replace_answers:
+        answers = {**before, **answers}
+    if before == answers:
+        return False
     _event(conf, "Ghi nhận phản hồi", dict(before=before, after=answers,
-                                          source=source, note=note), invite.name)
+                                          source=source, note=note, guest_name=invite.guest_name,
+                                          meals=_meals(conf)), invite.name)
     invite.update(dict(answers=frappe.as_json(answers), responded_on=now_datetime(),
                        response_source=source, response_note=note))
     invite.save(ignore_permissions=True)
+    return True
 
 
 def _own_invite(conf, user):
@@ -369,7 +410,7 @@ def vote(conference):
 
 
 @frappe.whitelist(allow_guest=True, methods=["POST"])
-def respond(conference, answers):
+def respond(conference, answers=None, selected_meals=None, decline=False):
     access.no_store()
     user = access.principal(lock=True)
     _require(user)
@@ -377,8 +418,16 @@ def respond(conference, answers):
     conf = _conference(conference, True)
     name = _own_invite(conf, user)
     _require(name)
-    _check(_state(conf) == OPEN, "Phiên hiện không nhận xác nhận.")
-    _save_answers(conf, _invitation(conf, name), frappe.parse_json(answers), "Khách tự xác nhận")
+    _check(_state(conf) == OPEN, "Phiên hiện không nhận đăng ký.")
+    if selected_meals is not None:
+        selected = frappe.parse_json(selected_meals)
+        valid = {meal.name for meal in conf.meals}
+        _check(isinstance(selected, list) and all(isinstance(meal, str) and meal in valid for meal in selected),
+               "Danh sách bữa ăn không hợp lệ.")
+        _check(selected or str(decline).lower() in ("true", "1"), "Hãy chọn bữa ăn hoặc xác nhận không tham gia.")
+        answers = dict.fromkeys(selected, "yes") if selected else dict.fromkeys(valid, "no")
+        return _save_answers(conf, _invitation(conf, name), answers, "Khách tự xác nhận", replace_answers=True)
+    return _save_answers(conf, _invitation(conf, name), frappe.parse_json(answers), "Khách tự xác nhận")
 
 
 @frappe.whitelist(allow_guest=True, methods=["POST"])

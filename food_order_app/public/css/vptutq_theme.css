@@ -1,0 +1,153 @@
+/* Presentation palette for the Văn phòng Tỉnh uỷ app only. */
+:root {
+    --vpt-brand-red: #c90013;
+    --vpt-brand-deep: #a50010;
+    --vpt-brand-gold: #ffd100;
+    --vpt-gold-ink: #473600;
+    --vpt-paper: #fffdfa;
+    --vpt-warm: #fff7df;
+    --vpt-line: #e5e0d7;
+    --vpt-ink: #292923;
+    --vpt-muted: #535650;
+    --vpt-slate: #36464e;
+    --vpt-slate-soft: #edf1f2;
+    --vpt-success: #246147;
+    --vpt-success-soft: #e8f3ec;
+    --vpt-danger: #8b2634;
+    --vpt-danger-soft: #fdf1f2;
+    --vpt-pending: #70501c;
+    --vpt-pending-soft: #fbf1d9;
+}
+
+body:has(.vpt-brand, .vnpt-header-main) { background: var(--vpt-paper); color: var(--vpt-ink); }
+.vpt-brand, .vnpt-header-main {
+    background: #fff;
+    color: var(--vpt-brand-red);
+    border-top: 3px solid var(--vpt-brand-red);
+    border-bottom: 3px solid var(--vpt-brand-gold);
+}
+.vnpt-header-main .vnpt-text-group,
+.vpt-brand strong { color: var(--vpt-brand-red); }
+.vnpt-header-main .text-line2,
+.vpt-brand span, .vpt-brand .vpt-brand-person { color: var(--vpt-slate); }
+.vnpt-footer-wrapper {
+    background: var(--vpt-warm);
+    color: var(--vpt-muted);
+    border-top: 1px solid var(--vpt-line);
+}
+.vnpt-footer-wrapper .copyright { color: var(--vpt-muted); }
+.vpt-footer { background: var(--vpt-paper); color: var(--vpt-muted); border-top-color: var(--vpt-line); }
+
+/* Conference, role entry and simulated wallet share the same controls. */
+.vpt-main :is(h1, h2) { color: var(--vpt-ink); }
+.vpt-main a:not(.vpt-primary) { color: var(--vpt-slate); }
+.vpt-main :is(button, .vpt-link-button, .vpt-menu summary), .vpt-tabs a {
+    color: var(--vpt-slate);
+    border-color: var(--vpt-line);
+}
+.vpt-main button:hover:not(:disabled), .vpt-tabs a:hover { background: var(--vpt-slate-soft); }
+.vpt-main button.vpt-primary, .vpt-main .vpt-primary { background: var(--vpt-brand-red); color: #fff; border-color: var(--vpt-brand-red); }
+.vpt-main .vpt-primary:hover:not(:disabled) { background: var(--vpt-brand-deep); }
+.vpt-tabs button:is([aria-current="page"], [data-active]), .vpt-main .vpt-meal-choice:has(input:checked) {
+    background: var(--vpt-warm); color: var(--vpt-brand-deep); border-color: var(--vpt-brand-gold);
+}
+.vpt-main :is(input[type="radio"], input[type="checkbox"]) { accent-color: var(--vpt-brand-red); }
+.vpt-main :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea) {
+    border-color: #adb7ba; color: var(--vpt-ink);
+}
+.vpt-table, .vpt-tabs, .vpt-summary, .vpt-registration-result { border-color: var(--vpt-line); }
+.vpt-table th, .vpt-callout { background: var(--vpt-warm); color: var(--vpt-ink); }
+.vpt-state { background: var(--vpt-slate-soft); color: var(--vpt-slate); }
+.vpt-state[data-state="Approved"] { background: var(--vpt-success-soft); color: var(--vpt-success); }
+.vpt-state[data-state="Pending"] { background: var(--vpt-pending-soft); color: var(--vpt-pending); }
+.vpt-state[data-state="Rejected"] { background: var(--vpt-danger-soft); color: var(--vpt-danger); }
+.vpt-main button[data-decision="Approved"] { color: var(--vpt-success); border-color: var(--vpt-success); }
+.vpt-main button[data-decision="Rejected"] { color: var(--vpt-danger); border-color: var(--vpt-danger); }
+.vpt-main button[data-decision="Approved"]:hover:not(:disabled) { background: var(--vpt-success-soft); }
+.vpt-main button[data-decision="Rejected"]:hover:not(:disabled) { background: var(--vpt-danger-soft); }
+.vpt-main .vpt-error { color: #a12626; }
+.vpt-main dialog::backdrop { background: #252c34a6; }
+
+/* Inherited daily Vote: keep the outlined cancel and semantic balance colors. */
+.vote-btn:not(:disabled):not([aria-disabled="true"]), .wallet-summary-action {
+    color: var(--vpt-slate); background: #fff; border: 1px solid var(--vpt-line);
+}
+.vote-btn:not(:disabled):not([aria-disabled="true"]):hover, .wallet-summary-action:hover {
+    background: var(--vpt-slate-soft);
+}
+.vote-btn:is(.vote-btn-primary, .vote-order):not(:disabled):not([aria-disabled="true"]) {
+    background: var(--vpt-brand-red); color: #fff; border-color: var(--vpt-brand-red);
+}
+.vote-btn:is(.vote-btn-primary, .vote-order):not(:disabled):not([aria-disabled="true"]):hover {
+    background: var(--vpt-brand-deep);
+}
+.vote-btn.vote-btn-secondary:not(:disabled):not([aria-disabled="true"]) {
+    background: #fff; color: var(--vpt-slate); border: 1px solid #9ba8ac;
+}
+.vote-btn.vote-btn-secondary:not(:disabled):not([aria-disabled="true"]):hover {
+    background: var(--vpt-warm);
+}
+#cancel-btn:not(:disabled):not([aria-disabled="true"]) {
+    background: var(--vpt-danger-soft) !important; color: var(--vpt-danger);
+    border: 1px solid var(--vpt-danger);
+}
+#order-status p:not([class]) { color: var(--vpt-ink) !important; }
+.vote-table th, .history-table thead th, .payment-request-table th {
+    background: var(--vpt-slate-soft); color: var(--vpt-slate);
+}
+.vote-table tbody tr:nth-child(even), .vote-table tbody tr:hover {
+    background: #fffaf0;
+}
+.quantity-wrapper input[type="number"], .lock-modal-text a { color: var(--vpt-brand-deep); }
+:is(#lunch-extension-root, #lunch-extension-action-host, .lunch-extension-modal, .lunch-extension-stats-dock) {
+    --le-blue: var(--vpt-brand-red);
+    --le-ink: var(--vpt-ink);
+    --le-muted: var(--vpt-muted);
+    --le-line: var(--vpt-line);
+    --le-surface: var(--vpt-paper);
+}
+:is(#lunch-extension-root, .lunch-extension-dialog) .lunch-extension-outline {
+    --button-ink: var(--vpt-slate); --button-line: #9ba8ac;
+}
+:is(#lunch-extension-root, .lunch-extension-dialog) .lunch-extension-danger {
+    --button-bg: #fff; --button-ink: var(--vpt-danger); --button-line: var(--vpt-danger);
+}
+:is(#lunch-extension-root, .lunch-extension-dialog) .lunch-extension-teal {
+    --button-bg: var(--vpt-success);
+}
+
+/* Monthly table stays white and keeps its own horizontal scroll on phones. */
+.lunch-extension-statistics-page {
+    --report-blue: var(--vpt-brand-red);
+    --report-ink: var(--vpt-ink);
+    --report-line: var(--vpt-line);
+    --report-muted: var(--vpt-muted);
+}
+.lunch-extension-report-head h1, .lunch-extension-report-panel h2 { color: var(--vpt-ink); }
+.lunch-extension-report-back, .lunch-extension-report-back:hover { color: var(--vpt-slate); }
+.lunch-extension-report-table thead th { background: var(--vpt-slate-soft); color: var(--vpt-slate); }
+.vpt-dashboard-head h1 { color: var(--vpt-brand-red); }
+.vpt-dashboard-tile { border-top-color: var(--vpt-line); }
+.vpt-dashboard-tile:first-child { border-top-color: var(--vpt-brand-gold); }
+.vpt-dashboard-tile:nth-child(even) .vpt-dashboard-icon {
+    background: var(--vpt-slate-soft); color: var(--vpt-slate);
+}
+.lunch-extension-report-panel, .lunch-extension-report-back { border-color: var(--vpt-line); }
+.lunch-extension-report-button:hover { background: var(--vpt-brand-deep); }
+.lunch-extension-report-back:hover,
+.lunch-extension-report-metric, .lunch-extension-report-metric.is-main,
+.lunch-extension-report-table tfoot th, .lunch-extension-report-table .is-total,
+.lunch-extension-report-badge.is-add {
+    background: var(--vpt-warm); color: var(--vpt-gold-ink);
+}
+.lunch-extension-report-table:not(.lunch-extension-adjustments-table) tbody tr:nth-child(even) > *,
+.lunch-extension-report-table:not(.lunch-extension-adjustments-table) tbody tr:hover > * { background: #fffaf0; }
+
+/* Visible focus is not indicated by a change of button fill alone. */
+.vpt-main :is(a, button, input, select, textarea, summary):focus-visible,
+.lunch-extension-statistics-page :is(a, button, select, input, [tabindex]):focus-visible,
+:is(#lunch-extension-root, #lunch-extension-action-host, .lunch-extension-modal, .lunch-extension-stats-dock)
+    :is(button, input, select, textarea, [tabindex]):focus-visible,
+:is(.vote-btn, .wallet-summary-action, .quantity-wrapper input):focus-visible {
+    outline: 2px solid var(--vpt-brand-deep); outline-offset: 3px;
+}

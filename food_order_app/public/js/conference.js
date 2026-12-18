@@ -375,11 +375,23 @@
             form => transition(action, values(form).note), title);
         const send = async mode => {
             if (mode === "selected" && !selected.size) throw new Error("Chọn ít nhất một khách mời.");
-            const results = mode === "tracking"
-                ? await api("send_tracking", { conference: name }, true)
-                : await api("send", { conference: name, mode, invitations: [...selected] }, true);
-            await refresh();
-            status(Object.entries(results).map(([label, quantity]) => label + " " + quantity).join(" · "));
+            const expected_count = {
+                selected: selected.size,
+                pending: counts.incomplete,
+                all: conf.invites.filter(row => !["Đã gửi giả lập", "Chờ gửi Zalo", "Đang gửi Zalo",
+                    "Đã gửi Zalo", "Chưa xác nhận gửi Zalo"].includes(row.delivery)).length,
+                new: conf.invites.filter(row => row.delivery === "Chưa gửi").length,
+                tracking: mode === "tracking" ? await api("tracking_count") : 0,
+            }[mode];
+            if (!expected_count) throw new Error("Không có người nhận trong phạm vi này.");
+            modal("Gửi thông báo", el("p", {}, "Số người nhận · " + expected_count), async () => {
+                const results = mode === "tracking"
+                    ? await api("send_tracking", { conference: name, expected_count }, true)
+                    : await api("send", { conference: name, mode, invitations: [...selected], expected_count }, true);
+                await refresh();
+                status(Object.entries(results).filter(([, quantity]) => quantity)
+                    .map(([label, quantity]) => label + " " + quantity).join(" · "));
+            }, "Xác nhận gửi");
         };
         const commands = el("div", { class: "vpt-actions" },
             el("a", { href: "/com-hoi-nghi" }, "Danh sách hội nghị"),
@@ -390,11 +402,11 @@
             office && canInvite ? button("Thêm khách mời", () => chooseGuests(conf, refresh)) : null,
             office && canInvite ? upload("invite", refresh, name) : null,
             office && canInvite ? excel("Mẫu danh sách mời", "invite_template") : null,
-            office && sending ? button("Gửi tất cả", () => send("all")) : null,
-            office && sending ? button("Gửi đã chọn", () => send("selected")) : null,
-            office && sending ? button("Gửi khách mới", () => send("new")) : null,
-            office && sending ? button("Nhắc chưa phản hồi đủ", () => send("pending")) : null,
-            office ? button("Gửi link theo dõi cho quản trị và bếp", () => send("tracking")) : null,
+            office && conf.can_notify && sending ? button("Gửi tất cả", () => send("all")) : null,
+            office && conf.can_notify && sending ? button("Gửi đã chọn", () => send("selected")) : null,
+            office && conf.can_notify && sending ? button("Gửi khách mới", () => send("new")) : null,
+            office && conf.can_notify && sending ? button("Nhắc chưa phản hồi đủ", () => send("pending")) : null,
+            office && conf.can_notify ? button("Gửi link theo dõi cho quản trị và bếp", () => send("tracking")) : null,
             office && (sending || expired) ? button("Chốt danh sách", () => {
                 const warning = counts.incomplete
                     ? "Còn " + counts.incomplete + " khách chưa phản hồi đủ các bữa."
@@ -529,17 +541,27 @@
         const summary = data.invited
             ? "Đã xác nhận " + counts + "/" + data.meals.length + " bữa"
             : data.office ? "Quản trị · Theo dõi phiên" : "Quản trị bếp · Theo dõi phiên";
-        const form = el("form", {}, answerFields(data.meals, data.answers, data.editable));
-        const save = el("button", { type: "submit", class: "vpt-primary", disabled: !data.editable }, "Lưu xác nhận");
+        const boxes = data.meals.map(row => el("input", { type: "checkbox", value: row.name,
+            checked: data.answers[row.name] === "yes", disabled: !data.editable }));
+        const form = el("form", {}, data.meals.map((row, i) => el("label", { class: "vpt-meal-choice" },
+            boxes[i], mealLabel(row), row.venue ? " · " + row.venue : "")));
+        const save = el("button", { type: "submit", class: "vpt-primary", disabled: !data.editable }, "Lưu đăng ký");
         if (data.invited) {
-            form.append(save);
+            form.append(save, button("Xác nhận không tham gia", () => {
+                if (!data.editable) return;
+                modal("Xác nhận không tham gia", el("p", {}, "Không tham gia tất cả các bữa ăn?"), async () => {
+                    await api("respond", { conference, selected_meals: [], decline: true }, true);
+                    await guestPage();
+                    status("Đã lưu xác nhận không tham gia.");
+                }, "Xác nhận");
+            }, { disabled: !data.editable }));
             form.addEventListener("submit", async event => {
                 event.preventDefault();
                 save.disabled = true;
                 try {
-                    const answers = values(form);
-                    if (!Object.keys(answers).length) throw new Error("Chọn xác nhận cho ít nhất một bữa ăn.");
-                    await api("respond", { conference, answers }, true);
+                    const selected_meals = boxes.filter(box => box.checked).map(box => box.value);
+                    if (!selected_meals.length) throw new Error("Chọn bữa ăn hoặc xác nhận không tham gia.");
+                    await api("respond", { conference, selected_meals }, true);
                     await guestPage();
                     status("Đã lưu xác nhận của bạn.");
                 } catch (error) { status(error.message, true); }

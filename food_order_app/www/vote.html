@@ -1,5 +1,6 @@
 {% extends "templates/web.html" %}
 {% set brand = vptutq_brand() %}
+{% set title = 'Đặt cơm hằng ngày | ' ~ brand.unit %}
 {% block navbar %}
 <header class="vnpt-header-main">
     <div class="vnpt-logo-container">
@@ -15,6 +16,9 @@
 {% if lunch_extensions_enabled %}
 <link rel="stylesheet" href="/assets/food_order_app/css/lunch_extensions_vote.css?v={{ frappe.utils.generate_hash(8) }}">
 {% endif %}
+<link rel="stylesheet" href="/assets/food_order_app/css/vptutq_theme.css?v=4">
+<meta id="food-order-website-session" data-verified="{{ 1 if verified_web else 0 }}">
+<script src="/assets/food_order_app/js/verified_web.js?v=1"></script>
 {% endblock %}
 
 {% block page_content %}
@@ -138,7 +142,9 @@
         const urlParams = new URLSearchParams(window.location.search)
 
         const session = urlParams.get("session")
-        const zalo_id = urlParams.get("zalo_id")
+        const verifiedWeb = {{ 1 if verified_web else 0 }} === 1;
+        const zalo_id = {% if verified_web %}null{% else %}urlParams.get("zalo_id"){% endif %};
+        const hasVoteIdentity = verifiedWeb || Boolean(zalo_id);
         let userIsActive = true
         let supportGroupLoaded = false
 
@@ -153,7 +159,9 @@
         let myHistoryToDate = ""
 
         window.openDepositModal = async function() {
-            if (zalo_id) {
+            if (verifiedWeb) {
+                window.location.href = "/api/method/food_order_app.api.payment_request";
+            } else if (zalo_id) {
                 window.location.href = `/payment?zalo_id=${zalo_id}`;
             } else {
                 console.error("Không tìm thấy zalo_id");
@@ -211,11 +219,10 @@
 
         async function checkUserActivation() {
             try {
-                const res = await frappe.call({
+                const res = await window.foodOrderWebsiteCall({
                     method: "food_order_app.api.get_user_activation_status",
-                    args: { zalo_id: zalo_id }
+                    args: { zalo_id: zalo_id, session: session }
                 });
-                console.log('check active', res);
 
                 const payload = res && res.message ? res.message : null;
                 if (!payload || !payload.success) {
@@ -348,7 +355,7 @@
                     indicator: "blue"
                 });
 
-                const res = await frappe.call({
+                const res = await window.foodOrderWebsiteCall({
                     method: "food_order_app.api.vote",
                     args: {
                         session: session,
@@ -358,7 +365,6 @@
                     }
                 });
 
-                console.log("Vote API response:", res.message);
                 const payload = res.message;
                 if (!payload) {
                     frappe.msgprint({
@@ -402,7 +408,7 @@
             try {
                 frappe.show_alert({ message: "Đang xử lý hủy...", indicator: "blue" });
 
-                const res = await frappe.call({
+                const res = await window.foodOrderWebsiteCall({
                     method: "food_order_app.api.cancel_vote",
                     args: { session: session, zalo_id: zalo_id }
                 });
@@ -439,7 +445,7 @@
 
         async function updateOrderStatus() {
             try {
-                const statusRes = await frappe.call({
+                const statusRes = await window.foodOrderWebsiteCall({
                     method: "food_order_app.api.get_order_status",
                     args: { session: session, zalo_id: zalo_id }
                 });
@@ -622,13 +628,13 @@
         }
 
         async function refreshWalletBalance() {
-            if (!session || !zalo_id) {
+            if (!session || !hasVoteIdentity) {
                 renderWalletBalance(0);
                 return;
             }
 
             try {
-                const res = await frappe.call({
+                const res = await window.foodOrderWebsiteCall({
                     method: "food_order_app.api.get_my_session_transactions",
                     args: {
                         zalo_id: zalo_id,
@@ -662,7 +668,7 @@
             if (!container) return;
 
             try {
-                const res = await frappe.call({
+                const res = await window.foodOrderWebsiteCall({
                     method: "food_order_app.api.get_session_votes",
                     args: { session: session }
                 });
@@ -757,8 +763,8 @@
             const paginationContainer = document.getElementById("my-history-pagination");
             if (!container) return;
 
-            if (!session || !zalo_id) {
-                container.innerHTML = `<div class="empty-text" style="color:#d0002f;">Thiếu session hoặc zalo_id.</div>`;
+            if (!session || !hasVoteIdentity) {
+                container.innerHTML = `<div class="empty-text" style="color:#d0002f;">Vui lòng mở lại đường dẫn đăng ký ăn.</div>`;
                 if (paginationContainer) paginationContainer.innerHTML = "";
                 return;
             }
@@ -780,7 +786,7 @@
                 if (myHistoryFromDate) args.from_date = myHistoryFromDate;
                 if (myHistoryToDate) args.to_date = myHistoryToDate;
 
-                const res = await frappe.call({
+                const res = await window.foodOrderWebsiteCall({
                     method: "food_order_app.api.get_my_session_transactions",
                     args: args
                 });
