@@ -6,7 +6,7 @@ import requests
 import traceback
 
 from food_order_app.release_policy import production_origin, strict_web_enabled
-from frappe.utils import now, now_datetime, add_days, getdate, get_url
+from frappe.utils import now, now_datetime, add_days, getdate, get_datetime, get_url
 from datetime import datetime, timedelta
 
 logger = frappe.logger("lunch_api")
@@ -530,6 +530,31 @@ def get_menu(session):
             "message": "Failed to get menu"
         }
 
+MAX_DAILY_VOTE_QUANTITY = 10
+
+
+def _daily_vote_quantity(value):
+    if isinstance(value, str):
+        value = value.strip()
+        if not value.isascii() or not value.isdecimal():
+            return None
+        value = value.lstrip("0")
+        if not value or len(value) > len(str(MAX_DAILY_VOTE_QUANTITY)):
+            return None
+        value = int(value)
+    return value if type(value) is int and 1 <= value <= MAX_DAILY_VOTE_QUANTITY else None
+
+
+def _daily_vote_window(session_doc, current_time):
+    if session_doc.status != "Open":
+        return "closed"
+    if session_doc.start_date and current_time < get_datetime(session_doc.start_date):
+        return "not_started"
+    if session_doc.end_date and current_time > get_datetime(session_doc.end_date):
+        return "expired"
+    return None
+
+
 @frappe.whitelist(allow_guest=True)
 def vote(session, menu_item, zalo_id=None, quantity=1):
     from food_order_app.verified_web import derive_id
@@ -546,15 +571,19 @@ def vote(session, menu_item, zalo_id=None, quantity=1):
             logger.error(f"[VOTE] Session not found: {session}")
             return {"success": False, "message": "Không tìm thấy phiên đăng ký bữa ăn"}
 
-        if session_doc.status != "Open":
+        window = _daily_vote_window(session_doc, now_datetime())
+        if window == "closed":
             return {"success": False, "message": "Phiên bữa ăn đã đóng, không thể đăng ký"}
-        if session_doc.end_date:
-            current_time = now_datetime()
-            if current_time > session_doc.end_date:
-                return {
-                    "success": False, 
-                    "message": f"Đã quá hạn đăng ký (Hạn cuối: {frappe.utils.format_datetime(session_doc.end_date, 'HH:mm dd/MM/yyyy')})"
-                }
+        if window == "not_started":
+            return {"success": False, "message": "Phiên bữa ăn chưa mở đăng ký"}
+        if window == "expired":
+            return {
+                "success": False,
+                "message": f"Đã quá hạn đăng ký (Hạn cuối: {frappe.utils.format_datetime(session_doc.end_date, 'HH:mm dd/MM/yyyy')})"
+            }
+        quantity = _daily_vote_quantity(quantity)
+        if quantity is None:
+            return {"success": False, "message": f"Vui lòng chọn số lượng từ 1 đến {MAX_DAILY_VOTE_QUANTITY}."}
         # 3. GET USER
         user = frappe.db.get_value("Zalo User Map", {"zalo_id": zalo_id}, "name")
         if not user:
@@ -593,7 +622,6 @@ def vote(session, menu_item, zalo_id=None, quantity=1):
 
         # 7. INSERT ORDER
         try:
-            quantity = int(quantity or 1)
             for i in range(quantity):
                 order_doc = frappe.get_doc({
                     "doctype": "Lunch Order",
@@ -646,7 +674,10 @@ def cancel_vote(session, zalo_id=None):
             logger.error(f"[VOTE] Session not found: {session}")
             return {"success": False, "message": "Không tìm thấy phiên đăng ký bữa ăn"}
 
-        if session_doc.status != "Open" or (session_doc.end_date and now_datetime() > session_doc.end_date):
+        window = _daily_vote_window(session_doc, now_datetime())
+        if window == "not_started":
+            return {"success": False, "message": "Phiên bữa ăn chưa mở đăng ký"}
+        if window in {"closed", "expired"}:
             return {"success": False, "message": "Phiên bữa ăn đã đóng, không thể đăng ký"}
 
         user = frappe.db.get_value("Zalo User Map", {"zalo_id": zalo_id}, "name")
