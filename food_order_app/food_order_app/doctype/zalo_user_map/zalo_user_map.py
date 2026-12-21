@@ -4,10 +4,7 @@ import frappe
 from frappe.model.document import Document
 
 from food_order_app.lunch_extensions.audit import write_audit
-
-
-def _is_system_manager():
-    return frappe.session.user != "Guest" and "System Manager" in frappe.get_roles(frappe.session.user)
+from food_order_app.lunch_extensions.feature_flags import lunch_extensions_enabled
 
 
 class ZaloUserMap(Document):
@@ -23,10 +20,13 @@ class ZaloUserMap(Document):
             "previous_role": previous_role,
             "previous_active": previous_active,
         }
-        if changed and not _is_system_manager():
-            frappe.throw("Chỉ System Manager được thay đổi Quyền hoặc trạng thái kích hoạt.", frappe.PermissionError)
+        # Lunch Management owned this full Desk operation before Req38--42.
+        # The extension reads the current map server-side for each request;
+        # enabling it must not remove the established business authority.
 
     def on_update(self):
+        if not lunch_extensions_enabled():
+            return
         change = getattr(self.flags, "lunch_extension_role_change", None) or {}
         if not change.get("changed"):
             return
