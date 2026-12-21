@@ -50,6 +50,7 @@ services:
       PYTHONPATH: /home/frappe/frappe-bench/apps/food_order_app
       LUNCH_EXTENSIONS_ENABLED: 'on'
       VPTUTQ_LOCAL_CONFERENCE_DEMO: '1'
+      VPTUTQ_PRESENTATION: '1'
   frontend:
     <<: *app
     networks: [private, web]

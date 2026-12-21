@@ -42,14 +42,21 @@ def get_context(context):
     from food_order_app.verified_web import site_page
 
     context.verified_web = site_page("daily", "/lunch_extension_statistics", session)
+    presentation = bool(getattr(frappe.flags, "vptutq_presentation", None))
+    if presentation:
+        from food_order_app.demo_access import canonicalize_page
+
+        canonicalize_page()
     back_args = {"session": session}
     # This is retained solely to return to the exact legacy Vote URL.  It is
     # never accepted as identity or authorization by this page or its API.
-    zalo_id = (frappe.form_dict.get("zalo_id") or "").strip()
-    if zalo_id and not context.verified_web:
-        back_args["zalo_id"] = zalo_id
+    if not presentation and not context.verified_web:
+        zalo_id = (frappe.form_dict.get("zalo_id") or "").strip()
+        if zalo_id:
+            back_args["zalo_id"] = zalo_id
 
     context.no_cache = 1
     context.session_name = session
+    context.presentation = presentation
     context.back_vote_url = "/vote?" + urlencode(back_args)
     return context

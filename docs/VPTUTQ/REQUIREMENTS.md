@@ -10,3 +10,10 @@
 - Giữ dữ liệu hội nghị, khách mời cũ, nhật ký, bản chốt, báo cáo phục vụ và Excel. Hồ sơ cũ đã xác minh được liên kết khi khớp Zalo ID. Hồ sơ chưa khớp vẫn giữ lịch sử. Nhập Excel danh sách mời bằng Zalo User ID có trong nguồn chung.
 - Kế thừa Vote đặt cơm hằng ngày, ví và REQ38–42. Hội nghị không tạo giao dịch ví. Desk phục vụ cấu hình kỹ thuật.
 - Tích hợp OA thật, đồng bộ người theo dõi qua API OA, UAT và hồi quy toàn diện thuộc giai đoạn sau.
+
+## Quy tắc đợt hoàn thiện 17/12
+
+- **Lưu đăng ký** thay thế lựa chọn của khách trong phiên đang mở: bữa đã chọn là tham gia; bữa không chọn, kể cả bữa vừa bỏ chọn, là **Chưa phản hồi**. Chỉ **Xác nhận không tham gia** mới từ chối tất cả các bữa. Không lưu tập rỗng qua nút **Lưu đăng ký**. Ghi nhận thay và API trả lời từng bữa vẫn cập nhật từng phần. Không chuyển đổi phản hồi cũ hay sửa lịch sử và bản chốt đã lưu.
+- Lịch sử ghi danh tính do backend xác định, lựa chọn trước và sau, lý do ghi nhận thay và thông tin bữa. Lưu lại cùng lựa chọn giữ nguyên nhật ký. Người được mời dùng tab cá nhân, quản trị và bếp có thêm tab nghiệp vụ theo quyền.
+- Gửi thông báo trong QA ghi nhận kết quả mô phỏng. Phạm vi gửi hàng loạt đối chiếu số người nhận khi lưu. Gửi lần đầu bỏ qua các lời mời đã ghi nhận thành công. Gửi cho khách đã chọn và nhắc phản hồi là thao tác chủ động.
+- Tổng suất cần phục vụ bằng số đơn cơm hằng ngày đang hoạt động cộng số suất hội nghị theo bản chốt hoặc đã hoàn thành. Giữ cách cộng độc lập của hai nguồn dữ liệu, vì chưa có quy tắc đối trừ theo người và bữa. Số suất dự kiến hiển thị riêng trên trang phục vụ.

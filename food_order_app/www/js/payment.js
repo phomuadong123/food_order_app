@@ -21,12 +21,14 @@ frappe.ready(function() {
             "zalo_id": zalo_id
         },
         callback: function(r) {
+            console.log(r.message);
             if (r.message && r.message.is_admin) {
                 isAdmin = true;
                 document.getElementById("lock-modal-title").textContent = "Duyệt các yêu cầu nạp tiền, Quản trị viên: (" + (r.message.full_name) +")";
             } else {
                 document.getElementById("lock-modal-title").textContent = "Thực hiện giao dịch thêm tiền vào ví của bạn: " + (r.message.full_name) +".";
             }
+            console.log("isAdmin",isAdmin);
             
             loadPaymentRequests(0, r.message.is_admin);
         }
@@ -123,6 +125,7 @@ function loadPaymentRequests(page = 0, is_admin = false) {
             isAdmin:  is_admin ? is_admin : isAdmin
         },
         callback: function(r) {
+            console.log('Payment requests response:', r);
             if (r.message && r.message.success) {
                 renderTable(r.message.data, r.message.user_info);
                 renderPagination(r.message.total_count);
@@ -139,6 +142,7 @@ function renderTable(requests, userInfo) {
     }
 
     const isAdmin = userInfo?.roles === "Admin";
+    console.log(userInfo);
 
     let html = `
         <table class="payment-request-table">

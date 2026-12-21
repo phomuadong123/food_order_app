@@ -1,20 +1,20 @@
-# Hướng dẫn demo cơm hội nghị
+# Hướng dẫn sử dụng cơm hội nghị
 
-Mỗi link cấp phiên Vote cho một danh tính Zalo mẫu trên localhost 8085. Dùng các hồ sơ trình duyệt riêng hoặc lần lượt mở link để đổi danh tính trong cùng trình duyệt.
+## Đăng ký bữa ăn
 
-| Màn hình | Link trực tiếp |
-| --- | --- |
-| Quản lý bằng Zalo quản trị | [Quản lý cơm hội nghị](http://localhost:8085/api/method/food_order_app.conference.demo.open_conference?identity=admin) |
-| Tạo phiên bằng Zalo quản trị | [Tạo phiên Vote](http://localhost:8085/api/method/food_order_app.conference.demo.open_conference?identity=admin&page=create) |
-| Vote bằng Zalo khách mời | [Vote khách mời HN05](http://localhost:8085/api/method/food_order_app.conference.demo.open_conference?identity=guest&page=vote) |
-| Vote bằng Zalo quản trị | [Vote quản trị HN05](http://localhost:8085/api/method/food_order_app.conference.demo.open_conference?identity=admin&page=vote) |
-| Vote bằng Zalo quản trị bếp | [Vote quản trị bếp HN05](http://localhost:8085/api/method/food_order_app.conference.demo.open_conference?identity=kitchen&page=vote) |
-| Tổng hợp số suất đã chốt | [Tổng hợp phục vụ](http://localhost:8085/api/method/food_order_app.conference.demo.open_conference?identity=kitchen&page=service) |
+1. Mở đường dẫn nhận qua Zalo. Kiểm tra tên hội nghị, địa điểm và hạn đăng ký.
+2. Tích các bữa sẽ tham gia rồi chọn **Lưu đăng ký**. Bữa không tích, kể cả bữa vừa bỏ tích, vẫn là **Chưa phản hồi**. Nếu vắng tất cả các bữa, chọn **Xác nhận không tham gia**.
+3. Mở lại cùng đường dẫn để điều chỉnh khi phiên còn mở. Mục **Kết quả đăng ký** hiển thị các bữa đã chọn và thời gian cập nhật. Chọn **Lịch sử đăng ký** để xem các lần thay đổi.
 
-1. Mở link tạo phiên. Nhập thông tin, các bữa ăn, mốc bắt đầu đăng ký và hạn xác nhận. Tìm người dùng theo họ tên, chức vụ hoặc cơ quan. Dùng **Xem người đã chọn** để rà soát và lưu bản nháp.
-2. Chọn **Mở đăng ký** rồi **Gửi tất cả**. Mục **Tin nhắn Zalo giả lập** lưu Zalo User ID, nội dung, trạng thái và link riêng. Có thể gửi khách mới, nhắc người chưa phản hồi đủ và gửi link theo dõi cho quản trị và bếp.
-3. Mở link cá nhân bằng một hồ sơ trình duyệt khác. Chọn tham gia hoặc không tham gia theo từng bữa và lưu. Khách mời Demo 01 có hồ sơ Zalo xác minh quan tâm OA và tham gia bằng danh tính này.
-4. Mở Vote bằng Zalo quản trị để xem thống kê, lọc khách và xuất Excel. **Chốt danh sách** khóa tự đăng ký và lưu số suất từng bữa. **Mở lại** yêu cầu lý do và hạn còn hiệu lực, trước khi bếp bắt đầu phục vụ.
-5. Mở **Tổng hợp phục vụ** bằng Zalo bếp để xem số suất đã chốt và cập nhật tiến độ. `HN01` là bản nháp, `HN03` đã chốt, `HN05` lấy ý kiến nhiều bữa và `HN06` đã hết hạn.
+## Quản lý hội nghị
 
-Frappe Desk vẫn dùng tài khoản kỹ thuật tại [Đăng nhập kỹ thuật](http://localhost:8085/login). Với luồng đặt cơm hằng ngày, dùng tài khoản `datcom1@vptutq.example`, `datcom2@vptutq.example` hoặc `datcom3@vptutq.example` với biến `VPTUTQ_DEMO_PASSWORD` trong `deploy/vptutq/.env`. Sau khi đăng nhập, mở [Vote hằng ngày](http://localhost:8085/dat-com-demo).
+1. Chọn **Tạo phiên đăng ký**, nhập thông tin hội nghị, thời hạn và danh sách bữa ăn. Lưu bản nháp rồi chọn **Mở đăng ký**.
+2. Trong **Quản lý khách mời**, chọn khách theo tên hoặc cơ quan. Khi dùng Excel, tải tệp mẫu và giữ nguyên tiêu đề cột.
+3. Trong **Gửi thông báo**, chọn phạm vi và kiểm tra số người nhận trước khi xác nhận.
+4. Xem số người phản hồi và số suất theo bữa. Để ghi nhận thay, mở **Thao tác** của đúng khách và điền lý do.
+5. Chọn **Chốt danh sách**. Kiểm tra số suất và số khách chưa phản hồi trước khi xác nhận. Quản trị đồng thời là khách mời sử dụng **Đăng ký của tôi** để chọn bữa cá nhân.
+
+## Phục vụ và báo cáo
+
+1. Mở **Tổng hợp phục vụ**, lọc theo ngày, hội nghị hoặc trạng thái. Chọn **Cập nhật** trên bữa đã chốt để lưu tiến độ và ghi chú.
+2. Mở **Báo cáo, thống kê**, chọn phạm vi và loại cơm. Bật **Chi tiết theo bữa** nếu cần, rồi chọn **Xuất Excel**.

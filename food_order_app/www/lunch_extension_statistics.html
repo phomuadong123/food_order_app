@@ -1,14 +1,14 @@
 {% extends "templates/web.html" %}
 
 {% set brand = vptutq_brand() %}
-{% set title = 'Thống kê suất ăn theo tháng | ' ~ brand.unit %}
+{% if presentation %}{% set title = 'Thống kê suất ăn theo tháng | ' ~ brand.unit %}{% endif %}
 {% block navbar %}
 <header class="vnpt-header-main">
     <div class="vnpt-logo-container">
         {% if brand.logo %}<img class="site-logo" src="{{ brand.logo | e }}" alt="">{% endif %}
         <div class="vnpt-text-group">
             <div class="text-line1">{{ brand.unit }}</div>
-            <div class="text-line2">{{ brand.title }}</div>
+            <div class="text-line2">{% if presentation %}Hệ thống quản lý Bếp ăn{% else %}{{ brand.title }}{% endif %}</div>
         </div>
     </div>
 </header>
@@ -36,7 +36,7 @@
         <a class="lunch-extension-report-back" href="{{ back_vote_url }}" data-testid="monthly-statistics-back">← Quay lại</a>
         <div>
             <h1>Thống kê suất ăn theo tháng</h1>
-            <p class="lunch-extension-report-description">Tổng suất ăn được tính theo ngày ăn, chỉ gồm đăng ký còn hiệu lực.</p>
+            <p class="lunch-extension-report-description">Tổng suất ăn được tính theo ngày ăn, chỉ gồm đăng ký còn hiệu lực.{% if presentation %} Bản trải nghiệm chỉ thống kê phiên đang xem.{% endif %}</p>
         </div>
     </div>
 

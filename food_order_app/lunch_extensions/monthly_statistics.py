@@ -69,6 +69,8 @@ def get_monthly_statistics(
     page_size=None,
     adjustment_page=None,
     adjustment_page_size=None,
+    *,
+    session_scope=None,
 ):
     """Return a complete registration matrix plus one backend adjustment page.
 
@@ -79,6 +81,11 @@ def get_monthly_statistics(
     """
 
     start_date, end_date = month_bounds(month, year)
+    period_where = "session.date BETWEEN %s AND %s"
+    period_values = (start_date, end_date)
+    if session_scope is not None:
+        period_where += " AND session.name = %s"
+        period_values += (session_scope,)
     date_headers = [start_date + timedelta(days=offset) for offset in range((end_date - start_date).days + 1)]
     daily_by_date = {
         str(day): {
@@ -100,10 +107,10 @@ def get_monthly_statistics(
         FROM `tabLunch Session` session
         LEFT JOIN `tabLunch Order` `order`
             ON `order`.session = session.name AND `order`.is_active = 1
-        WHERE session.date BETWEEN %s AND %s
+        WHERE """ + period_where + """
         GROUP BY session.date
         """,
-        (start_date, end_date),
+        period_values,
         as_dict=True,
     )
     for row in daily_rows:
@@ -121,12 +128,12 @@ def get_monthly_statistics(
             FROM `tabLunch Session` session
             INNER JOIN `tabLunch Order` `order`
                 ON `order`.session = session.name AND `order`.is_active = 1
-            WHERE session.date BETWEEN %s AND %s
+            WHERE """ + period_where + """
             GROUP BY session.date, `order`.zalo_user
         ) per_user
         GROUP BY meal_date
         """,
-        (start_date, end_date),
+        period_values,
         as_dict=True,
     )
     for row in distribution_rows:
@@ -148,11 +155,11 @@ def get_monthly_statistics(
         INNER JOIN `tabLunch Order` `order`
             ON `order`.session = session.name AND `order`.is_active = 1
         LEFT JOIN `tabZalo User Map` user_map ON user_map.name = `order`.zalo_user
-        WHERE session.date BETWEEN %s AND %s
+        WHERE """ + period_where + """
         GROUP BY session.date, `order`.zalo_user, user_map.full_name, user_map.real_name
         ORDER BY session.date ASC, user_map.full_name ASC, `order`.zalo_user ASC
         """,
-        (start_date, end_date),
+        period_values,
         as_dict=True,
     )
     users_by_map = {}
@@ -176,8 +183,7 @@ def get_monthly_statistics(
         adjustment_page_size = page_size
     adjustment_page = adjustment_page or 1
     adjustment_page_size = adjustment_page_size or 20
-    adjustment_where = """
-        session.date BETWEEN %s AND %s
+    adjustment_where = period_where + """
         AND (
             (request.status = 'Approved' AND (
                 request.source = 'User Request'
@@ -219,7 +225,7 @@ def get_monthly_statistics(
             FROM adjustment_entries request
             INNER JOIN `tabLunch Session` session ON session.name = request.session
             WHERE """ + adjustment_where,
-            (start_date, end_date),
+            period_values,
         )[0][0]
     )
     adjustment_pager = _pagination(adjustment_page, adjustment_page_size, adjustment_total)
@@ -248,7 +254,7 @@ def get_monthly_statistics(
         ORDER BY session.date ASC, request.processed_at ASC, request.name ASC
         LIMIT %s OFFSET %s
         """,
-        (start_date, end_date, adjustment_size, adjustment_offset),
+        (*period_values, adjustment_size, adjustment_offset),
         as_dict=True,
     )
     adjustment_totals_row = frappe.db.sql(
@@ -259,7 +265,7 @@ def get_monthly_statistics(
         FROM adjustment_entries request
         INNER JOIN `tabLunch Session` session ON session.name = request.session
         WHERE request.status = 'Approved' AND request.undone = 0 AND """ + adjustment_where,
-        (start_date, end_date),
+        period_values,
         as_dict=True,
     )[0]
     adjustments = []

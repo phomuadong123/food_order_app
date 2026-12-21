@@ -186,6 +186,10 @@ def get_current_vote_principal(*, required=False, conference=False):
         from food_order_app.conference.demo import conference_demo_request
 
         valid = conference_demo_request()
+    if valid and row.provider and row.provider.startswith("VPTUTQ presentation:"):
+        from food_order_app.demo_access import session_allowed
+
+        valid = session_allowed(row)
     if valid:
         return VotePrincipal(row.name, row.zalo_user, row.lunch_session)
     if row and (conference or row.lunch_session):

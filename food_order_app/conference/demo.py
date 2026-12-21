@@ -1,4 +1,5 @@
 import os
+import re
 from datetime import timedelta
 from urllib.parse import urlencode
 
@@ -11,6 +12,7 @@ from food_order_app.lunch_extensions import vote_auth
 
 OFFICE_USER = "vanphong@vptutq.example"
 KITCHEN_USER = "bep@vptutq.example"
+GUEST_USER = "daibieu@vptutq.example"
 DAILY_USERS = [f"datcom{index}@vptutq.example" for index in range(1, 4)]
 DEMO_IDENTITIES = {
     "admin": "vptutq-demo-vanphong",
@@ -19,6 +21,19 @@ DEMO_IDENTITIES = {
     "uninvited": "vptutq-demo-datcom3",
 }
 DEMO_CODE = "HN05"
+TEST_NOTE = "vptutq-conference-e2e"
+DEMO_ACCOUNTS = {"admin": OFFICE_USER, "kitchen": KITCHEN_USER,
+                 "guest": GUEST_USER, "uninvited": DAILY_USERS[-1]}
+PRESENTATION_NAMES = {
+    DEMO_IDENTITIES["admin"]: "Cán bộ Văn phòng",
+    DEMO_IDENTITIES["kitchen"]: "Phụ trách nhà ăn",
+    DEMO_IDENTITIES["guest"]: "Đại biểu Văn phòng",
+}
+PRESENTATION_GUESTS = (
+    ("vptutq-tn-phuong", "Nguyễn Thanh Phương", "Chuyên viên", "Phòng Tổng hợp"),
+    ("vptutq-tn-minh", "Trần Đức Minh", "Chuyên viên", "Phòng Hành chính"),
+    ("vptutq-tn-linh", "Lê Thùy Linh", "Chuyên viên", "Phòng Quản trị"),
+)
 
 
 def demo_site():
@@ -34,14 +49,47 @@ def conference_demo_request():
     )
 
 
-@frappe.whitelist(allow_guest=True, methods=["GET"])
-def open_conference(identity, page=None):
+def visible_in_presentation(row):
+    if not demo_site():
+        return True
+    if row.notes == TEST_NOTE:
+        return False
+    if frappe.flags.vptutq_presentation:
+        from food_order_app.demo_access import CONFERENCE_CODES
+
+        return row.conference_code in CONFERENCE_CODES or row.conference_code.startswith("TN-")
+    code = row.conference_code or ""
+    return not (re.fullmatch(r"HN0[1-6]", code) or
+                re.fullmatch(r"SMOKE-ZALO-[0-9a-f]{8}|SMOKE-(?:REOPEN-)?[0-9]{12}", code))
+
+
+def presentation_name(user):
+    if demo_site():
+        return PRESENTATION_NAMES.get(user.zalo_id)
+
+
+def visible_guest(user):
+    if not demo_site() or user.zalo_id in PRESENTATION_NAMES:
+        return True
+    return not user.zalo_id.startswith(("demo-verified-KM", "demo-fail-KM", "vptutq-demo-datcom"))
+
+
+def allowed_presentation_guest(user):
+    return user.zalo_id in PRESENTATION_NAMES or user.zalo_id in {row[0] for row in PRESENTATION_GUESTS}
+
+
+@frappe.whitelist(methods=["GET"])
+def open_conference(identity=None, page=None, conference=None):
     if not conference_demo_request():
         frappe.throw("Đường dẫn chỉ có trên site demo localhost.", frappe.PermissionError)
-    zalo_id = DEMO_IDENTITIES.get(identity)
+    if identity is None:
+        identity = next((key for key, account in DEMO_ACCOUNTS.items() if account == frappe.session.user), None)
+    api._require(identity in DEMO_ACCOUNTS and frappe.session.user == DEMO_ACCOUNTS[identity])
+    zalo_id = DEMO_IDENTITIES[identity]
     user = frappe.db.get_value(access.MAP, {"zalo_id": zalo_id}, "name") if zalo_id else None
     api._require(access.eligible(access.profile(user)))
-    conference = frappe.db.get_value(api.CONFERENCE, {"conference_code": DEMO_CODE}, "name") if page == "vote" else None
+    if page == "vote" and not conference:
+        conference = frappe.db.get_value(api.CONFERENCE, {"conference_code": DEMO_CODE}, "name")
     if page == "vote":
         api._check(conference, "Chưa có phiên Vote mẫu.")
     vote_auth.establish_from_legacy_callback(None, user, conference=True, local_demo=True)
@@ -51,6 +99,8 @@ def open_conference(identity, page=None):
 @frappe.whitelist(allow_guest=True, methods=["POST"])
 def redeem_message(ticket):
     access.no_store()
+    if not conference_demo_request():
+        api._require(False)
     notifications.require_mock()
     user, conference = notifications.ticket_recipient(ticket)
     api._require(user)
@@ -65,6 +115,35 @@ def _ensure(doctype, filters, **values):
     return api._insert(doctype, **values)
 
 
+def _remove_e2e_conferences():
+    names = frappe.get_all(api.CONFERENCE, filters={"notes": TEST_NOTE}, pluck="name")
+    for name in names:
+        for event in frappe.get_all(api.EVENT, filters={"conference": name}, pluck="name"):
+            frappe.delete_doc(api.EVENT, event, ignore_permissions=True)
+        for invite in frappe.get_all(api.INVITE, filters={"conference": name}, pluck="name"):
+            frappe.delete_doc(api.INVITE, invite, ignore_permissions=True)
+        frappe.delete_doc(api.CONFERENCE, name, ignore_permissions=True)
+    return {"removed": len(names)}
+
+
+@frappe.whitelist(allow_guest=True, methods=["POST"])
+def cleanup_e2e():
+    """Delete only local browser-test conferences, never presentation fixtures."""
+    if not conference_demo_request() or frappe.session.user != OFFICE_USER:
+        api._require(False)
+    vote_auth.require_vote_csrf()
+    principal = vote_auth.get_current_vote_principal(required=True, conference=True)
+    api._require(access.role(access.profile(principal.zalo_user)) == "Admin")
+    return _remove_e2e_conferences()
+
+
+def cleanup_e2e_records():
+    """Bench-only recovery for an interrupted local conference browser test."""
+    if not demo_site() or frappe.session.user != "Administrator" or getattr(frappe.local, "request", None):
+        api._require(False)
+    return _remove_e2e_conferences()
+
+
 def install_roles():
     for role in (api.OFFICE, api.KITCHEN):
         _ensure("Role", role, role_name=role, desk_access=1)
@@ -74,6 +153,7 @@ def _seed_users(password):
     accounts = [
         (OFFICE_USER, "Cán bộ Văn phòng Demo", (api.OFFICE,)),
         (KITCHEN_USER, "Quản trị bếp Demo", (api.KITCHEN, "Lunch Management")),
+        (GUEST_USER, "Đại biểu hội nghị", ()),
         *[(email, f"Người đặt cơm Demo {index}", ()) for index, email in enumerate(DAILY_USERS, 1)],
     ]
     for email, full_name, roles in accounts:
@@ -224,13 +304,76 @@ def sample_links():
     access.no_store()
     access.check_management("office")
     notifications.require_mock()
+    return {row.conference_code: access.target(row.name) for row in frappe.get_all(
+        api.CONFERENCE, filters={"conference_code": ["in", ("TN01", "TN02", "TN03", "TN04", "TN05")]},
+        fields=["conference_code", "name"],
+    )}
+
+
+def prepare_acceptance():
+    if not demo_site():
+        frappe.throw("Dữ liệu mẫu chỉ chạy trên site vptutq.localhost.")
+    frappe.set_user("Administrator")
+    if not frappe.db.exists("User", GUEST_USER):
+        password = os.environ.get("VPTUTQ_DEMO_PASSWORD")
+        api._check(password, "Thiếu VPTUTQ_DEMO_PASSWORD cho tài khoản đại biểu.")
+        _ensure("User", GUEST_USER, email=GUEST_USER, first_name="Đại biểu hội nghị",
+                user_type="Website User", send_welcome_email=0, new_password=password, enabled=1)
+    guest = frappe.db.get_value(access.MAP, {"zalo_id": DEMO_IDENTITIES["guest"]}, "name")
+    admin = frappe.db.get_value(access.MAP, {"zalo_id": DEMO_IDENTITIES["admin"]}, "name")
+    kitchen = frappe.db.get_value(access.MAP, {"zalo_id": DEMO_IDENTITIES["kitchen"]}, "name")
+    agency = _ensure(api.AGENCY, {"agency_code": "CQ-VP"}, agency_code="CQ-VP",
+                     agency_name="Văn phòng Tỉnh uỷ", active=1)
+    for identifier, name, position, department in PRESENTATION_GUESTS:
+        _ensure(access.MAP, {"zalo_id": identifier}, zalo_id=identifier, full_name=name,
+                official_name=position, department=department, roles="User", oa_follower=1)
+    now = now_datetime()
+    starts = (now + timedelta(days=3)).replace(hour=8, minute=0)
     result = {}
-    for code in ("HN02", "HN03", "HN04", DEMO_CODE):
+    for code, title, periods, scenario in (
+        ("TN01", "Họp giao ban công tác văn phòng", ("Trưa",), "pending"),
+        ("TN02", "Hội nghị phối hợp công tác quý", ("Trưa", "Tối", "Sáng"), "yes"),
+        ("TN03", "Hội nghị triển khai kế hoạch năm", ("Trưa",), "no"),
+        ("TN04", "Hội nghị tổng kết công tác phục vụ", ("Trưa", "Tối"), "closed"),
+        ("TN05", "Họp chuyên đề công tác hành chính", ("Trưa",), "done"),
+        ("TN06", "Họp chuẩn bị chương trình công tác", ("Trưa", "Tối"), "draft"),
+        ("TN07", "Hội nghị giao ban chuyên đề", ("Trưa",), "expired"),
+        ("TN08", "Họp điều phối lịch làm việc", ("Trưa",), "cancelled"),
+        ("TN09", "Hội nghị phối hợp phục vụ tháng tới", ("Trưa", "Tối"), "service"),
+    ):
         name = frappe.db.get_value(api.CONFERENCE, {"conference_code": code}, "name")
         if not name:
-            continue
-        for event in api.detail(name)["events"]:
-            if event["action"] == notifications.MOCKED and event["details"].get("link"):
-                result[code] = event["details"]["link"]
-                break
+            name = api.save_conference(dict(
+                conference_code=code, conference_name=title, organizer=agency.name,
+                starts_on=starts, ends_on=starts + timedelta(days=1), venue="Hội trường Văn phòng",
+                deadline=now + timedelta(days=30), registration_starts_on=now - timedelta(hours=1),
+                coordinator="Bộ phận tổng hợp",
+                meals=[dict(meal_date=(starts + timedelta(days=int(index == 2))).date(),
+                            meal_period=period, venue="Nhà ăn Văn phòng") for index, period in enumerate(periods)],
+                zalo_users=[guest, admin, kitchen],
+            ))
+            if scenario == "draft":
+                result[code] = access.target(name)
+                continue
+            api.transition(name, "open")
+            conf = api._conference(name, True)
+            if scenario != "pending":
+                invite = api._own_invite(conf, access.profile(guest))
+                answers = {meal.name: "no" if scenario == "no" or index == 1 else "yes"
+                           for index, meal in enumerate(conf.meals)}
+                api.record_response(name, invite, answers, "Điện thoại",
+                                    "Đại biểu xác nhận lịch tham dự với bộ phận tổng hợp.")
+                if scenario in ("closed", "done", "service"):
+                    api.transition(name, "close", accept_pending=True)
+                    if scenario == "done":
+                        for meal in conf.meals:
+                            api.update_service(name, meal.name, "Đã phục vụ")
+                        api.transition(name, "complete")
+                    if scenario == "service":
+                        api.update_service(name, conf.meals[0].name, "Đang chuẩn bị")
+                if scenario == "expired":
+                    conf.db_set({"registration_starts_on": now - timedelta(days=2), "deadline": now - timedelta(days=1)})
+                if scenario == "cancelled":
+                    api.transition(name, "cancel", note="Điều chỉnh lịch làm việc của Văn phòng.")
+        result[code] = access.target(name)
     return result

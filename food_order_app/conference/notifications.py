@@ -18,9 +18,8 @@ MOCK_ORIGIN = "http://localhost:8085"
 def require_mock():
     from food_order_app.conference.demo import conference_demo_request
 
-    if not conference_demo_request():
+    if not (conference_demo_request() or frappe.flags.vptutq_presentation):
         frappe.throw("Gửi Zalo hội nghị hiện chỉ có ở chế độ giả lập localhost.", frappe.PermissionError)
-
 
 
 QUEUED = "Chờ gửi Zalo"
@@ -55,6 +54,10 @@ def delivery_counts():
     return dict.fromkeys((MOCKED, UNLINKED, FAILED, QUEUED, SENDING, DELIVERED, DELIVERY_FAILED), 0)
 
 
+def delivery_label(status):
+    return {MOCKED: "Đã ghi nhận yêu cầu", FAILED: "Chưa xử lý được"}.get(status, status)
+
+
 def digest(ticket):
     return sha256(ticket.encode()).hexdigest()
 
@@ -82,7 +85,6 @@ def deliver_mock(conf, user, recipient, message, invitation=None, kind=None):
     _event(conf, status, details, invitation, recipient_zalo_user=user.name if zalo_id else None,
            access_digest=ticket_hash)
     return status
-
 
 
 def dispatch(conf, user, recipient, message, invitation=None, *, kind, transport):

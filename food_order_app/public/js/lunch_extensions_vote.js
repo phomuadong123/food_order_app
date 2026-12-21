@@ -13,7 +13,8 @@
 	let extensionPollInFlight = false;
 	const initialVoteParams = new URLSearchParams(window.location.search);
 	const productionIdentity = document.getElementById("food-order-website-session")?.dataset.verified === "1";
-	const initialVoteZaloId = productionIdentity ? null : initialVoteParams.get("zalo_id");
+	const initialVoteZaloId = productionIdentity || document.currentScript?.dataset.presentation === "1"
+		? null : initialVoteParams.get("zalo_id");
 
 	function requestKey(prefix) {
 		if (window.crypto && window.crypto.randomUUID) return `${prefix}-${window.crypto.randomUUID()}`;

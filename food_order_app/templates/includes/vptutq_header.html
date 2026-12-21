@@ -2,6 +2,7 @@
 <header class="vpt-brand">
   <div class="vpt-wrap">
     {% if brand.logo %}<img src="{{ brand.logo | e }}" alt="">{% endif %}
-    <div><span>{{ brand.unit }}</span><strong>{{ brand.title }}</strong></div>
+    <div><span>{{ brand.unit }}</span><strong>Hệ thống quản lý Bếp ăn</strong></div>
+    {% if show_conference_person %}<p class="vpt-brand-person" id="vpt-person">{{ (person or "") | e }}</p>{% endif %}
   </div>
 </header>

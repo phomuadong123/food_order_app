@@ -10,7 +10,7 @@ function confirmCancel() {
     );
 }
 
-window.addEventListener('load', function() {
+if (!document.currentScript?.dataset.presentation) window.addEventListener('load', function() {
     console.log("Tất cả tài nguyên đã tải xong!");
     setTimeout(function() {
         const newUrl = '/api/method/food_order_app.api.start_vote';

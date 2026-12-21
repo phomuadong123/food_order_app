@@ -58,7 +58,7 @@ class DailyVoteBoundsTests(unittest.TestCase):
         raise AssertionError(query)
 
     def active_orders(self, *_args, **_kwargs):
-        return [o for o in self.orders if o.is_active]
+        return [order for order in self.orders if order.is_active]
 
     def get_doc(self, *args):
         if args == ("Lunch Session", "session"):
@@ -75,79 +75,79 @@ class DailyVoteBoundsTests(unittest.TestCase):
         raise AssertionError(args)
 
     def set_value(self, doctype, name, field, value):
-        self.assertEqual((doctype,field), ("Lunch Order", "is_active"))
-        setattr(next(o for o in self.orders if o.name==name),field,value)
+        self.assertEqual((doctype, field), ("Lunch Order", "is_active"))
+        setattr(next(order for order in self.orders if order.name == name), field, value)
         self.write_times.append(self.clock)
 
     def commit(self):
         self.commits += 1
 
-    def vote(self, **kw):
-        return self.api["vote"]("session","lunch",**kw)
+    def vote(self, **kwargs):
+        return self.api["vote"]("session", "lunch", **kwargs)
 
     def cancel(self):
         return self.api["cancel_vote"]("session")
 
     def assert_no_change(self):
-        self.assertEqual((self.orders,self.transactions,self.commits,self.write_times), ([],[],0,[]))
+        self.assertEqual((self.orders, self.transactions, self.commits, self.write_times), ([], [], 0, []))
 
     def test_validates_quantities_before_wallet_and_order(self):
-        for number in (0,"0",11,"11",2.5,"2.5",True,False, None,"","text", -1, "١", "9"*1000):
+        for number in (0, "0", 11, "11", 2.5, "2.5", True, False, None, "", "text", -1, "١", "9" * 1000):
             with self.subTest(number=str(number)[:18]):
-                failed=self.vote(quantity=number)
+                failed = self.vote(quantity=number)
                 self.assertFalse(failed["success"])
                 self.assertIn("số lượng từ 1 đến 10", failed["message"])
                 self.assert_no_change()
         self.db.get_value.assert_not_called()
-        self.identity.assert_called_with("daily","session",None,mutation=True)
+        self.identity.assert_called_with("daily", "session", None, mutation=True)
 
     def test_normal_request_and_cancel_preserve_exact_financial_effects(self):
         self.assertTrue(self.vote()["success"])
-        self.assertEqual([t.amount for t in self.transactions],[-30000])
+        self.assertEqual([transaction.amount for transaction in self.transactions], [-30000])
         self.assertTrue(self.vote(quantity="2")["success"])
-        self.assertEqual(len(self.active_orders()),3)
-        self.assertEqual([t.amount for t in self.transactions],[-30000,-30000,-30000])
+        self.assertEqual(len(self.active_orders()), 3)
+        self.assertEqual([transaction.amount for transaction in self.transactions], [-30000, -30000, -30000])
         self.assertTrue(self.cancel()["success"])
-        self.assertEqual([t.amount for t in self.transactions],[-30000,-30000,-30000,90000])
+        self.assertEqual([transaction.amount for transaction in self.transactions], [-30000, -30000, -30000, 90000])
         self.assertFalse(self.cancel()["success"])
         self.assertFalse(self.active_orders())
-        self.assertEqual(self.commits,3)
-        self.assertEqual(len(self.transactions),4)
+        self.assertEqual(self.commits, 3)
+        self.assertEqual(len(self.transactions), 4)
 
     def test_upper_quantity_bound_is_inclusive(self):
         self.assertTrue(self.vote(quantity="10")["success"])
-        self.assertEqual(len(self.active_orders()),10)
-        self.assertEqual(sum(t.amount for t in self.transactions),-300000)
+        self.assertEqual(len(self.active_orders()), 10)
+        self.assertEqual(sum(transaction.amount for transaction in self.transactions), -300000)
 
     def test_before_start_and_after_end_leave_data_untouched(self):
-        for when, reason in ((self.session.start_date-timedelta(seconds=1),"chưa mở"),
-                             (self.session.end_date+timedelta(seconds=1),"quá hạn")):
+        for when, reason in ((self.session.start_date - timedelta(seconds=1), "chưa mở"),
+                             (self.session.end_date + timedelta(seconds=1), "quá hạn")):
             with self.subTest(when=when):
-                self.clock=when
-                self.assertIn(reason,self.vote()["message"])
+                self.clock = when
+                self.assertIn(reason, self.vote()["message"])
                 self.assertFalse(self.cancel()["success"])
                 self.assert_no_change()
         self.db.get_value.assert_not_called()
 
     def test_start_and_end_inclusive_with_document_strings(self):
-        start,end=self.session.start_date,self.session.end_date
-        self.session.start_date,self.session.end_date=start.isoformat(sep=" "),end.isoformat(sep=" ")
-        self.clock=start
+        start, end = self.session.start_date, self.session.end_date
+        self.session.start_date, self.session.end_date = start.isoformat(sep=" "), end.isoformat(sep=" ")
+        self.clock = start
         self.assertTrue(self.vote()["success"])
-        self.clock=end
+        self.clock = end
         self.assertTrue(self.vote()["success"])
         self.assertTrue(self.cancel()["success"])
-        self.assertEqual([t.amount for t in self.transactions],[-30000,-30000,60000])
+        self.assertEqual([transaction.amount for transaction in self.transactions], [-30000, -30000, 60000])
 
     def test_optional_bounds_and_closed_session(self):
-        for start,end in ((None,self.session.end_date),(self.session.start_date,None),(None,None)):
-            self.session.start_date,self.session.end_date=start,end
+        for start, end in ((None, self.session.end_date), (self.session.start_date, None), (None, None)):
+            self.session.start_date, self.session.end_date = start, end
             self.assertTrue(self.vote(quantity=1)["success"])
-        self.session.status="Closed"
+        self.session.status = "Closed"
         self.assertFalse(self.vote()["success"])
         self.assertFalse(self.cancel()["success"])
-        self.assertEqual(len(self.active_orders()),3)
-        self.assertEqual(len(self.transactions),3)
+        self.assertEqual(len(self.active_orders()), 3)
+        self.assertEqual(len(self.transactions), 3)
 
 
 if __name__ == "__main__":

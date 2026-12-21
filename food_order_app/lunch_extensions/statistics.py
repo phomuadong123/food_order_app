@@ -320,6 +320,13 @@ def admin_get_monthly_statistics(
     require_lunch_manager()
     from food_order_app.lunch_extensions.monthly_statistics import get_monthly_statistics
 
+    presentation = getattr(frappe.flags, "vptutq_presentation", None)
+    report_scope = {}
+    if presentation:
+        if presentation.get("scope") != "daily" or not presentation.get("session"):
+            frappe.throw("Không có phiên mẫu để thống kê.", frappe.PermissionError)
+        report_scope["session_scope"] = presentation["session"]
+
     return get_monthly_statistics(
         month=month,
         year=year,
@@ -327,4 +334,5 @@ def admin_get_monthly_statistics(
         page_size=page_size,
         adjustment_page=adjustment_page,
         adjustment_page_size=adjustment_page_size,
+        **report_scope,
     )

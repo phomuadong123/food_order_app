@@ -3,6 +3,7 @@
 {% block navbar %}{% endblock %}
 {% block content %}
 <link rel="stylesheet" href="/assets/food_order_app/css/conference.css">
+<div class="vpt-shell">
 {% include "templates/includes/vptutq_header.html" %}
 <main class="vpt-wrap vpt-main">
   <nav class="vpt-tabs" aria-label="Nghiệp vụ">
@@ -20,19 +21,22 @@
   <h1>Quản lý cơm hội nghị</h1>
   {% if person %}
   <p>{{ person | e }} chưa được cấp quyền quản lý cơm hội nghị.</p>
+  {% elif qa_signed_in %}
+  <a class="vpt-primary" href="{{ auth_url | e }}">Tiếp tục</a>
   {% elif local_demo %}
-  <p>Mở đường dẫn quản lý đã nhận qua Zalo giả lập.</p>
+  <p>Mở đường dẫn quản lý đã nhận qua Zalo.</p>
   {% else %}
   <a class="vpt-primary" href="{{ auth_url | e }}">Xác thực qua Zalo</a>
   {% endif %}
   {% else %}
-  {% if person %}<p class="vpt-person">{{ person | e }} · {{ "Quản trị" if office else "Quản trị bếp" }}</p>{% endif %}
   <p id="vpt-status" role="status" aria-live="polite"></p>
   <section id="vpt-content" data-office="{{ 1 if office else 0 }}"></section>
   <dialog id="vpt-dialog"></dialog>
   <meta name="vpt-csrf" content="{{ csrf_token | e }}">
-  <script defer src="/assets/food_order_app/js/conference.js?v=3"></script>
+  <script defer src="/assets/food_order_app/js/conference.js?v=2"></script>
   {% endif %}
 </main>
+<footer class="vpt-footer"><div class="vpt-wrap">{{ brand.copyright }}</div></footer>
+</div>
 {% endblock %}
-{% block footer %}<footer class="vpt-footer"><div class="vpt-wrap">{{ brand.copyright }}</div></footer>{% endblock %}
+{% block footer %}{% endblock %}

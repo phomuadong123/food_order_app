@@ -14,6 +14,19 @@ Lệnh `setup` tạo site nếu chưa tồn tại, đồng bộ app và schema, 
 
 Sau cập nhật mã Python, chạy `docker compose restart backend worker scheduler`, rồi `docker compose restart frontend` để Nginx làm mới địa chỉ backend.
 
+Đợt hoàn thiện 17/12 không thay đổi schema. Từ thư mục Compose, có thể build và bổ sung dữ liệu nghiệm thu vào site QA hiện có bằng các lệnh sau. Hàm tạo mẫu chỉ bổ sung dữ liệu còn thiếu.
+
+```powershell
+docker compose run --rm --no-deps --entrypoint bench setup --site vptutq.localhost execute food_order_app.conference.demo.prepare_acceptance
+docker compose exec -T backend bench --site vptutq.localhost build --app food_order_app
+docker compose restart backend worker scheduler
+docker compose restart frontend
+```
+
+Khi nghiệm thu trình duyệt thủ công, đăng nhập tại `http://localhost:8085/login` bằng `daibieu@vptutq.example`, `vanphong@vptutq.example` hoặc `bep@vptutq.example` trong hồ sơ trình duyệt riêng. Dùng mật khẩu QA được cấp và bấm **Tiếp tục** trên trang nghiệp vụ nếu phiên hội nghị chưa được cấp. Luồng Zalo OAuth thực dùng phiên đã xác thực từ phần tích hợp hiện có.
+
+Từ thư mục gốc repository, chạy `python tests/local_e2e_conference.py` với `VPTUTQ_DEMO_PASSWORD` trong môi trường tiến trình và `VPTUTQ_BROWSER` trỏ đến trình duyệt đã cài đặt nếu cần. Ảnh mặc định xuất vào `artifacts/vptutq-qa`.
+
 ```powershell
 docker compose stop
 docker compose up -d

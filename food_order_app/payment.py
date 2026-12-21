@@ -11,8 +11,6 @@ import requests
 from food_order_app.api import call_zalo_api
 
 
-
-
 def _verified_amount(amount):
     try:
         value = Decimal(str(amount))
@@ -35,6 +33,7 @@ def _verified_payment_id(supplied, *, mutation=False):
     from food_order_app.verified_web import derive_id
 
     return derive_id("payment", supplied=supplied, mutation=mutation)
+
 
 
 @frappe.whitelist(allow_guest=True)
@@ -297,7 +296,6 @@ def approve_payment_request(payment_request_id, zalo_id=None, action=None, notes
             payment_req.amount = _verified_amount(value) if verified else float(value)
 
         payment_req.save(ignore_permissions=True)
-        
         # If approved, add deposit transaction
         if action == "Approved":
             user_name = payment_req.user

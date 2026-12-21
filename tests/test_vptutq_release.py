@@ -98,6 +98,7 @@ class ConferenceResponseTests(unittest.TestCase):
     def test_replacement_records_withdrawal_without_declining_other_meals(self):
         events = []
         conf = SimpleNamespace(meals=[SimpleNamespace(name=x) for x in ("morning", "noon", "evening")])
+
         class Invitation(SimpleNamespace):
             def update(self, values):
                 self.__dict__.update(values)

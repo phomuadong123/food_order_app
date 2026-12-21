@@ -3,6 +3,7 @@ from io import BytesIO
 import frappe
 from openpyxl import Workbook, load_workbook
 from zipfile import BadZipFile, ZipFile
+from frappe.utils import get_datetime
 
 from food_order_app.branding import UNIT
 from food_order_app.conference import access, api
@@ -33,7 +34,7 @@ def _sheet(book, title, columns, rows):
     sheet.append([UNIT])
     sheet.append([label for _, label in columns])
     for row in rows:
-        sheet.append([row.get(key) for key, _ in columns])
+        sheet.append([_display(key, row.get(key)) for key, _ in columns])
         for cell in sheet[sheet.max_row]:
             if isinstance(cell.value, str):
                 cell.data_type = "s"
@@ -41,6 +42,20 @@ def _sheet(book, title, columns, rows):
     sheet.auto_filter.ref = f"A2:{sheet.cell(sheet.max_row, len(columns)).coordinate}"
     for index in range(1, len(columns) + 1):
         sheet.column_dimensions[sheet.cell(2, index).column_letter].width = 24
+
+
+def _display(key, value):
+    if not value:
+        return value
+    if key in ("date", "meal_date") and value != "Tổng cộng":
+        return get_datetime(value).strftime("%d/%m/%Y")
+    if key in ("starts_on", "ends_on", "deadline", "responded_on"):
+        return get_datetime(value).strftime("%H:%M, %d/%m/%Y")
+    if key == "status":
+        return api.STATE_LABELS.get(value, value)
+    if key == "delivery":
+        return api.notifications.delivery_label(value)
+    return value
 
 
 def _conference_sheets(book, detail):
@@ -72,7 +87,7 @@ def _conference_sheets(book, detail):
 
 
 @frappe.whitelist(allow_guest=True, methods=["GET"])
-def export_xlsx(kind, conference=None):
+def export_xlsx(kind, conference=None, filters=None):
     access.no_store()
     access.check_management("kitchen" if kind in ("conference", "conferences", "service", "daily") else "office")
     book = Workbook()
@@ -85,11 +100,22 @@ def export_xlsx(kind, conference=None):
         api._check(kind in ("agency", "guest", "conferences", "service", "daily"), "Báo cáo không hợp lệ.")
         readers = {"agency": lambda: api.catalog("agency"), "guest": lambda: api.catalog("guest"),
                    "conferences": api.conferences, "service": api.service_plan, "daily": api.daily_totals}
-        rows = readers[kind]()
+        supplied = frappe.parse_json(filters) if filters else {}
+        allowed = {"service": ("start", "end", "conference", "period", "venue", "status", "forecast"),
+                   "daily": ("start", "end", "conference", "period", "venue", "kind", "breakdown")}
+        rows = readers[kind](**{key: supplied[key] for key in allowed.get(kind, ()) if key in supplied})
         if kind == "guest":
             agencies = {row.name: row.agency_code for row in api.catalog("agency")}
             rows = [dict(row, agency=agencies.get(row.agency)) for row in rows]
-        _sheet(book, "Danh sách", COLUMNS[kind], rows)
+        columns = COLUMNS[kind]
+        if kind == "daily":
+            if str(supplied.get("breakdown")).lower() in ("true", "1"):
+                columns = columns[:1] + (("period", "Bữa ăn"),) + columns[1:]
+            _sheet(book, "Danh sách", columns, rows + [dict(date="Tổng cộng", **{
+                field: sum(row[field] for row in rows) for field in ("daily", "conference", "total")
+            })])
+        else:
+            _sheet(book, "Danh sách", columns, rows)
     output = BytesIO()
     book.save(output)
     frappe.response.update(filename=f"vptutq-{kind}.xlsx", filecontent=output.getvalue(), type="download")
@@ -129,12 +155,18 @@ def import_xlsx(kind, conference=None):
     conf = api._conference(conference, True) if kind == "invite" else None
     if conf:
         users = []
+        seen = set()
         for line, row in _rows(file, COLUMNS["invite"]):
             zalo_id = str(row.get("zalo_id") or "").strip()
             user = frappe.db.get_value(access.MAP, {"zalo_id": zalo_id}, "name") if zalo_id else None
-            api._check(user, f"Dòng {line} chưa khớp hồ sơ người dùng Zalo.")
+            api._check(access.eligible(access.profile(user)), f"Dòng {line} chưa khớp hồ sơ người dùng được phép.")
+            api._check(user not in seen, f"Dòng {line} trùng với khách mời ở dòng trước.")
+            seen.add(user)
             users.append(user)
-        return api._add_guests(conf, users)
+        api._check(users, "Tệp chưa có khách mời.")
+        added = api._add_guests(conf, users)
+        api._event(conf, "Nhập danh sách mời", dict(added=added, existing=len(users) - added))
+        return added
     table = api.CATALOGS[kind][0]
     code_field = COLUMNS[kind][0][0]
     seen = set()

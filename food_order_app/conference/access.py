@@ -22,7 +22,9 @@ def eligible(user):
 
 
 def name_of(user):
-    return user.real_name or user.full_name or user.name
+    from food_order_app.conference.demo import presentation_name
+
+    return presentation_name(user) or user.real_name or user.full_name or "Người dùng"
 
 
 def principal(*, lock=False):
@@ -56,14 +58,17 @@ def actor():
     return f"Zalo: {name_of(user)} ({user.name})" if user else frappe.session.user
 
 
+MANAGEMENT_VIEWS = ("create", "service", "agency", "daily")
+
+
 def target(conference=None, view=None):
     if conference:
         return f"{VOTE_PATH}?{urlencode({'conference': conference})}"
-    return f"{MANAGE_PATH}?{urlencode({'view': view})}" if view in ("create", "service") else MANAGE_PATH
+    return f"{MANAGE_PATH}?{urlencode({'view': view})}" if view in MANAGEMENT_VIEWS else MANAGE_PATH
 
 
 def auth_path(conference=None, view=None):
-    args = {"conference": conference} if conference else {"view": view} if view in ("create", "service") else {}
+    args = {"conference": conference} if conference else {"view": view} if view in MANAGEMENT_VIEWS else {}
     return "/api/method/food_order_app.api.start_conference_vote" + ("?" + urlencode(args) if args else "")
 
 

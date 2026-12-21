@@ -1,11 +1,14 @@
+import frappe
+
+
 def get_context(context):
     """Expose a fail-closed extension flag without risking the legacy page."""
+
+    from food_order_app.verified_web import site_page
 
     # The feature switch is process-scoped.  A cached page rendered by an
     # ON process must never cause the extension markup or JavaScript to leak
     # into a request served by an OFF process.
-    from food_order_app.verified_web import site_page
-
     context.no_cache = 1
     context.verified_web = site_page("daily", "/vote", frappe.form_dict.get("session"), allow_inactive=True)
 
@@ -21,4 +24,10 @@ def get_context(context):
         from food_order_app.lunch_extensions.permissions import can_manage_lunch_extensions
 
         conference_management = can_manage_lunch_extensions()
-    return {"lunch_extensions_enabled": enabled, "conference_management": conference_management}
+    presentation = bool(frappe.flags.vptutq_presentation)
+    if presentation:
+        from food_order_app.demo_access import canonicalize_page
+
+        canonicalize_page()
+    return {"lunch_extensions_enabled": enabled, "conference_management": conference_management and not presentation,
+            "presentation": presentation, "verified_web": context.verified_web}

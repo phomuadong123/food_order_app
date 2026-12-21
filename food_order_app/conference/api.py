@@ -1,5 +1,6 @@
 import json
 from hashlib import sha256
+from uuid import uuid4
 
 import frappe
 from frappe.utils import get_datetime, now_datetime
@@ -54,11 +55,17 @@ def _data(value, default):
 
 def _event(conf, action, details, invite=None, **values):
     return _insert(EVENT, conference=conf.name, invitation=invite, action=action,
-            actor=access.actor(), details=frappe.as_json(details), **values)
+                   actor=access.actor(), details=frappe.as_json(details), **values)
 
 
 def _conference(name, lock=False):
     _check(name and frappe.db.exists(CONFERENCE, name), "Không tìm thấy hội nghị.")
+    if lock:
+        # get_doc(..., for_update=True) is not consistently propagated by every
+        # Frappe data path.  The explicit row lock serializes a guest response
+        # against closing the conference, so the closure snapshot cannot omit a
+        # response that was accepted by the API.
+        frappe.db.sql(f"SELECT name FROM `tab{CONFERENCE}` WHERE name = %s FOR UPDATE", (name,))
     return frappe.get_doc(CONFERENCE, name, for_update=lock)
 
 
@@ -76,10 +83,25 @@ def _meal(row):
     return dict(name=row.name, meal_date=row.meal_date, meal_period=row.meal_period, venue=row.venue)
 
 
+def _meals(conf):
+    return sorted((_meal(row) for row in conf.meals),
+                  key=lambda row: (row["meal_date"], PERIODS.index(row["meal_period"])))
+
+
+def _response_history(conf, invitation):
+    rows = frappe.get_all(EVENT, filters={"conference": conf.name, "invitation": invitation,
+                                         "action": "Ghi nhận phản hồi"},
+                          fields=("actor", "creation", "details"), order_by="creation desc, name")
+    return [dict(creation=row.creation, actor=_display_actor(row.actor),
+                 **{key: value for key, value in _data(row.details, {}).items()
+                    if key in ("before", "after", "source", "note")}) for row in rows]
+
+
 def _display_actor(actor):
     if actor and actor.startswith("Zalo: "):
         return actor.removeprefix("Zalo: ").rsplit(" (", 1)[0]
     return (frappe.db.get_value("User", actor, "full_name") or "Quản trị") if actor else "—"
+
 
 def _public_event(event):
     data = _data(event.details, {})
@@ -89,7 +111,15 @@ def _public_event(event):
         data = {"summary": data.get("summary", {})}
     return dict(event, actor=_display_actor(event.actor), details=data)
 
-def _invites(conf):
+
+def _invites(conf, lock=False):
+    if lock:
+        fields = ", ".join(f"`{field}`" for field in INVITE_FIELDS)
+        return frappe.db.sql(
+            f"SELECT {fields} FROM `tab{INVITE}` WHERE conference = %s "
+            "ORDER BY agency_name, guest_name, name FOR UPDATE",
+            (conf.name,), as_dict=True,
+        )
     return frappe.get_all(INVITE, filters={"conference": conf.name}, fields=INVITE_FIELDS,
                           order_by="agency_name, guest_name, name")
 
@@ -169,8 +199,21 @@ def conferences():
     access.check_management("kitchen")
     rows = frappe.get_all(CONFERENCE, fields=("name", *CONFERENCE_FIELDS, "status"),
                           order_by="starts_on desc, name")
+    from food_order_app.conference.demo import visible_in_presentation
+
+    rows = [row for row in rows if visible_in_presentation(row)]
+    counts = {}
+    for invite in frappe.get_all(INVITE, fields=("conference", "responded_on")):
+        stats = counts.setdefault(invite.conference, [0, 0])
+        stats[0] += 1
+        stats[1] += bool(invite.responded_on)
+    meals = {}
+    for meal in frappe.get_all("Conference Meal", filters={"parenttype": CONFERENCE}, fields=("parent",)):
+        meals[meal.parent] = meals.get(meal.parent, 0) + 1
     for row in rows:
         row.status = _state(row)
+        row.invited, row.replied = counts.get(row.name, [0, 0])
+        row.meal_count = meals.get(row.name, 0)
         row.vote_url = access.target(row.name)
         row.tracking_url = access.auth_path(row.name)
     return rows
@@ -184,7 +227,7 @@ def detail(name):
 
 
 def _detail(conf, office):
-    meals = [_meal(row) for row in conf.meals]
+    meals = _meals(conf)
     invites = [dict(row, answers=_data(row.answers, {})) for row in _invites(conf)]
     events = frappe.get_all(EVENT, filters={"conference": conf.name},
                             fields=("action", "actor", "creation", "details", "invitation"),
@@ -203,8 +246,15 @@ def save_conference(values, name=None):
     values = frappe.parse_json(values)
     conf = _conference(name, True) if name else frappe.new_doc(CONFERENCE)
     _check(not name or conf.status == DRAFT, "Chỉ chỉnh sửa nội dung hội nghị ở trạng thái bản nháp.")
+    _check(not name or not any(row.answers for row in _invites(conf)),
+           "Hội nghị đã có phản hồi và không thể thay đổi danh sách bữa.")
     for field in CONFERENCE_FIELDS:
         conf.set(field, values.get(field) or None)
+    if frappe.flags.vptutq_presentation:
+        conf.conference_code = None if name else "TN-" + uuid4().hex[:12]
+    conf.conference_code = conf.conference_code or (
+        frappe.db.get_value(CONFERENCE, name, "conference_code") if name else "HN-" + uuid4().hex[:12]
+    )
     _check(conf.starts_on and conf.ends_on and conf.deadline, "Nhập thời gian và hạn xác nhận.")
     _check(get_datetime(conf.starts_on) <= get_datetime(conf.ends_on), "Thời gian kết thúc không hợp lệ.")
     _check(not conf.registration_starts_on or get_datetime(conf.registration_starts_on) < get_datetime(conf.deadline),
@@ -220,6 +270,8 @@ def save_conference(values, name=None):
         meal_keys.add(key)
         conf.append("meals", dict(meal_date=key[0], meal_period=key[1], venue=meal.get("venue")))
     conf.save(ignore_permissions=True)
+    _event(conf, "Chỉnh sửa hội nghị" if name else "Tạo hội nghị",
+           dict(meals=_meals(conf), title=conf.conference_name))
     if "zalo_users" in values:
         _add_guests(conf, values["zalo_users"])
     return conf.name
@@ -236,10 +288,15 @@ def _add_guests(conf, names):
             continue
         user = access.profile(zalo_user)
         _check(access.eligible(user), "Người dùng Zalo chưa được kích hoạt hoặc xác minh quan tâm OA.")
+        if frappe.flags.vptutq_presentation:
+            from food_order_app.conference.demo import allowed_presentation_guest
+
+            _require(allowed_presentation_guest(user))
         key = sha256(f"{conf.name}:zalo:{user.name}".encode()).hexdigest()
-        _insert(INVITE, conference=conf.name, zalo_user=user.name, invitation_key=key,
+        invite = _insert(INVITE, conference=conf.name, zalo_user=user.name, invitation_key=key,
                 guest_name=access.name_of(user), position=user.official_name, agency_name=user.department,
                 delivery="Chưa gửi")
+        _event(conf, "Thêm khách mời", dict(guest_name=invite.guest_name), invite.name)
         added += 1
     return added
 
@@ -248,10 +305,13 @@ def _add_guests(conf, names):
 def zalo_users():
     access.no_store()
     access.check_management("office")
+    from food_order_app.conference.demo import allowed_presentation_guest, visible_guest
+
     users = frappe.get_all(access.MAP, fields=access.PROFILE, or_filters={"is_active": 1, "oa_follower": 1},
                            order_by="real_name, full_name, name")
     return [dict(name=user.name, full_name=access.name_of(user), position=user.official_name,
-                 agency_name=user.department) for user in users if access.eligible(user)]
+                 agency_name=user.department) for user in users if access.eligible(user) and visible_guest(user)
+            and (not frappe.flags.vptutq_presentation or allowed_presentation_guest(user))]
 
 
 @frappe.whitelist(allow_guest=True, methods=["POST"])
@@ -273,17 +333,26 @@ def remove_guest(conference, invitation):
     invite = _invitation(conf, invitation)
     _check(_state(conf) in INVITABLE and invite.delivery == "Chưa gửi" and not invite.answers,
            "Chỉ xóa được khách chưa gửi thông báo và chưa phản hồi.")
+    additions = frappe.get_all(EVENT, filters={"conference": conf.name, "invitation": invite.name,
+                                               "action": "Thêm khách mời"}, pluck="name")
+    for event in additions:
+        frappe.db.set_value(EVENT, event, "invitation", None, update_modified=False)
+    _event(conf, "Xóa khỏi danh sách mời", dict(guest_name=invite.guest_name))
     frappe.delete_doc(INVITE, invite.name, ignore_permissions=True)
 
 
 def _message(conf, recipient, link=""):
-    meals = "; ".join(f"{row.meal_period} {row.meal_date} tại {row.venue}" for row in conf.meals)
+    def timestamp(value):
+        return get_datetime(value).strftime("%H:%M, %d/%m/%Y")
+
+    meals = "; ".join(f"{row['meal_period']} {get_datetime(row['meal_date']):%d/%m/%Y} tại {row['venue']}"
+                      for row in _meals(conf))
     body = conf.message or ("Văn phòng Tỉnh uỷ tỉnh Tuyên Quang trân trọng đề nghị Ông/Bà "
                             "xác nhận tham gia cơm hội nghị theo đường dẫn bên dưới.")
     registration = f"Đăng ký cơm hội nghị: {link}\n\n" if link else ""
     return (f"VĂN PHÒNG TỈNH UỶ TỈNH TUYÊN QUANG\n\nKính gửi Ông/Bà {recipient},\n\n{body}\n\n"
-            f"Hội nghị: {conf.conference_name}\nThời gian: {conf.starts_on} đến {conf.ends_on}\n"
-            f"Địa điểm: {conf.venue}\nBữa ăn: {meals}\nHạn xác nhận: {conf.deadline}\n\n"
+            f"Hội nghị: {conf.conference_name}\nThời gian: {timestamp(conf.starts_on)} đến {timestamp(conf.ends_on)}\n"
+            f"Địa điểm: {conf.venue}\nBữa ăn: {meals}\nHạn đăng ký: {timestamp(conf.deadline)}\n\n"
             f"{registration}Trân trọng!")
 
 
@@ -366,6 +435,7 @@ def tracking_count():
     access.check_management("office")
     return len(notifications.manager_recipients())
 
+
 def _save_answers(conf, invite, answers, source, note="", *, replace_answers=False):
     valid = {meal.name for meal in conf.meals}
     _check(isinstance(answers, dict) and answers and answers.keys() <= valid
@@ -397,15 +467,17 @@ def vote(conference):
     conf = _conference(conference)
     name = _own_invite(conf, user) if user else None
     _require(name or permissions["kitchen"])
-    answers = frappe.db.get_value(INVITE, name, "answers") if name else None
+    registration = frappe.db.get_value(INVITE, name, ("answers", "responded_on"), as_dict=True) if name else None
     status = _state(conf)
     return dict(name=conf.name, conference_name=conf.conference_name, starts_on=conf.starts_on,
                 ends_on=conf.ends_on, description=conf.description, venue=conf.venue,
                 registration_starts_on=conf.registration_starts_on, deadline=conf.deadline,
                 coordinator=conf.coordinator, contact=conf.contact,
-                person=access.name_of(user) if user else frappe.session.user,
+                person=access.name_of(user) if user else _display_actor(frappe.session.user),
                 position=user.official_name if user else None, agency_name=user.department if user else None,
-                meals=[_meal(row) for row in conf.meals], answers=_data(answers, {}), invited=bool(name),
+                meals=_meals(conf), answers=_data(registration.answers, {}) if registration else {},
+                responded_on=registration.responded_on if registration else None,
+                history=_response_history(conf, name) if name else [], invited=bool(name),
                 editable=bool(name) and status == OPEN, status=status, **permissions)
 
 
@@ -451,8 +523,11 @@ def transition(conference, action, note="", accept_pending=False, deadline=None)
         conf.status = OPEN
     elif action == "close":
         _check(status in (SCHEDULED, OPEN, EXPIRED), "Hội nghị chưa ở trạng thái có thể chốt.")
-        invites = [dict(row, answers=_data(row.answers, {})) for row in _invites(conf)]
-        summary = _summary([_meal(row) for row in conf.meals], invites)
+        # A locking read is required after taking the conference row lock.  In
+        # MariaDB's repeatable-read mode a normal select may retain the older
+        # request snapshot from before a competing response committed.
+        invites = [dict(row, answers=_data(row.answers, {})) for row in _invites(conf, lock=True)]
+        summary = _summary(_meals(conf), invites)
         _check(str(accept_pending).lower() in ("true", "1")
                or not summary["totals"]["incomplete"],
                "Vẫn còn khách chưa phản hồi đủ. Xác nhận để tiếp tục chốt.")
@@ -490,20 +565,43 @@ def transition(conference, action, note="", accept_pending=False, deadline=None)
 
 
 SERVICE_STATES = ("Chờ phục vụ", "Đang chuẩn bị", "Đã phục vụ")
+STATE_LABELS = {OPEN: "Đang mở đăng ký", EXPIRED: "Đã hết hạn đăng ký", CANCELLED: "Đã hủy"}
 
 
 @frappe.whitelist(allow_guest=True, methods=["GET"])
-def service_plan():
+def service_plan(start=None, end=None, conference=None, period=None, venue=None, status=None, forecast=False):
     access.no_store()
     access.check_management("kitchen")
     rows = []
-    for conf in frappe.get_all(CONFERENCE, filters={"status": ["in", (CLOSED, DONE)]},
-                              fields=["name", "conference_name", "coordinator", "closure", "service", "status"]):
+    forecast = str(forecast).lower() in ("true", "1")
+    filters = {"status": ["in", (CLOSED, DONE, OPEN) if forecast else (CLOSED, DONE)]}
+    if conference:
+        filters["name"] = conference
+    from food_order_app.conference.demo import visible_in_presentation
+
+    for conf in frappe.get_all(CONFERENCE, filters=filters,
+                               fields=["name", "conference_name", "coordinator", "closure", "service", "status",
+                                       "deadline", "registration_starts_on", "conference_code", "notes"]):
+        if not conference and not visible_in_presentation(conf):
+            continue
+        predicted = conf.status == OPEN
         service = _data(conf.service, {})
-        for meal in _data(conf.closure, {}).get("summary", {}).get("meals", []):
-            rows.append(dict(meal, conference=conf.name, conference_name=conf.conference_name,
-                             coordinator=conf.coordinator, conference_status=conf.status,
-                             status=service.get(meal["name"], {}).get("status", SERVICE_STATES[0]),
+        if predicted:
+            doc = _conference(conf.name)
+            invites = [dict(row, answers=_data(row.answers, {})) for row in _invites(doc)]
+            meals = _summary(_meals(doc), invites)["meals"]
+        else:
+            meals = _data(conf.closure, {}).get("summary", {}).get("meals", [])
+        for meal in meals:
+            day = str(meal["meal_date"])
+            state = "Dự kiến" if predicted else service.get(meal["name"], {}).get("status", SERVICE_STATES[0])
+            if ((start and day < start) or (end and day > end)
+                    or (period and meal["meal_period"] != period) or (venue and meal["venue"] != venue)
+                    or (status and state != status)):
+                continue
+            rows.append(dict(meal, meal_date=day, conference=conf.name, conference_name=conf.conference_name,
+                             coordinator=conf.coordinator, conference_status=_state(conf), status=state,
+                             forecast=predicted,
                              note=service.get(meal["name"], {}).get("note", "")))
     return sorted(rows, key=lambda row: (row["meal_date"], PERIODS.index(row["meal_period"])))
 
@@ -519,22 +617,39 @@ def update_service(conference, meal, status, note=""):
     _check(SERVICE_STATES.index(status) >= SERVICE_STATES.index(before.get("status", SERVICE_STATES[0])),
            "Trạng thái phục vụ chỉ được chuyển tiến.")
     values[meal] = dict(status=status, note=note)
+    if values[meal] == before:
+        return
     conf.db_set("service", frappe.as_json(values))
-    _event(conf, "Cập nhật phục vụ", dict(meal=meal, before=before, after=values[meal]))
+    _event(conf, "Cập nhật phục vụ", dict(meal=_meal(next(row for row in conf.meals if row.name == meal)),
+                                         before=before, after=values[meal]))
 
 
 @frappe.whitelist(allow_guest=True, methods=["GET"])
-def daily_totals():
+def daily_totals(start=None, end=None, kind=None, conference=None, period=None, venue=None, breakdown=False):
     access.no_store()
     access.check_management("kitchen")
     totals = {}
-    for row in service_plan():
-        totals.setdefault(str(row["meal_date"]), dict(daily=0, conference=0))["conference"] += row["quantity"]
-    orders = frappe.get_all("Lunch Order", filters={"is_active": 1}, fields=["session"])
-    sessions = {row.name: str(row.date) for row in frappe.get_all("Lunch Session", fields=["name", "date"])}
-    for order in orders:
-        day = sessions.get(order.session)
-        if day:
-            totals.setdefault(day, dict(daily=0, conference=0))["daily"] += 1
-    return [dict(date=day, **values, total=values["daily"] + values["conference"])
-            for day, values in sorted(totals.items())]
+    breakdown = str(breakdown).lower() in ("true", "1")
+    if kind != "daily":
+        for row in service_plan(start, end, conference, period, venue):
+            key = (str(row["meal_date"]), row["meal_period"] if breakdown else "")
+            bucket = totals.setdefault(key, dict(daily=0, conference=0, conferences={}))
+            bucket["conference"] += row["quantity"]
+            bucket["conferences"][row["conference"]] = row["conference_name"]
+    if kind != "conference" and not (conference or period or venue):
+        session_filters = {}
+        if frappe.flags.vptutq_presentation:
+            from food_order_app.demo_fixtures import SESSION_NAMES
+
+            session_filters["session_name"] = ["in", list(SESSION_NAMES.values())]
+        sessions = {row.name: str(row.date) for row in frappe.get_all("Lunch Session", filters=session_filters,
+                                                                    fields=["name", "date"])}
+        orders = frappe.get_all("Lunch Order", filters={"is_active": 1, "session": ["in", list(sessions)]}, fields=["session"])
+        for order in orders:
+            day = sessions.get(order.session)
+            if day and (not start or day >= start) and (not end or day <= end):
+                key = (day, "Cơm hằng ngày" if breakdown else "")
+                totals.setdefault(key, dict(daily=0, conference=0, conferences={}))["daily"] += 1
+    return [dict(date=day, period=meal, **values, total=values["daily"] + values["conference"])
+            for (day, meal), values in sorted(totals.items(), key=lambda item: (
+                item[0][0], PERIODS.index(item[0][1]) if item[0][1] in PERIODS else -1))]
