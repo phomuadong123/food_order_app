@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 from secrets import token_hex
 from pathlib import Path
 import sys
@@ -20,10 +21,14 @@ def run(browser, links):
     for item in links:
         page = context.new_page()
         page.goto(item["url"], wait_until="domcontentloaded")
+        footer = page.locator(".vpt-footer, .vnpt-footer-wrapper").last
+        expect(footer).to_contain_text("© Bản quyền thuộc Văn phòng Tỉnh uỷ tỉnh Tuyên Quang")
+        expect(footer).to_contain_text("Cung cấp bởi VNPT Tuyên Quang")
         if item["group"]:
             page.wait_for_url(lambda url: "/trai-nghiem" not in url)
             route = urlsplit(page.url).path
             expected = {"vote": "#order-status", "nap-tien-trai-nghiem": "#wallet-balance",
+                        "lunch_extension_statistics": "[data-testid='monthly-statistics-page']",
                         "com-hoi-nghi": "#vpt-content h1", "xac-nhan-com-hoi-nghi": "#vpt-guest h1"}
             expect(page.locator(expected[route[1:]])).to_be_visible()
             pages[item["title"], item["account"]] = page
@@ -59,7 +64,16 @@ def run(browser, links):
     customer = next(page for (title, account), page in pages.items()
                     if "Số dư" in title and account == "Nguyễn Thu Nhung")
     office = next(page for (title, _), page in pages.items() if title == "Duyệt yêu cầu nạp tiền")
-    baseline = int("".join(filter(str.isdigit, customer.locator("#wallet-balance").inner_text())))
+    def wallet_amount():
+        """Parse the signed VND value rendered by the real wallet page."""
+
+        rendered = customer.locator("#wallet-balance").inner_text()
+        match = re.search(r"-?\d[\d.\s]*", rendered)
+        if not match:
+            raise AssertionError(f"Cannot parse wallet balance: {rendered!r}")
+        return int(re.sub(r"[^\d-]", "", match.group(0)))
+
+    baseline = wallet_amount()
     test_run = token_hex(16)
     try:
         for amount, label, state in ((16000, "Duyệt", "Đã duyệt"), (17000, "Từ chối", "Đã từ chối")):
@@ -74,7 +88,7 @@ def run(browser, links):
             expect(office.locator("#wallet-status")).to_have_text("Đã cập nhật yêu cầu.")
             customer.reload()
             expect(customer.locator("#wallet-requests tr").filter(has_text=f"{amount // 1000}.000").first).to_contain_text(state)
-        assert int("".join(filter(str.isdigit, customer.locator("#wallet-balance").inner_text()))) == baseline + 16000
+        assert wallet_amount() == baseline + 16000
         assert customer.locator("#qr-code").count() == 0
     finally:
         cleanup = office.evaluate("""async run => {

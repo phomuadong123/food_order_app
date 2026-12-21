@@ -3,7 +3,10 @@ import frappe
 UNIT = "Văn phòng Tỉnh uỷ tỉnh Tuyên Quang"
 TITLE = "Hệ thống quản lý Bếp ăn"
 SHORT = "Đặt cơm hằng ngày"
-COPYRIGHT = "Bản quyền và kỹ thuật: VNPT Tuyên Quang"
+COPYRIGHT_LINES = (
+    "© Bản quyền thuộc Văn phòng Tỉnh uỷ tỉnh Tuyên Quang",
+    "Cung cấp bởi VNPT Tuyên Quang",
+)
 
 
 def vptutq_brand():
@@ -11,7 +14,7 @@ def vptutq_brand():
         "unit": UNIT,
         "title": TITLE,
         "short": SHORT,
-        "copyright": COPYRIGHT,
+        "copyright_lines": COPYRIGHT_LINES,
         "logo": frappe.conf.get("vptutq_brand_logo") or "",
     }
 

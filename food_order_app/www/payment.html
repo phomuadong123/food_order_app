@@ -118,6 +118,6 @@
 
 {% block footer %}
 <footer class="vnpt-footer-wrapper">
-    <div class="container footer"><p class="copyright">{{ brand.copyright }}</p></div>
+    <div class="container footer">{% for line in brand.copyright_lines %}<p class="copyright">{{ line }}</p>{% endfor %}</div>
 </footer>
 {% endblock %}

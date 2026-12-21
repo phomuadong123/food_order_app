@@ -843,8 +843,25 @@
 				// The user requests a quantity for the session, not a menu choice.
 			}
 			else if (menu.length > 1) {
-				menuInfo.textContent = "Phiên có nhiều món ăn; chưa thể xác định món bổ sung duy nhất.";
-				return;
+				menuInfo.textContent = "Chọn món ăn cần bổ sung trong phiên.";
+				const menuSelect = document.createElement("select");
+				menuSelect.dataset.testid = "user-supplement-menu";
+				menuSelect.appendChild(new Option("Chọn món ăn", ""));
+				menu.forEach((item) => {
+					menuSelect.appendChild(new Option(
+						`${item.item_name || "Suất ăn"} · ${formatMoney(item.price)}`,
+						item.name,
+					));
+				});
+				const menuField = document.createElement("label");
+				menuField.className = "lunch-extension-dialog-field";
+				menuField.append(fieldCaption("Món ăn cần bổ sung", true), menuSelect);
+				menuSelect.setAttribute("aria-required", "true");
+				menuSelect.addEventListener("change", () => {
+					menuItem = menuSelect.value || null;
+					clearInlineValidation(menuField, menuSelect);
+				});
+				form.insertBefore(menuField, quantityField);
 			} else {
 				menuInfo.textContent = "Không có món ăn hợp lệ cho phiên này.";
 			}

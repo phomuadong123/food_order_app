@@ -20,7 +20,7 @@
     <h2>Lịch sử giao dịch</h2>
     <div id="wallet-transactions"></div>
   </main>
-  <footer class="vpt-footer"><div class="vpt-wrap">{{ brand.copyright }}</div></footer>
+  <footer class="vpt-footer"><div class="vpt-wrap">{% for line in brand.copyright_lines %}<p class="copyright">{{ line }}</p>{% endfor %}</div></footer>
 </div>
 <script defer src="/assets/food_order_app/js/demo_payment.js?v=2"></script>
 {% endblock %}

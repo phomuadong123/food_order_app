@@ -35,8 +35,11 @@ body:has(.vpt-brand, .vnpt-header-main) { background: var(--vpt-paper); color: v
     color: var(--vpt-muted);
     border-top: 1px solid var(--vpt-line);
 }
-.vnpt-footer-wrapper .copyright { color: var(--vpt-muted); }
-.vpt-footer { background: var(--vpt-paper); color: var(--vpt-muted); border-top-color: var(--vpt-line); }
+.vnpt-footer-wrapper .footer,
+.vpt-footer .vpt-wrap { padding-top: .55rem; padding-bottom: .55rem; }
+.vnpt-footer-wrapper .copyright,
+.vpt-footer .copyright { margin: 0; border: 0; color: var(--vpt-muted); font-weight: 500; line-height: 1.45; }
+.vpt-footer { background: var(--vpt-warm); color: var(--vpt-muted); border-top-color: var(--vpt-line); }
 
 /* Conference, role entry and simulated wallet share the same controls. */
 .vpt-main :is(h1, h2) { color: var(--vpt-ink); }

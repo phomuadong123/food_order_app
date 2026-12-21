@@ -19,7 +19,7 @@
     <p id="presentation-help" class="vpt-dashboard-help" hidden>Chọn một mục để mở trong thẻ mới. Quay lại thẻ này để chọn chức năng khác.</p>
     <div class="vpt-dashboard-grid" id="presentation-links" hidden></div>
   </main>
-  <footer class="vpt-footer"><div class="vpt-wrap">{{ brand.copyright }}</div></footer>
+  <footer class="vpt-footer"><div class="vpt-wrap">{% for line in brand.copyright_lines %}<p class="copyright">{{ line }}</p>{% endfor %}</div></footer>
 </div>
 <script defer src="/assets/food_order_app/js/demo_access.js?v=dashboard-1"></script>
 {% endblock %}
