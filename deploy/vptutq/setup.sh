@@ -2,6 +2,11 @@
 set -euo pipefail
 
 site=vptutq.localhost
+if [[ "${VPTUTQ_QA_MODE:-0}" != "1" ]]; then
+    echo "Refusing setup: this script only creates the isolated vptutq.localhost QA site."
+    exit 64
+fi
+
 printf '%s\n' frappe erpnext food_order_app > sites/apps.txt
 bench set-config -g db_host db
 bench set-config -gp db_port 3306

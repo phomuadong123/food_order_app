@@ -39,9 +39,10 @@ def role(user):
 
 def capabilities(user):
     current = role(user)
-    # Desk access is reserved for the existing technical administration path.
-    technical = not user and "System Manager" in frappe.get_roles()
-    return dict(office=technical or current == "Admin", kitchen=technical or current in MANAGER_ROLES)
+    # Public Vote surfaces are always bound to the current server-issued Zalo
+    # identity.  Desk roles retain their technical administration rights, but
+    # must not silently become a business Vote administrator.
+    return dict(office=current == "Admin", kitchen=current in MANAGER_ROLES)
 
 
 def check_management(permission, *, mutation=False):

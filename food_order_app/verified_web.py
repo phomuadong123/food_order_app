@@ -6,7 +6,7 @@ from frappe.utils import now_datetime
 
 from food_order_app.conference import access
 from food_order_app.lunch_extensions import vote_auth
-from food_order_app.release_policy import production_origin, strict_web_enabled
+from food_order_app.release_policy import isolated_demo, production_origin, strict_web_enabled
 
 DAILY_PROVIDER = "Zalo OAuth callback"
 PAYMENT_PROVIDER = "Zalo payment OAuth callback"
@@ -36,7 +36,12 @@ def require_profile(scope, session=None, *, methods=("GET",), allow_inactive=Fal
 
 def derive_id(scope, session=None, supplied=None, *, mutation=False, allow_inactive=False):
     if not strict_web_enabled():
-        return supplied
+        # A caller-supplied legacy identity is accepted only on the isolated
+        # localhost QA site.  A non-demo site with missing secure-web settings
+        # fails closed instead of authorizing an identity from its URL.
+        if isolated_demo():
+            return supplied
+        _deny()
     if supplied is not None:
         _deny()
     methods = ("POST",) if mutation else ("GET",)
@@ -45,7 +50,9 @@ def derive_id(scope, session=None, supplied=None, *, mutation=False, allow_inact
 
 def site_page(scope, path, session=None, *, allow_inactive=False):
     if not strict_web_enabled():
-        return False
+        if isolated_demo():
+            return False
+        _deny()
     access.no_store()
     request = frappe.local.request
     if not vote_auth.is_vote_oauth_origin(production_origin()):

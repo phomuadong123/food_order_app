@@ -48,6 +48,10 @@ jspm_packages/
 .wnf-lang-status
 *debug.log
 
+# Local QA screenshots and browser evidence are handoff artifacts, never
+# release source or fixture data.
+/artifacts/
+
 # Helix Editor
 .helix/
 

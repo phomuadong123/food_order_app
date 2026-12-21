@@ -26,6 +26,10 @@ git pull --ff-only origin vptutq
 git rev-parse HEAD
 git ls-remote origin refs/heads/vptutq
 
+# QA only: start from deploy/vptutq/.env.example. Keep .env local and secret.
+# The setup profile additionally requires VPTUTQ_QA_MODE=1. Presentation/demo
+# flags default to 0 and may only be set to 1 on vptutq.localhost for an
+# isolated acceptance run; they are never production authentication settings.
 docker compose --env-file deploy/vptutq/.env -f deploy/vptutq/compose.yaml ps
 docker image inspect food-order-app-local:4e84b6c --format '{{index .Config.Labels "org.opencontainers.image.revision"}}'
 ```

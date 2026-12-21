@@ -34,6 +34,11 @@ def start_vote(session = None):
     if demo_site():
         return demo_vote(session)
 
+    # Preserve the legacy endpoint for existing Zalo links, but never permit
+    # it to fall back to a caller-supplied identity on a non-demo site.
+    if not strict_web_enabled():
+        return {"error": "vote_oauth_unavailable"}
+
     if not ZALO_APP_ID:
         frappe.log_error("ZALO_APP_ID is not configured", "start_vote")
         return {"error": "start_vote_failed", "detail": "ZALO_APP_ID not configured"}
@@ -54,26 +59,22 @@ def start_vote(session = None):
 
         from urllib.parse import quote_plus, urlencode
 
-        from food_order_app.lunch_extensions.feature_flags import lunch_extensions_enabled
         from food_order_app.lunch_extensions.vote_auth import (
             begin_vote_oauth,
             is_vote_oauth_origin,
-            vote_oauth_origin,
         )
 
         oauth_state = session
-        verified = strict_web_enabled()
-        origin = production_origin() if verified else vote_oauth_origin(BASE_URL) if lunch_extensions_enabled() else None
-        if verified and (not origin or not REDIRECT_URI.startswith("/") or REDIRECT_URI.startswith("//")):
+        origin = production_origin()
+        if not origin or not REDIRECT_URI.startswith("/") or REDIRECT_URI.startswith("//"):
             return {"error": "vote_oauth_unavailable"}
-        if origin and REDIRECT_URI.startswith("/") and not REDIRECT_URI.startswith("//"):
-            if not is_vote_oauth_origin(origin):
-                args = urlencode({"session": session})
-                frappe.local.response["type"] = "redirect"
-                frappe.local.response["location"] = f"{origin}/api/method/food_order_app.api.start_vote?{args}"
-                return
-            redirect_uri = f"{origin}{REDIRECT_URI}"
-            oauth_state = begin_vote_oauth(session)
+        if not is_vote_oauth_origin(origin):
+            args = urlencode({"session": session})
+            frappe.local.response["type"] = "redirect"
+            frappe.local.response["location"] = f"{origin}/api/method/food_order_app.api.start_vote?{args}"
+            return
+        redirect_uri = f"{origin}{REDIRECT_URI}"
+        oauth_state = begin_vote_oauth(session)
         encoded_redirect_uri = quote_plus(redirect_uri)
 
         oauth_url = (
@@ -103,6 +104,8 @@ def payment_request(session = None):
         identity = 'vptutq-demo-' + email.partition('@')[0]
         frappe.local.response.update(type='redirect', location=f'/payment?zalo_id={identity}' if email.endswith('@vptutq.example') else '/login')
         return
+    if not strict_web_enabled():
+        return {"error": "payment_oauth_unavailable"}
     if not ZALO_APP_ID or not REDIRECT_URI:
         frappe.throw('Chưa cấu hình tài khoản Zalo.')
 
@@ -114,15 +117,14 @@ def payment_request(session = None):
         from food_order_app.lunch_extensions.vote_auth import begin_vote_oauth, is_vote_oauth_origin
 
         oauth_state = "payment_request"
-        if strict_web_enabled():
-            origin = production_origin()
-            if not origin or not REDIRECT_URI.startswith("/") or REDIRECT_URI.startswith("//"):
-                return {"error": "payment_oauth_unavailable"}
-            if not is_vote_oauth_origin(origin):
-                frappe.local.response.update(type="redirect", location=origin + "/api/method/food_order_app.api.payment_request")
-                return
-            redirect_uri = origin + REDIRECT_URI
-            oauth_state = begin_vote_oauth(oauth_state)
+        origin = production_origin()
+        if not origin or not REDIRECT_URI.startswith("/") or REDIRECT_URI.startswith("//"):
+            return {"error": "payment_oauth_unavailable"}
+        if not is_vote_oauth_origin(origin):
+            frappe.local.response.update(type="redirect", location=origin + "/api/method/food_order_app.api.payment_request")
+            return
+        redirect_uri = origin + REDIRECT_URI
+        oauth_state = begin_vote_oauth(oauth_state)
         encoded_redirect_uri = quote_plus(redirect_uri)
         oauth_url = (
             f"https://oauth.zaloapp.com/v4/permission?"
@@ -154,7 +156,7 @@ def start_conference_vote(conference=None, view=None):
 
     from food_order_app.conference import access
     from food_order_app.conference.demo import demo_site
-    from food_order_app.lunch_extensions.vote_auth import begin_vote_oauth, is_vote_oauth_origin, vote_oauth_origin
+    from food_order_app.lunch_extensions.vote_auth import begin_vote_oauth, is_vote_oauth_origin
 
     if conference and not frappe.db.exists("Meal Conference", conference):
         frappe.throw("Không tìm thấy hội nghị.")
@@ -163,7 +165,9 @@ def start_conference_vote(conference=None, view=None):
         return access.redirect(destination)
     if demo_site():
         return access.redirect(destination)
-    origin = production_origin() if strict_web_enabled() else vote_oauth_origin(BASE_URL)
+    if not strict_web_enabled():
+        frappe.throw("Chưa cấu hình xác thực Vote bảo mật cho hội nghị.", frappe.PermissionError)
+    origin = production_origin()
     if not (origin and ZALO_APP_ID and REDIRECT_URI and REDIRECT_URI.startswith("/") and not REDIRECT_URI.startswith("//")):
         frappe.throw("Chưa cấu hình xác thực Zalo cho hội nghị.")
     if not is_vote_oauth_origin(origin):
@@ -190,23 +194,20 @@ def zalo_callback(code=None, state=None):
             log("ERROR | Missing OAuth code")
             return {"error": "missing_code"}
 
-        from food_order_app.lunch_extensions.feature_flags import lunch_extensions_enabled
         from food_order_app.lunch_extensions.vote_auth import (
             OAUTH_STATE_PREFIX,
             consume_vote_oauth,
             establish_from_legacy_callback,
-            vote_oauth_origin,
         )
 
-        vote_origin = None
         verified = strict_web_enabled()
-        if verified and not (state or "").startswith(OAUTH_STATE_PREFIX):
+        if not verified:
+            return {"error": "vote_oauth_unavailable"}
+        if not (state or "").startswith(OAUTH_STATE_PREFIX):
             return {"error": "invalid_vote_state"}
         conference_state = (state or "").startswith(OAUTH_STATE_PREFIX + "conference:")
         if (state or "").startswith(OAUTH_STATE_PREFIX):
-            vote_origin = (production_origin() if verified else
-                           vote_oauth_origin(BASE_URL) if conference_state or lunch_extensions_enabled() else None)
-            state = consume_vote_oauth(state, vote_origin)
+            state = consume_vote_oauth(state, production_origin())
             if not state:
                 return {"error": "invalid_vote_state"}
         
@@ -361,34 +362,16 @@ def zalo_callback(code=None, state=None):
 
         # STEP 6: REDIRECT
 
-        if verified:
-            from urllib.parse import urlencode
-            from food_order_app.conference import access
+        from urllib.parse import urlencode
+        from food_order_app.conference import access
 
-            if state == "payment_request":
-                establish_from_legacy_callback(None, user, payment=True)
-                return access.redirect("/payment")
-            if not frappe.db.exists("Lunch Session", state):
-                return {"error": "invalid_vote_session"}
-            establish_from_legacy_callback(state, user)
-            return access.redirect("/vote?" + urlencode({"session": state}))
-
-        PRODUCTION_DOMAIN = BASE_URL or get_url()
         if state == "payment_request":
-            final_url = f"{PRODUCTION_DOMAIN}/payment?zalo_id={zalo_id}"
-        else:
-            if vote_origin:
-                try:
-                    establish_from_legacy_callback(state, user)
-                except Exception:
-                    frappe.db.rollback()
-                    frappe.log_error(frappe.get_traceback(), "Vote extension session after legacy callback")
-            final_url = f"{vote_origin or PRODUCTION_DOMAIN}/vote?session={state or ''}&zalo_id={zalo_id}"
-
-        frappe.local.response["type"] = "redirect"
-        frappe.local.response["location"] = final_url
-
-        return
+            establish_from_legacy_callback(None, user, payment=True)
+            return access.redirect("/payment")
+        if not frappe.db.exists("Lunch Session", state):
+            return {"error": "invalid_vote_session"}
+        establish_from_legacy_callback(state, user)
+        return access.redirect("/vote?" + urlencode({"session": state}))
 
     except Exception as e:
         log(f"FATAL ERROR | {str(e)}")

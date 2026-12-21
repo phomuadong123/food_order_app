@@ -49,8 +49,10 @@ services:
     environment:
       PYTHONPATH: /home/frappe/frappe-bench/apps/food_order_app
       LUNCH_EXTENSIONS_ENABLED: 'on'
-      VPTUTQ_LOCAL_CONFERENCE_DEMO: '1'
-      VPTUTQ_PRESENTATION: '1'
+      # Opt-in aids for the isolated localhost QA site.  demo.py separately
+      # requires vptutq.localhost and vptutq_demo before either can take effect.
+      VPTUTQ_LOCAL_CONFERENCE_DEMO: ${VPTUTQ_LOCAL_CONFERENCE_DEMO:-0}
+      VPTUTQ_PRESENTATION: ${VPTUTQ_PRESENTATION:-0}
   frontend:
     <<: *app
     networks: [private, web]
