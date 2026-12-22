@@ -70,13 +70,19 @@ def submit_user_supplement(page: Page) -> None:
     expect(page.locator("#lunch-extension-user-request-status")).to_contain_text("chờ duyệt", timeout=15_000)
 
 
-def submit_user_cancellation(page: Page) -> None:
+def submit_user_cancellation(page: Page, screenshots: Path | None = None) -> None:
     status = page.locator("#lunch-extension-user-request-status")
     if status.count() and "chờ duyệt" in status.inner_text().lower():
         return
     page.get_by_test_id("open-cancellation-request").click()
     form = page.get_by_test_id("user-cancellation")
     form.wait_for(state="visible", timeout=15_000)
+    if screenshots:
+        page.screenshot(path=str(screenshots / "03a-user-cancellation-open-mobile.png"), full_page=True)
+    current_dialog(page).get_by_role("button", name="Gửi yêu cầu hủy", exact=True).click()
+    expect(form.locator(".lunch-extension-inline-error")).to_be_visible(timeout=15_000)
+    if screenshots:
+        page.screenshot(path=str(screenshots / "03b-user-cancellation-validation-mobile.png"), full_page=True)
     form.locator("input[type='checkbox']").first.check()
     form.get_by_test_id("user-cancellation-reason").fill("QA E2E: từ chối có lý do")
     current_dialog(page).get_by_role("button", name="Gửi yêu cầu hủy", exact=True).click()
@@ -191,7 +197,7 @@ def main() -> int:
             supplement_page.screenshot(path=str(screenshots / "02-user-supplement-approved.png"), full_page=True)
 
             cancellation_page.reload(wait_until="domcontentloaded")
-            submit_user_cancellation(cancellation_page)
+            submit_user_cancellation(cancellation_page, screenshots)
             cancellation_page.screenshot(path=str(screenshots / "03-user-cancellation-pending-mobile.png"), full_page=True)
             decide_pending(kitchen_page, kind="cancellation", decision="reject")
             cancellation_page.reload(wait_until="domcontentloaded")

@@ -82,9 +82,11 @@ def run(browser, links):
             customer.get_by_role("button", name="Gửi yêu cầu nạp tiền").click()
             expect(customer.locator("#wallet-status")).to_have_text("Đã gửi yêu cầu nạp tiền.")
             office.reload()
-            office.on("dialog", lambda dialog: dialog.accept()) if amount == 16000 else None
             pending = office.locator("#wallet-requests tr").filter(has_text=f"{amount // 1000}.000").filter(has_text="Chờ duyệt")
             pending.first.get_by_role("button", name=label, exact=True).click()
+            confirmation = office.locator(".vpt-confirm-dialog[open]")
+            confirmation.wait_for(state="visible", timeout=15_000)
+            confirmation.get_by_role("button", name=label, exact=True).click()
             expect(office.locator("#wallet-status")).to_have_text("Đã cập nhật yêu cầu.")
             customer.reload()
             expect(customer.locator("#wallet-requests tr").filter(has_text=f"{amount // 1000}.000").first).to_contain_text(state)

@@ -622,7 +622,11 @@
 		if (!error) {
 			error = textNode("span", "", "lunch-extension-inline-error");
 			error.setAttribute("role", "alert");
-			anchor.appendChild(error);
+			// A long order picker has its own scroll area.  Showing its validation
+			// before the choices keeps the explanation visible when focus returns
+			// to the first checkbox on a phone.
+			if (anchor.matches?.(".lunch-extension-user-orders, .lunch-extension-orders")) anchor.prepend(error);
+			else anchor.appendChild(error);
 		}
 		anchor.classList.add("is-invalid");
 		if (control) {

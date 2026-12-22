@@ -92,6 +92,9 @@ body { background: #f5f7f6; color: #202925; }
 .vpt-callout { padding: 10px 12px; background: #e4efe9; }
 .vpt-error, #vpt-status[data-error] { color: #a32329; }
 .vpt-error:empty, #vpt-status:empty { display: none; }
+.vpt-field-error { flex: 1 1 100%; margin: 0; color: #a32329; font-size: 13px; font-weight: 650; }
+.vpt-field-error:empty { display: none; }
+.vpt-main input[aria-invalid="true"] { border-color: #a32329; box-shadow: 0 0 0 1px #a32329; }
 #vpt-status:not([data-error]) { color: #285947; }
 @media (max-width: 600px) {
   .vpt-wrap { padding-inline: 13px; }

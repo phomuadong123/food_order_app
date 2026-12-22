@@ -12,7 +12,8 @@
     <p id="wallet-status" role="status"></p>
     <p id="wallet-balance"></p>
     <form id="wallet-credit" class="vpt-actions" hidden>
-      <label>Số tiền nạp (đồng) <input name="amount" type="number" min="1000" max="1000000" step="1000" required></label>
+      <label>Số tiền nạp (đồng) <input name="amount" type="number" min="1000" max="1000000" step="1000" required aria-describedby="wallet-amount-error"></label>
+      <p id="wallet-amount-error" class="vpt-field-error" role="alert"></p>
       <button class="vpt-primary">Gửi yêu cầu nạp tiền</button>
     </form>
     <h2>Yêu cầu nạp tiền</h2>
@@ -22,5 +23,6 @@
   </main>
   <footer class="vpt-footer"><div class="vpt-wrap">{% for line in brand.copyright_lines %}<p class="copyright">{{ line }}</p>{% endfor %}</div></footer>
 </div>
-<script defer src="/assets/food_order_app/js/demo_payment.js?v=2"></script>
+<script src="/assets/food_order_app/js/vptutq_confirm.js?v={{ frappe.utils.generate_hash(8) }}"></script>
+<script defer src="/assets/food_order_app/js/demo_payment.js?v=3"></script>
 {% endblock %}

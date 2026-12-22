@@ -154,3 +154,29 @@ body:has(.vpt-brand, .vnpt-header-main) { background: var(--vpt-paper); color: v
 :is(.vote-btn, .wallet-summary-action, .quantity-wrapper input):focus-visible {
     outline: 2px solid var(--vpt-brand-deep); outline-offset: 3px;
 }
+
+/* Shared public-web confirmation: it never targets Frappe Desk dialogs. */
+.vpt-confirm-dialog {
+    width: min(calc(100vw - 32px), 500px); max-height: calc(100dvh - 32px);
+    margin: auto; padding: 0; border: 1px solid var(--vpt-line); border-radius: 12px;
+    color: var(--vpt-ink); background: #fff; box-shadow: 0 18px 48px #17130c4d;
+}
+.vpt-confirm-dialog::backdrop { background: #202832a6; }
+.vpt-confirm-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 16px; border-bottom: 1px solid var(--vpt-line); }
+.vpt-confirm-head h2 { margin: 0; color: var(--vpt-ink); font-size: 19px; line-height: 1.35; }
+.vpt-confirm-close { width: 40px; min-height: 40px; border: 1px solid var(--vpt-line); border-radius: 8px; background: #fff; color: var(--vpt-slate); cursor: pointer; font: inherit; font-size: 24px; line-height: 1; }
+.vpt-confirm-message { margin: 0; padding: 18px 16px; color: var(--vpt-muted); font-size: 15px; line-height: 1.55; overflow-wrap: anywhere; }
+.vpt-confirm-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--vpt-line); }
+.vpt-confirm-actions button { min-height: 42px; border: 1px solid var(--vpt-line); border-radius: 8px; padding: 8px 13px; cursor: pointer; font: inherit; font-weight: 700; }
+.vpt-confirm-cancel { background: #fff; color: var(--vpt-slate); }
+.vpt-confirm-approve { background: var(--vpt-brand-red); border-color: var(--vpt-brand-red) !important; color: #fff; }
+.vpt-confirm-approve.is-success { background: var(--vpt-success); border-color: var(--vpt-success) !important; }
+.vpt-confirm-close:hover, .vpt-confirm-cancel:hover { background: var(--vpt-slate-soft); }
+.vpt-confirm-approve:hover { background: var(--vpt-brand-deep); }
+.vpt-confirm-approve.is-success:hover { background: #1c533c; }
+.vpt-confirm-dialog button:focus-visible { outline: 2px solid var(--vpt-brand-deep); outline-offset: 3px; }
+@media (max-width: 480px) {
+    .vpt-confirm-dialog { width: calc(100vw - 16px); max-height: calc(100dvh - 16px); }
+    .vpt-confirm-head, .vpt-confirm-message, .vpt-confirm-actions { padding-inline: 12px; }
+    .vpt-confirm-actions > button { flex: 1 1 130px; }
+}
