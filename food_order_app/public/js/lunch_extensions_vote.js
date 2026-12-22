@@ -26,12 +26,26 @@
 		return document.cookie.split(";").map((part) => part.trim()).find((part) => part.startsWith(prefix))?.slice(prefix.length) || null;
 	}
 
+	function frappeCsrfToken() {
+		const token = window.frappe?.csrf_token;
+		const value = typeof token === "string" ? token.trim() : "";
+		return value && value !== "None" ? value : null;
+	}
+
+	function extensionHeaders(headers) {
+		// Frappe validates same-origin POSTs made from an authenticated Desk/web
+		// session. The Zalo-only Guest flow legitimately has no Frappe token, so
+		// never publish the ``None`` sentinel or an empty header.
+		const csrf = frappeCsrfToken();
+		return csrf ? { ...headers, "X-Frappe-CSRF-Token": csrf } : headers;
+	}
+
 	function call(method, args) {
 		// The token is readable only for the double-submit CSRF proof. Identity
 		// stays in the separate HttpOnly lunch_vote_auth cookie and no URL Zalo
 		// identifier is ever sent to extension APIs.
 		const csrf = voteCsrfToken();
-		const headers = csrf ? { "X-Lunch-Vote-CSRF": decodeURIComponent(csrf) } : {};
+		const headers = extensionHeaders(csrf ? { "X-Lunch-Vote-CSRF": decodeURIComponent(csrf) } : {});
 		// Frappe's form parser accepts JSON strings for structured arguments.
 		// jQuery otherwise serializes arrays as ``field[]`` which is not the
 		// extension API contract for selected Lunch Orders.
@@ -55,7 +69,16 @@
 				}).done((response) => resolve(response.message)).fail((xhr) => reject(xhr));
 			});
 		}
-		return frappe.call(method, args, undefined, headers).then((response) => response.message);
+		return fetch(`/api/method/${method}`, {
+			method: "POST",
+			credentials: "same-origin",
+			headers: { ...headers, "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" },
+			body: new URLSearchParams(requestData),
+		}).then(async (response) => {
+			const payload = await response.json();
+			if (!response.ok) throw payload;
+			return payload.message;
+		});
 	}
 
 	function textNode(tag, value, className) {
