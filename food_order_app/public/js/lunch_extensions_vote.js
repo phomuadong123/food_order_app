@@ -24,6 +24,51 @@
 		return document.cookie.split(";").map((part) => part.trim()).find((part) => part.startsWith(prefix))?.slice(prefix.length) || null;
 	}
 
+	function httpBootstrapCsrfToken() {
+		const prefix = "lunch_vote_bootstrap_csrf=";
+		return document.cookie.split(";").map((part) => part.trim()).find((part) => part.startsWith(prefix))?.slice(prefix.length) || null;
+	}
+
+	async function completeHttpVoteHandoff() {
+		const fragment = new URLSearchParams(window.location.hash.slice(1));
+		const handoff = fragment.get("lunch_vote_handoff");
+		if (!handoff) return false;
+
+		// A fragment is never sent in the initial HTTP request. Remove it before
+		// the POST so it cannot survive in browser history after receipt.
+		window.history.replaceState(window.history.state, "", `${window.location.pathname}${window.location.search}`);
+		const csrf = httpBootstrapCsrfToken();
+		if (!csrf) return false;
+		const headers = { "X-Lunch-Vote-Bootstrap-CSRF": decodeURIComponent(csrf) };
+		let response;
+		if (window.$ && $.ajax) {
+			response = await new Promise((resolve, reject) => {
+				$.ajax({
+					url: "/api/method/food_order_app.lunch_extensions.vote_auth.complete_http_vote_handoff",
+					type: "POST",
+					data: { handoff },
+					headers,
+					dataType: "json",
+				}).done(resolve).fail(reject);
+			});
+		} else {
+			const request = await fetch(
+				"/api/method/food_order_app.lunch_extensions.vote_auth.complete_http_vote_handoff",
+				{
+					method: "POST",
+					credentials: "same-origin",
+					headers: { ...headers, "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" },
+					body: new URLSearchParams({ handoff }),
+				}
+			);
+			if (!request.ok) throw new Error("HTTP Vote handoff rejected");
+			response = await request.json();
+		}
+		if (!response?.message?.success) return false;
+		window.location.replace(`${window.location.pathname}${window.location.search}`);
+		return true;
+	}
+
 	function call(method, args) {
 		// The token is readable only for the double-submit CSRF proof. Identity
 		// stays in the separate HttpOnly lunch_vote_auth cookie and no URL Zalo
@@ -2133,6 +2178,17 @@
 		}
 	}
 
-	if (window.frappe && frappe.ready) frappe.ready(mount);
-	else document.addEventListener("DOMContentLoaded", mount);
+	async function bootstrapMount() {
+		try {
+			if (await completeHttpVoteHandoff()) return;
+		} catch (error) {
+			// The handoff is intentionally silent: no secret is written to the
+			// console and legacy Vote remains usable when an expired handoff is
+			// rejected. The user can restart the unchanged Zalo entry flow.
+		}
+		await mount();
+	}
+
+	if (window.frappe && frappe.ready) frappe.ready(() => { void bootstrapMount(); });
+	else document.addEventListener("DOMContentLoaded", () => { void bootstrapMount(); });
 })();
