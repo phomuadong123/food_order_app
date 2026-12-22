@@ -49,8 +49,12 @@ def start_vote(session = None):
 
         from urllib.parse import quote_plus, urlencode
 
-        from food_order_app.lunch_extensions.feature_flags import lunch_extensions_enabled
+        from food_order_app.lunch_extensions.feature_flags import (
+            lunch_extensions_enabled,
+            lunch_extensions_http_auth_origin,
+        )
         from food_order_app.lunch_extensions.vote_auth import (
+            begin_http_vote_oauth,
             begin_vote_oauth,
             is_vote_oauth_origin,
             vote_oauth_origin,
@@ -66,6 +70,16 @@ def start_vote(session = None):
                 return
             redirect_uri = f"{origin}{REDIRECT_URI}"
             oauth_state = begin_vote_oauth(session)
+        elif lunch_extensions_enabled() and lunch_extensions_http_auth_origin():
+            # The registered Zalo callback remains the legacy callback.  The
+            # explicit HTTP mode only creates a server-side state/binding for
+            # the extension after that callback verifies the Zalo profile.
+            try:
+                oauth_state = begin_http_vote_oauth(session)
+            except frappe.PermissionError:
+                # A request at an unconfigured host cannot receive extension
+                # authority, but must retain the unchanged legacy Vote flow.
+                pass
         encoded_redirect_uri = quote_plus(redirect_uri)
 
         oauth_url = (
@@ -138,13 +152,22 @@ def zalo_callback(code=None, state=None):
         from food_order_app.lunch_extensions.feature_flags import lunch_extensions_enabled
         from food_order_app.lunch_extensions.vote_auth import (
             OAUTH_STATE_PREFIX,
+            inspect_http_vote_oauth_state,
+            is_http_vote_oauth_state,
             consume_vote_oauth,
             establish_from_legacy_callback,
+            prepare_http_vote_handoff,
             vote_oauth_origin,
         )
 
         vote_origin = None
-        if (state or "").startswith(OAUTH_STATE_PREFIX):
+        http_vote_state = None
+        if is_http_vote_oauth_state(state):
+            http_vote_state = state
+            state = inspect_http_vote_oauth_state(state)
+            if not state:
+                return {"error": "invalid_vote_state"}
+        elif (state or "").startswith(OAUTH_STATE_PREFIX):
             vote_origin = vote_oauth_origin(BASE_URL) if lunch_extensions_enabled() else None
             state = consume_vote_oauth(state, vote_origin)
             if not state:
@@ -167,7 +190,9 @@ def zalo_callback(code=None, state=None):
                 timeout=15
             )
             token_json = token_res.json()
-            log(f"STEP 1 RAW RESPONSE | {token_json}")
+            # Never write OAuth token responses to logs.  The old log exposed
+            # bearer material while adding no operational value.
+            log("STEP 1 TOKEN RESPONSE RECEIVED")
 
         except Exception as e:
             log(f"STEP 1 FAILED | {str(e)}")
@@ -297,13 +322,36 @@ def zalo_callback(code=None, state=None):
         if state == "payment_request":
             final_url = f"{PRODUCTION_DOMAIN}/payment?zalo_id={zalo_id}"
         else:
-            if vote_origin:
+            if http_vote_state:
+                # A handoff is possible only after this callback obtained the
+                # trusted Zalo profile and resolved its server-side map row.
+                # The one-time secret is placed in a URL fragment below, never
+                # in the query string or a log message.
+                from food_order_app.lunch_extensions.feature_flags import lunch_extensions_http_auth_origin
+                from urllib.parse import quote, urlencode
+
+                http_origin = lunch_extensions_http_auth_origin()
+                handoff = None
+                if http_origin:
+                    try:
+                        handoff = prepare_http_vote_handoff(http_vote_state, user)
+                    except Exception:
+                        frappe.db.rollback()
+                        frappe.log_error(frappe.get_traceback(), "Vote extension HTTP handoff")
+                target_origin = http_origin or PRODUCTION_DOMAIN
+                query = urlencode({"session": state or "", "zalo_id": zalo_id})
+                final_url = f"{target_origin}/vote?{query}"
+                if handoff:
+                    final_url += f"#lunch_vote_handoff={quote(handoff['handoff'], safe='')}"
+            elif vote_origin:
                 try:
                     establish_from_legacy_callback(state, user)
                 except Exception:
                     frappe.db.rollback()
                     frappe.log_error(frappe.get_traceback(), "Vote extension session after legacy callback")
-            final_url = f"{vote_origin or PRODUCTION_DOMAIN}/vote?session={state or ''}&zalo_id={zalo_id}"
+                final_url = f"{vote_origin}/vote?session={state or ''}&zalo_id={zalo_id}"
+            else:
+                final_url = f"{PRODUCTION_DOMAIN}/vote?session={state or ''}&zalo_id={zalo_id}"
 
         frappe.local.response["type"] = "redirect"
         frappe.local.response["location"] = final_url
