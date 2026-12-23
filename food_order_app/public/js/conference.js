@@ -136,13 +136,18 @@
         return data;
     }
 
-    function table(headers, rows) {
-        const head = el("thead", {}, el("tr", {}, headers.map(label => el("th", { scope: "col" }, label))));
-        const body = el("tbody");
-        body.replaceChildren(...(rows.length ? rows.map(row => el("tr", {}, row.map(value => el("td", {},
-            value == null || value === "" ? "—" : value))))
-            : [el("tr", {}, el("td", { colspan: headers.length }, "Không có dữ liệu phù hợp."))]));
-        return el("div", { class: "vpt-table", tabindex: "0", "aria-label": "Bảng dữ liệu" }, el("table", {}, head, body));
+    function table(headers, rows, totals) {
+        const isNumeric = headers.map((label, i) => rows.some(row => typeof row[i] === "number")
+            || typeof totals?.[i] === "number");
+        const cell = (tag, value, i, attributes = {}) => el(tag, {
+            ...attributes, class: isNumeric[i] ? "vpt-number" : undefined,
+        }, value == null || value === "" ? "—" : value);
+        const head = el("thead", {}, el("tr", {}, headers.map((label, i) => el("th", { scope: "col", class: isNumeric[i] ? "vpt-number" : undefined }, label))));
+        const body = el("tbody", {}, rows.length ? rows.map(row => el("tr", {}, row.map((value, i) => cell("td", value, i))))
+            : el("tr", {}, el("td", { colspan: headers.length }, "Không có dữ liệu phù hợp.")));
+        const foot = totals ? el("tfoot", {}, el("tr", {}, totals.map((value, i) => i === 0
+            ? cell("th", value, i, { scope: "row" }) : el("td", { class: isNumeric[i] ? "vpt-number" : undefined }, value)))) : null;
+        return el("div", { class: "vpt-table", tabindex: "0", "aria-label": "Bảng dữ liệu" }, el("table", {}, head, body, foot));
     }
 
     function paginate(rows, render, size = 12) {
@@ -171,11 +176,62 @@
             el("div", {}, el("dt", {}, label), el("dd", {}, value))));
     }
 
+    let closeActionList = null;
+
     function menu(label, ...items) {
         const available = items.filter(Boolean);
         if (!available.length) return null;
-        return el("details", { class: "vpt-menu" }, el("summary", {}, label),
-            el("div", { class: "vpt-menu-items" }, available));
+        const trigger = el("summary", {}, label);
+        const panel = el("div", { class: "vpt-menu-items" }, available);
+        const list = el("details", { class: "vpt-menu" }, trigger, panel);
+        const nativePopover = typeof panel.showPopover === "function";
+        if (nativePopover) panel.setAttribute("popover", "manual");
+        let listeners;
+        const close = () => { list.open = false; };
+        list.addEventListener("toggle", () => {
+            listeners?.abort();
+            if (!list.open) {
+                if (nativePopover && panel.matches(":popover-open")) panel.hidePopover();
+                if (closeActionList === close) closeActionList = null;
+                return;
+            }
+            if (closeActionList !== close) closeActionList?.();
+            closeActionList = close;
+            if (nativePopover && !panel.matches(":popover-open")) panel.showPopover();
+            listeners = new AbortController();
+            const options = { signal: listeners.signal };
+            const position = () => {
+                const anchor = trigger.getBoundingClientRect();
+                const width = document.documentElement.clientWidth, height = window.innerHeight;
+                const table = list.closest(".vpt-table")?.getBoundingClientRect();
+                if (!list.isConnected || anchor.bottom < 0 || anchor.top > height ||
+                    (table && (anchor.right <= table.left || anchor.left >= table.right))) { close(); return; }
+                const spaceBelow = height - anchor.bottom - 12, spaceAbove = anchor.top - 12;
+                const above = panel.scrollHeight > spaceBelow && spaceAbove > spaceBelow;
+                panel.style.maxHeight = Math.max(44, above ? spaceAbove : spaceBelow) + "px";
+                const rect = panel.getBoundingClientRect();
+                panel.style.left = Math.max(8, Math.min(anchor.right - rect.width, width - rect.width - 8)) + "px";
+                panel.style.top = Math.max(8, above ? anchor.top - rect.height - 4 : anchor.bottom + 4) + "px";
+            };
+            position();
+            window.addEventListener("resize", position, options);
+            document.addEventListener("scroll", position, { ...options, capture: true, passive: true });
+            document.addEventListener("pointerdown", e => { if (!list.contains(e.target)) close(); }, options);
+            document.addEventListener("focusin", e => { if (!list.contains(e.target)) close(); }, options);
+            document.addEventListener("keydown", e => {
+                if (e.key === "Escape") { e.preventDefault(); close(); trigger.focus(); }
+            }, options);
+        });
+        panel.addEventListener("click", e => { if (e.target.closest("a,button")) close(); });
+        return list;
+    }
+
+    function conferenceState(value) {
+        const kind = {
+            "Đang lấy ý kiến": "open", "Hết hạn lấy ý kiến": "expired", "Chưa đến giờ đăng ký": "upcoming",
+            "Đã chốt": "finalized", "Hoàn thành": "completed", "Đã huỷ": "cancelled", "Bản nháp": "draft",
+        }[value] || "draft";
+        return el("span", { class: "vpt-state", "data-conference-state": kind }, display(value));
     }
 
     function modal(title, elements, submit, label = "Lưu") {
@@ -260,7 +316,7 @@
                 && [...Object.values(row), agencyNames.get(row.agency)].join(" ").toLocaleLowerCase("vi").includes(query));
             const headers = kind === "guest" ? ["Mã", "Họ và tên", "Chức vụ", "Cơ quan", "Điện thoại", "Zalo", "Trạng thái"]
                 : ["Mã", "Tên cơ quan", "Tên viết tắt", "Trạng thái"];
-            if (!agencyDemo) headers.push("");
+            if (!agencyDemo) headers.push("Thao tác");
             results.replaceChildren(paginate(shown, page => table(headers, page.map(row => [
                 ...(kind === "guest" ? [row.guest_code, row.full_name, row.position, agencyNames.get(row.agency),
                     row.phone, row.zalo_verified ? "Đã xác minh" : "Chưa xác minh"]
@@ -335,10 +391,10 @@
                 && (!from || row.starts_on.slice(0, 10) >= from) && (!to || row.starts_on.slice(0, 10) <= to)
                 && textMatches([row.conference_name], search.value));
             results.replaceChildren(paginate(selected, page => table(
-                ["Hội nghị", "Trạng thái", "Hạn đăng ký", "Khách đã phản hồi", "Số bữa", ""],
+                ["Hội nghị", "Trạng thái", "Hạn đăng ký", "Khách đã phản hồi", "Số bữa", "Thao tác"],
                 page.map(row => [el("div", { class: "vpt-row-title" },
                     el("a", { href: row.vote_url }, row.conference_name), el("small", {}, datetime(row.starts_on))),
-                    el("span", { class: "vpt-state" }, display(row.status)), datetime(row.deadline),
+                    conferenceState(row.status), datetime(row.deadline),
                     `${row.replied}/${row.invited}`, row.meal_count, menu("Thao tác", copyTracking(row.tracking_url))]))));
         }
         for (const control of [search, state, start, end]) control.addEventListener("input", draw);
@@ -346,7 +402,8 @@
         content.replaceChildren(heading("Quản lý cơm hội nghị", content.dataset.office === "1"
             ? button("Tạo phiên đăng ký", () => conferenceForm(), { class: "vpt-primary" }) : null,
             excel("Xuất Excel", "conferences")),
-        el("div", { class: "vpt-filters" }, search, state, start, end), results);
+        el("div", { class: "vpt-filters vpt-report-filters" },
+            el("label", {}, "Tên hội nghị", search), el("label", {}, "Trạng thái", state), start, end), results);
     }
 
     function answerFields(meals, responses, editable = true) {
@@ -650,7 +707,7 @@
         const [conferences, options] = await Promise.all([api("conferences"), api("service_plan", { forecast: service })]);
         const state = ["Dự kiến", "Chờ phục vụ", "Đang chuẩn bị", "Đã phục vụ"];
         const today = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date());
-        const controls = el("form", { class: "vpt-filters" },
+        const controls = el("form", { class: "vpt-filters vpt-report-filters" },
             field(["start", "Từ ngày", "date"], service ? today : ""),
             field(["end", "Đến ngày", "date"]),
             !service ? field(["kind", "Loại cơm", [["", "Tất cả"], ["daily", "Cơm hằng ngày"], ["conference", "Cơm hội nghị"]]]) : null,
@@ -675,7 +732,7 @@
                     ["Bữa ăn", rows.length], ["Suất đã chốt", total("quantity", confirmed)],
                     ["Bữa đã phục vụ", confirmed.filter(row => row.status === "Đã phục vụ").length + "/" + confirmed.length],
                 ]), paginate(rows, page => table(
-                    ["Hội nghị", "Ngày ăn", "Bữa", "Địa điểm", "Số suất", "Phụ trách", "Trạng thái", ""],
+                    ["Hội nghị", "Ngày ăn", "Bữa", "Địa điểm", "Số suất", "Phụ trách", "Trạng thái", "Thao tác"],
                     page.map(row => [
                         el("a", { href: conferenceUrl(row.conference) }, row.conference_name), date(row.meal_date),
                         row.meal_period, row.venue, row.quantity + (row.forecast ? " dự kiến" : " đã chốt"),
@@ -697,13 +754,13 @@
                     ["Cơm hằng ngày", total("daily")], ["Cơm hội nghị đã chốt", total("conference")],
                     ["Tổng cần phục vụ", total("total")],
                 ]), paginate(rows, page => table(
-                    ["Ngày", ...(filters.breakdown ? ["Bữa ăn"] : []), "Cơm hằng ngày", "Cơm hội nghị đã chốt", "Tổng cần phục vụ", ""],
+                    ["Ngày", ...(filters.breakdown ? ["Bữa ăn"] : []), "Cơm hằng ngày", "Cơm hội nghị đã chốt", "Tổng cần phục vụ", "Thao tác"],
                     page.map(row => [
                         date(row.date), ...(filters.breakdown ? [row.period] : []), row.daily, row.conference, row.total,
                         Object.keys(row.conferences).length ? button("Xem hội nghị", () => modal("Hội nghị trong báo cáo",
                             el("ul", {}, Object.entries(row.conferences).map(([name, title]) =>
                                 el("li", {}, el("a", { href: conferenceUrl(name) }, title)))))) : null,
-                    ]).concat([["Tổng cộng", ...(filters.breakdown ? [""] : []), total("daily"), total("conference"), total("total"), ""]]))));
+                    ]), ["Tổng cộng", ...(filters.breakdown ? [""] : []), total("daily"), total("conference"), total("total"), ""])));
             }
         }
         async function load(filters) {
@@ -818,7 +875,8 @@
             el("div", { class: "vpt-actions" }, count, boxes.length > 1 ? toggle : null));
         form.append(errorMessage, el("div", { class: "vpt-actions vpt-registration-actions" }, save, decline));
         update();
-        return el("div", { class: "vpt-guest" }, el("h2", {}, "Chọn bữa ăn"), form, record);
+        return el("div", { class: "vpt-guest" },
+            el("section", { class: "vpt-register-choice" }, el("h2", {}, "Chọn bữa ăn"), form), record);
     }
 
     async function guestPage() {
@@ -852,7 +910,7 @@
         const definitionList = rows => el("dl", { class: "vpt-vote-details" }, rows.filter(([, value]) => value)
             .map(([label, value]) => el("div", {}, el("dt", {}, label), el("dd", {}, value))));
         guest.replaceChildren(el("h1", {}, data.conference_name),
-            el("span", { class: "vpt-state" }, display(data.status)), definitionList(meta),
+            conferenceState(data.status), definitionList(meta),
             details.length ? el("details", { class: "vpt-disclosure" }, el("summary", {}, "Thông tin hội nghị"),
                 definitionList(details)) : null);
         if (data.invited) registration.replaceChildren(registrationForm(data));

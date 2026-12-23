@@ -2,10 +2,10 @@
 {% set title = 'Đăng ký cơm hội nghị | ' ~ brand.unit %}
 {% block navbar %}{% endblock %}
 {% block content %}
-<link rel="stylesheet" href="/assets/food_order_app/css/conference.css">
+<link rel="stylesheet" href="/assets/food_order_app/css/conference.css?v=2">
 <meta name="referrer" content="no-referrer">
 <meta name="vpt-csrf" content="{{ csrf_token | e }}">
-<div class="vpt-shell">
+<div class="vpt-shell vpt-conference">
 {% include "templates/includes/vptutq_header.html" %}
 <main class="vpt-wrap vpt-main">
   <p id="vpt-status" role="status" aria-live="polite">Đang mở thông tin hội nghị…</p>
@@ -19,6 +19,6 @@
 </main>
 <footer class="vpt-footer"><div class="vpt-wrap">{% for line in brand.copyright_lines %}<p class="copyright">{{ line }}</p>{% endfor %}</div></footer>
 </div>
-<script defer src="/assets/food_order_app/js/conference.js?v=3"></script>
+<script defer src="/assets/food_order_app/js/conference.js?v=4"></script>
 {% endblock %}
 {% block footer %}{% endblock %}
