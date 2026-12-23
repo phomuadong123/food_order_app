@@ -486,7 +486,7 @@
 			});
 		};
 		document.body.appendChild(dock);
-		setState(savedState === "closed" ? "closed" : savedState === "true" ? "expanded" : "summary");
+		setState(savedState === "true" ? "expanded" : savedState === "false" ? "summary" : "closed");
 		placeViewportDock();
 		window.addEventListener("resize", schedulePlacement, { passive: true });
 		window.addEventListener("scroll", schedulePlacement, { passive: true, capture: true });
