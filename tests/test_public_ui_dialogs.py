@@ -84,6 +84,14 @@ class PublicUiDialogTests(unittest.TestCase):
         self.assertIn("Hoàn tác thao tác", payment)
         self.assertIn("Điều chỉnh bổ sung theo yêu cầu đã duyệt.", payment)
 
+    def test_manager_history_scrolls_without_squeezing_the_decision_columns(self):
+        css = source("public/css/lunch_extensions_vote.css")
+        extension = source("public/js/lunch_extensions_vote.js")
+        self.assertIn(".lunch-extension-history-decisions .lunch-extension-detail-table { min-width:", css)
+        self.assertIn(".lunch-extension-history-section .lunch-extension-detail-table :is(th, td) { overflow-wrap: normal; word-break: normal;", css)
+        self.assertIn('wrap.setAttribute("aria-label", heading.textContent)', extension)
+        self.assertIn("wrap.tabIndex = 0;", extension)
+
     def test_long_cancellation_picker_keeps_validation_at_the_visible_start(self):
         extension = source("public/js/lunch_extensions_vote.js")
         self.assertIn('anchor.matches?.(".lunch-extension-user-orders, .lunch-extension-orders")', extension)

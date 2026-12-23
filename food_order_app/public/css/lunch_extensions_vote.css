@@ -227,6 +227,12 @@ body.lunch-extension-modal-open .lunch-extension-stats-dock { visibility: hidden
 .lunch-extension-history-decisions :is(th, td)[data-label="Thao tác"] { overflow-wrap: normal; }
 .lunch-extension-history-decisions .lunch-extension-undo-action { justify-self: start; white-space: nowrap; }
 @media (min-width: 769px) {
+    /* Fourteen decision columns scroll inside the dialog; narrow screens use the existing record cards. */
+    .lunch-extension-history-section .lunch-extension-detail-table-wrap { max-width: 100%; overscroll-behavior-x: contain; }
+    .lunch-extension-history-section .lunch-extension-detail-table :is(th, td) { overflow-wrap: normal; word-break: normal; }
+    .lunch-extension-history-decisions .lunch-extension-detail-table { min-width: 82rem; }
+    .lunch-extension-history-decisions :is(th, td):is([data-label="Người dùng"], [data-label="Người xử lý"], [data-label="Số tiền liên quan"]) { min-width: 7rem; }
+    .lunch-extension-history-decisions :is(th, td)[data-label="Loại"] { min-width: 6rem; }
     .lunch-extension-history-decisions :is(th, td)[data-label="Thao tác"] { min-width: 122px; }
 }
 .lunch-extension-detail-table :is(th,td)[data-label="STT"] { text-align: right; font-variant-numeric: tabular-nums; }

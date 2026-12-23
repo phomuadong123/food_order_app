@@ -286,6 +286,12 @@
 	function appendDetailTable(root, columns, rows) {
 		const wrap = document.createElement("div");
 		wrap.className = "lunch-extension-detail-table-wrap";
+		const heading = root.querySelector(":scope > h3");
+		if (root.classList.contains("lunch-extension-history-section") && heading) {
+			wrap.tabIndex = 0;
+			wrap.setAttribute("role", "region");
+			wrap.setAttribute("aria-label", heading.textContent);
+		}
 		const table = document.createElement("table");
 		table.className = "lunch-extension-detail-table";
 		const head = document.createElement("thead");
