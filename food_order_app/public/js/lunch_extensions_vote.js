@@ -443,8 +443,8 @@
 			reopen.focus();
 		});
 		reopen.addEventListener("click", () => {
-			setState("expanded");
-			remember("true");
+			setState("summary");
+			remember("false");
 			toggle.focus();
 		});
 		dock.append(header, card, toggle, reopen);
@@ -459,7 +459,7 @@
 				? footer.getBoundingClientRect().top : viewportHeight;
 			const bottom = Math.min(viewportHeight, footerTop > 0 ? footerTop : viewportHeight) - 8;
 			const nextCompact = viewportWidth <= 768 || viewportHeight < 460;
-			if (nextCompact && !compact) setState("closed");
+			if (nextCompact && (compact === false || (compact === undefined && savedState == null))) setState("closed");
 			compact = nextCompact;
 			const top = Math.max(8, Math.min(Math.round(brandBottom + 8), bottom - (state === "closed" ? 44 : 108)));
 			dock.style.setProperty("--lunch-extension-dock-top", `${top}px`);
@@ -1444,7 +1444,7 @@
 		wrap.className = "lunch-extension-user-search";
 		const input = document.createElement("input");
 		input.type = "search";
-		input.placeholder = productionIdentity ? "Tìm tên hoặc phòng ban" : "Tìm tên, Zalo ID hoặc phòng ban";
+		input.placeholder = "Tìm tên hoặc phòng ban";
 		input.autocomplete = "off";
 		input.dataset.testid = "manager-user-search";
 		const results = document.createElement("div");
@@ -1471,7 +1471,6 @@
 					const secondary = [
 						row.real_name && row.real_name !== name ? row.real_name : "",
 						row.department || "Chưa cập nhật đơn vị",
-						row.zalo_id ? `Zalo ID: ${row.zalo_id}` : "",
 						`Ví ${formatMoney(row.wallet_balance)}`,
 					].filter(Boolean).join(" · ");
 					option.append(textNode("strong", name), textNode("span", secondary));
@@ -1588,7 +1587,7 @@
 		updateEstimate();
 		const search = makeManagerSearch(session, (user) => {
 			selectedUser = user;
-			selected.textContent = [user.full_name || user.real_name || "Không rõ", user.department, user.zalo_id ? `Zalo ID: ${user.zalo_id}` : "", `Ví ${formatMoney(user.wallet_balance)}`].filter(Boolean).join(" · ");
+			selected.textContent = [user.full_name || user.real_name || "Không rõ", user.full_name && user.real_name !== user.full_name ? user.real_name : "", user.department, `Ví ${formatMoney(user.wallet_balance)}`].filter(Boolean).join(" · ");
 			selectedRow.hidden = false;
 			searchField.hidden = true;
 			clearSelection.hidden = false;
@@ -1671,7 +1670,7 @@
 		const sessionInfo = textNode("p", "Đang tải thông tin buổi ăn…", "lunch-extension-session-info");
 		const search = document.createElement("input");
 		search.type = "search";
-		search.placeholder = productionIdentity ? "Tìm tên, phòng ban hoặc món ăn" : "Tìm tên, Zalo ID, phòng ban hoặc món ăn";
+		search.placeholder = "Tìm tên, phòng ban hoặc món ăn";
 		search.autocomplete = "off";
 		search.dataset.testid = "manager-order-search";
 		const orders = document.createElement("div");

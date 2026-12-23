@@ -35,6 +35,9 @@
     function call(args) {
         const csrf = voteCsrfToken();
         const headers = csrf ? { "X-Lunch-Vote-CSRF": decodeURIComponent(csrf) } : {};
+        const nativeToken = window.frappe?.csrf_token;
+        const native = typeof nativeToken === "string" ? nativeToken.trim() : "";
+        if (native && native !== "None") headers["X-Frappe-CSRF-Token"] = native;
         if (window.$ && $.ajax) {
             return new Promise((resolve, reject) => {
                 $.ajax({
@@ -46,7 +49,16 @@
                 }).done((response) => resolve(response.message)).fail((xhr) => reject(xhr));
             });
         }
-        return frappe.call(method, args, undefined, headers).then((response) => response && response.message);
+        return fetch(`/api/method/${method}`, {
+            method: "POST",
+            credentials: "same-origin",
+            headers: { ...headers, "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" },
+            body: new URLSearchParams(args),
+        }).then(async (response) => {
+            const payload = await response.json();
+            if (!response.ok) throw payload;
+            return payload.message;
+        });
     }
 
     function dayLabel(value) {
@@ -202,7 +214,7 @@
 
     function init() {
         const root = document.getElementById("lunch-extension-statistics-page");
-        if (!root || !window.frappe) return;
+        if (!root) return;
         const current = new Date();
         const monthSelect = document.getElementById("monthly-statistics-month");
         const yearSelect = document.getElementById("monthly-statistics-year");
@@ -284,5 +296,6 @@
     }
 
     if (window.frappe && frappe.ready) frappe.ready(init);
-    else document.addEventListener("DOMContentLoaded", init);
+    else if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init, { once: true });
+    else init();
 })();

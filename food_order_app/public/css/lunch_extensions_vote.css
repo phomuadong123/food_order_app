@@ -25,7 +25,7 @@
 /* When the two new actions cannot fit between the original groups, allow
  * the row to wrap. This affects layout only while an extension action exists. */
 .vote-header-bottom:has(> #lunch-extension-action-host:not([hidden])) { flex-wrap: wrap; }
-#lunch-extension-action-host .lunch-extension-action { flex-shrink: 0; white-space: nowrap; }
+
 :is(#lunch-extension-root, #lunch-extension-action-host, .lunch-extension-dialog)
 :is(.lunch-extension-action, .lunch-extension-danger, .lunch-extension-teal, .lunch-extension-outline, .lunch-extension-neutral) {
     --button-bg: var(--le-blue);
@@ -53,6 +53,27 @@
 :is(#lunch-extension-root, #lunch-extension-action-host, .lunch-extension-modal, .lunch-extension-stats-dock) :is(button, input, select, textarea, [tabindex]):focus-visible { outline: 2px solid #278acb; outline-offset: 2px; }
 :is(#lunch-extension-root, #lunch-extension-action-host, .lunch-extension-modal) button:disabled { opacity: .58; cursor: not-allowed; }
 .lunch-extension-is-loading { cursor: progress !important; }
+
+/* Match the adjacent Vote toolbar controls without changing legacy buttons. */
+#lunch-extension-action-host .lunch-extension-user-actions { gap: 10px; }
+#lunch-extension-action-host .lunch-extension-user-actions > .lunch-extension-action {
+    flex: 0 0 auto;
+    width: max-content;
+    min-width: min(170px, 100%);
+    max-width: 100%;
+    min-height: 44px;
+    padding: 10px 14px;
+    border-radius: 10px;
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1.5;
+    white-space: normal;
+    transition: transform .2s ease, filter .2s ease, background-color .2s ease;
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+    #lunch-extension-action-host .lunch-extension-action:not(:disabled):hover { transform: translateY(-2px); }
+    #lunch-extension-action-host .lunch-extension-action:not(:disabled):active { transform: translateY(0); }
+}
 
 /* One viewport portal, title / total / details / fold control in that order.
  * Height is computed from visible brand header and legacy footer. */
@@ -228,6 +249,7 @@ body.lunch-extension-modal-open .lunch-extension-stats-dock { visibility: hidden
 }
 @media (max-width: 768px) {
     #lunch-extension-action-host { flex-basis: 100%; width: 100%; }
+    #lunch-extension-action-host .lunch-extension-user-actions > .lunch-extension-action { width: 100%; }
     .lunch-extension-user-actions, .lunch-extension-manager-toolbar, .lunch-extension-dialog-actions { display: grid; grid-template-columns: minmax(0, 1fr); gap: 7px; }
     :is(.lunch-extension-user-actions, .lunch-extension-manager-toolbar, .lunch-extension-dialog-actions) button,
     .lunch-extension-request-summary-row > button, .lunch-extension-selection-clear,
