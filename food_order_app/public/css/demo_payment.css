@@ -23,7 +23,8 @@
 .vpt-qa-payment .header { gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
 .vpt-qa-payment .header :is(.back-button,.admin-badge) { margin: 0; }
 .vpt-qa-payment .back-button { flex: none; white-space: nowrap; }
-.vpt-qa-payment .admin-badge { flex: 1 1 230px; line-height: 1.4; }
+.vpt-qa-payment .admin-badge { flex: 1 1 230px; line-height: 1.4; color: #fff; background: var(--vpt-brand-red, #c90013); }
+.vpt-qa-payment .form-group label, .vpt-qa-payment .note-card li, .vpt-qa-payment .note-card li::before { color: var(--vpt-muted, #535650); }
 .vpt-qa-payment .vpt-wallet-method {
     display: grid; gap: 4px; padding: 12px 14px; border: 1px solid #4a70b1;
     border-radius: 8px; background: #f5f5f5; line-height: 1.5;

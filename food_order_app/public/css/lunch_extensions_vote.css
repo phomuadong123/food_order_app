@@ -323,6 +323,10 @@ body.lunch-extension-modal-open .lunch-extension-stats-dock { visibility: hidden
     .lunch-extension-dialog > .lunch-extension-dialog-actions button { flex: 1 1 105px; width: auto; }
     .lunch-extension-dialog-actions > .lunch-extension-estimate { flex: 1 1 150px; }
 }
+/* Leave the closed Statistics tab clear of the heading, regardless of the dock state. */
+@media (max-width: 359px) {
+    .vpt-vote-content .vote-page-header > div:first-child { padding-inline-end: 76px; }
+}
 @media (max-width: 350px) {
     .lunch-extension-pagination-navigation { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
