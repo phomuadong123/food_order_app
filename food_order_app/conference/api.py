@@ -471,6 +471,7 @@ def vote(conference):
     status = _state(conf)
     return dict(name=conf.name, conference_name=conf.conference_name, starts_on=conf.starts_on,
                 ends_on=conf.ends_on, description=conf.description, venue=conf.venue,
+                organizer_name=frappe.db.get_value(AGENCY, conf.organizer, "agency_name") if conf.organizer else None,
                 registration_starts_on=conf.registration_starts_on, deadline=conf.deadline,
                 coordinator=conf.coordinator, contact=conf.contact,
                 person=access.name_of(user) if user else _display_actor(frappe.session.user),

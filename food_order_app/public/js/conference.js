@@ -702,6 +702,23 @@
             button("Lịch sử hội nghị", () => modal("Lịch sử hội nghị", administrationHistory(history, conf.meals)))) : null);
     }
 
+    function wireReportFilters(controls, apply) {
+        const kind = controls.elements.kind;
+        function syncConferenceFields() {
+            if (!kind) return;
+            for (const key of ["conference", "period", "venue"]) {
+                controls.elements[key].disabled = kind.value === "daily";
+            }
+        }
+        kind?.addEventListener("change", syncConferenceFields);
+        controls.addEventListener("submit", event => { event.preventDefault(); apply(); });
+        controls.addEventListener("reset", () => setTimeout(() => {
+            // Native reset restores select values after the reset event.
+            syncConferenceFields();
+            apply();
+        }, 0));
+    }
+
     async function report(kind) {
         const service = kind === "service";
         const [conferences, options] = await Promise.all([api("conferences"), api("service_plan", { forecast: service })]);
@@ -783,13 +800,7 @@
             status("Đang tải dữ liệu…");
             load(filters).then(() => status()).catch(error => status(error.message, true));
         }
-        controls.addEventListener("submit", event => { event.preventDefault(); apply(); });
-        controls.addEventListener("reset", () => setTimeout(apply));
-        if (!service) controls.elements.kind.addEventListener("change", () => {
-            for (const key of ["conference", "period", "venue"]) {
-                controls.elements[key].disabled = controls.elements.kind.value === "daily";
-            }
-        });
+        wireReportFilters(controls, apply);
         content.replaceChildren(el("div", { class: "vpt-heading" },
             el("h1", {}, service ? "Tổng hợp phục vụ" : "Báo cáo, thống kê"), action), controls, body);
         await load(service ? { forecast: 1, start: today } : {});
@@ -901,7 +912,8 @@
         document.querySelector("#vpt-person").textContent = data.person ? "Xin chào, " + data.person : "";
         const meta = [
             ["Thời gian", datetime(data.starts_on) + " đến " + datetime(data.ends_on)],
-            ["Địa điểm", data.venue], ["Hạn đăng ký", data.deadline && datetime(data.deadline)],
+            ["Địa điểm", data.venue], ["Đơn vị tổ chức", data.organizer_name],
+            ["Hạn đăng ký", data.deadline && datetime(data.deadline)],
         ];
         const details = [
             ["Nội dung", data.description], ["Mở đăng ký", data.registration_starts_on && datetime(data.registration_starts_on)],
