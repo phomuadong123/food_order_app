@@ -107,7 +107,7 @@
                         button.addEventListener("click", async () => {
                             const accepted = await window.vptutqConfirm({
                                 title: decision === "Approved" ? "Duyệt yêu cầu nạp tiền" : "Từ chối yêu cầu nạp tiền",
-                                message: `${label} yêu cầu của ${row.full_name}?`,
+                                message: `${label} yêu cầu nạp ${money(row.amount)} của ${row.full_name}?`,
                                 confirmLabel: label,
                                 cancelLabel: "Quay lại",
                                 intent: decision === "Approved" ? "success" : "danger",
