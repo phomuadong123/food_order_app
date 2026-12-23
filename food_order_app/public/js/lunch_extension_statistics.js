@@ -32,9 +32,23 @@
         return document.cookie.split(";").map((part) => part.trim()).find((part) => part.startsWith(prefix))?.slice(prefix.length) || null;
     }
 
+    function frappeCsrfToken() {
+        const token = window.frappe?.csrf_token;
+        const value = typeof token === "string" ? token.trim() : "";
+        return value && value !== "None" ? value : null;
+    }
+
+    function extensionHeaders(headers) {
+        // A Frappe session CSRF token is required when the website has one.
+        // Zalo-only Vote sessions are Frappe Guests and have no such token;
+        // their separate Lunch Vote CSRF proof remains mandatory below.
+        const csrf = frappeCsrfToken();
+        return csrf ? { ...headers, "X-Frappe-CSRF-Token": csrf } : headers;
+    }
+
     function call(args) {
         const csrf = voteCsrfToken();
-        const headers = csrf ? { "X-Lunch-Vote-CSRF": decodeURIComponent(csrf) } : {};
+        const headers = extensionHeaders(csrf ? { "X-Lunch-Vote-CSRF": decodeURIComponent(csrf) } : {});
         if (window.$ && $.ajax) {
             return new Promise((resolve, reject) => {
                 $.ajax({
@@ -46,7 +60,16 @@
                 }).done((response) => resolve(response.message)).fail((xhr) => reject(xhr));
             });
         }
-        return frappe.call(method, args, undefined, headers).then((response) => response && response.message);
+        return fetch(`/api/method/${method}`, {
+            method: "POST",
+            credentials: "same-origin",
+            headers: { ...headers, "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" },
+            body: new URLSearchParams(args),
+        }).then(async (response) => {
+            const payload = await response.json();
+            if (!response.ok) throw payload;
+            return payload.message;
+        });
     }
 
     function dayLabel(value) {
