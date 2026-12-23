@@ -385,7 +385,7 @@
                 
                 const number = document.getElementById("number-menu-" + menu_item).value;
                 frappe.show_alert({
-                    message: "Đang gửi vote...",
+                    message: "Đang gửi đăng ký…",
                     indicator: "blue"
                 });
 
@@ -395,8 +395,8 @@
                 const payload = res.message;
                 if (!payload) {
                     frappe.msgprint({
-                        title: "Lỗi",
-                        message: "Vote thất bại (no response)",
+                        title: "Không thể đăng ký",
+                        message: "Chưa nhận được kết quả. Vui lòng tải lại trang để kiểm tra đăng ký.",
                         indicator: "red"
                     });
                     return;
@@ -404,7 +404,7 @@
 
                 if (!payload.success) {
                     frappe.msgprint({
-                        title: "Vote thất bại",
+                        title: "Không thể đăng ký",
                         message: payload.message || "Có lỗi xảy ra",
                         indicator: "red"
                     });
@@ -424,7 +424,7 @@
 
                 if (!isPresentation) console.error("Vote error:", err);
                 frappe.msgprint({
-                    title: "Đăng ký lỗi",
+                    title: "Không thể đăng ký",
                     message: "Không gửi được đăng ký. Vui lòng thử lại.",
                     indicator: "red"
                 });
@@ -659,7 +659,7 @@
 
                 const payload = res && res.message ? res.message : null;
                 if (!payload || !payload.success) {
-                    throw new Error((payload && payload.message) || "Không tải được danh sách vote");
+                    throw new Error((payload && payload.message) || "Chưa tải được danh sách đăng ký");
                 }
 
                 const rows = Array.isArray(payload.data) ? payload.data : [];
