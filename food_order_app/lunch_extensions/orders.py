@@ -17,6 +17,19 @@ from food_order_app.lunch_extensions.feature_flags import require_lunch_extensio
 MAX_SUPPLEMENT_QUANTITY = 50
 
 
+def require_supplement_quantity(value):
+    """Accept the integer or its ASCII form as sent by the serving selector."""
+    if isinstance(value, str):
+        digits = value.strip()
+        if digits.isascii() and digits.isdecimal():
+            digits = digits.lstrip("0")
+            if 0 < len(digits) <= len(str(MAX_SUPPLEMENT_QUANTITY)):
+                value = int(digits)
+    if type(value) is not int or not 1 <= value <= MAX_SUPPLEMENT_QUANTITY:
+        frappe.throw(f"Số suất bổ sung phải là số nguyên từ 1 đến {MAX_SUPPLEMENT_QUANTITY}.")
+    return value
+
+
 def _meal_datetime(session_doc):
     if not session_doc.date:
         frappe.throw("Buổi ăn không có ngày ăn để ghi nhận đăng ký.")
@@ -157,9 +170,7 @@ def _create_supplement_orders_unlocked(*, session, menu_item, zalo_user, quantit
     not commit and it never calls the frozen legacy administration functions.
     """
 
-    quantity = cint(quantity)
-    if quantity < 1 or quantity > MAX_SUPPLEMENT_QUANTITY:
-        frappe.throw(f"Số suất bổ sung phải từ 1 đến {MAX_SUPPLEMENT_QUANTITY}.")
+    quantity = require_supplement_quantity(quantity)
 
     session_doc = get_session_or_throw(session)
     _require_direct_supplement_session(session_doc)

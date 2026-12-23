@@ -20,7 +20,7 @@ from food_order_app.lunch_extensions.notifications import (
     enqueue_mock_notification,
 )
 from food_order_app.lunch_extensions.orders import (
-    MAX_SUPPLEMENT_QUANTITY,
+    require_supplement_quantity,
     cancel_orders,
     create_supplement_orders,
     list_session_menu_items,
@@ -435,6 +435,7 @@ def submit_supplement_request(session, menu_item, quantity, idempotency_key, rea
     principal = get_current_requester_principal(required=True)
     require_extension_mutation_security(principal)
     key = _require_idempotency_key(idempotency_key)
+    quantity = require_supplement_quantity(quantity)
     existing = _idempotent_existing(key, "User Request", "Supplement")
     if existing:
         if existing.target_zalo_user != principal.zalo_user:
@@ -446,9 +447,6 @@ def submit_supplement_request(session, menu_item, quantity, idempotency_key, rea
         frappe.throw("Yêu cầu bổ sung của người dùng chỉ nhận sau khi buổi ăn đã đóng hoặc hết hạn đăng ký.")
     if not menu_item:
         frappe.throw("Thiếu món ăn bổ sung.")
-    quantity = cint(quantity)
-    if quantity < 1 or quantity > MAX_SUPPLEMENT_QUANTITY:
-        frappe.throw(f"Số suất bổ sung phải từ 1 đến {MAX_SUPPLEMENT_QUANTITY}.")
     # Validate only server-side membership/price; it still creates no order,
     # Pay transaction, or wallet change while the request is Pending.
     get_session_menu_price(session_doc.name, menu_item)
@@ -810,6 +808,7 @@ def admin_direct_supplement(session, menu_item, zalo_user, quantity, idempotency
     manager = require_lunch_manager()
     require_extension_mutation_security(manager)
     key = _require_idempotency_key(idempotency_key)
+    quantity = require_supplement_quantity(quantity)
     existing = _idempotent_existing(key, "Admin Direct", "Supplement")
     if existing:
         return _response(existing, replayed=True)
@@ -828,7 +827,7 @@ def admin_direct_supplement(session, menu_item, zalo_user, quantity, idempotency
             session=session,
             target_zalo_user=zalo_user,
             menu_item=menu_item,
-            quantity=cint(quantity),
+            quantity=quantity,
             reason=(reason or "").strip(),
             requested_at=now(),
         )

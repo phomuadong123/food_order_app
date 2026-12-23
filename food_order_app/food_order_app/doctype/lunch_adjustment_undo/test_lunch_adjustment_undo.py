@@ -81,6 +81,26 @@ class TestLunchAdjustmentUndo(FrappeTestCase):
             "version": undo.preview_undo(self.session, anchor)["version"],
         }
 
+    def test_supplement_accepts_only_whole_servings_before_business_writes(self):
+        from food_order_app.lunch_extensions.orders import require_supplement_quantity
+
+        for value, expected in ((1, 1), (50, 50), (" 02 ", 2), ("50", 50)):
+            self.assertEqual(require_supplement_quantity(value), expected)
+        baseline = self.state()
+        for value in (None, True, False, 0, 51, 1.0, 1.5, "1.5", "1e1", "١", "", "9" * 100):
+            with self.subTest(quantity=value):
+                with self.identity(self.user), self.assertRaises(frappe.ValidationError):
+                    requests.submit_supplement_request(self.session, self.menu, value, uuid4().hex)
+                with self.identity(self.manager), self.assertRaises(frappe.ValidationError):
+                    requests.admin_direct_supplement(self.session, self.menu, self.user, value, uuid4().hex)
+        self.assertEqual(self.state(), baseline)
+        self.assertFalse(frappe.db.count(undo.REQUEST, {"session": self.session}))
+        with self.identity(self.user):
+            pending = requests.submit_supplement_request(self.session, self.menu, "50", uuid4().hex)
+        self.assertEqual(frappe.db.get_value(undo.REQUEST, pending["request"], "quantity"), 50)
+        self.direct_add("2")
+        self.assertEqual(self.state()["wallet"], -200)
+
     def test_direct_supplement_restores_exact_pay_and_replays(self):
         result = self.direct_add(2)
         original_state = self.state()
