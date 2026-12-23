@@ -86,8 +86,8 @@ def read_wallet():
 def request_credit(amount, test_run=None):
     entry = _account()
     require_vote_csrf()
-    if not str(amount).isdigit() or not 1000 <= int(amount) <= 1000000:
-        frappe.throw("Nhập số tiền từ 1.000 đến 1.000.000 đồng.")
+    if not str(amount).isdigit() or not 10000 <= int(amount) <= 1000000:
+        frappe.throw("Nhập số tiền từ 10.000 đến 1.000.000 đồng.")
     if entry["user"] not in _wallet_users(entry):
         _deny()
     test_run = _run_marker(test_run)

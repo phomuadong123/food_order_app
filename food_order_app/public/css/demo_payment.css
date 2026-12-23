@@ -1,0 +1,23 @@
+/* Only the isolated acceptance wallet uses the guarded confirmation preview. */
+.vpt-qa-payment [hidden] { display: none !important; }
+.vpt-qa-payment :is(.payment-card, .note-card, .history-card) { min-width: 0; }
+.vpt-qa-payment .custom-select { cursor: default; }
+.vpt-qa-payment #wallet-preview { border: 1px dashed #8d99a5; padding: 12px; margin-top: 10px; }
+.vpt-qa-payment .vpt-field-error, .vpt-qa-payment #wallet-filter-status { color: #962626; }
+.vpt-qa-payment :is(#wallet-filter-status,#wallet-status,.vpt-field-error):empty { display: none; }
+.vpt-qa-payment .btn-primary { background: #c90013; color: #fff; }
+.vpt-qa-payment .btn-primary:hover { background: #a50010; }
+.vpt-qa-payment #transaction-filters, .vpt-qa-payment .vpt-pager, .vpt-qa-payment .vpt-actions,
+.vpt-qa-payment .button-group { display: flex; align-items: end; gap: 10px; flex-wrap: wrap; }
+.vpt-qa-payment #transaction-filters { margin-bottom: 12px; }
+.vpt-qa-payment #transaction-filters label { display: grid; gap: 3px; }
+.vpt-qa-payment :is(#wallet-requests,#wallet-transactions) { overflow-x: auto; }
+.vpt-qa-payment :is(.vpt-table,table) { width: 100%; }
+.vpt-qa-payment table :is(th,td) { padding: 8px; border-bottom: 1px solid #e0e5ea; text-align: left; }
+.vpt-qa-payment .vpt-actions button, .vpt-qa-payment .vpt-pager button { padding: 7px 10px; border: 1px solid #a9b0b8; border-radius: 6px; }
+@media (max-width: 700px) {
+    .vpt-qa-payment .main-content { grid-template-columns: minmax(0,1fr); }
+    .vpt-qa-payment :is(.payment-card,.history-card,.note-card) { padding: 12px; }
+    .vpt-qa-payment .custom-select { padding: 14px; }
+    .vpt-qa-payment .button-group button { min-height: 44px; }
+}

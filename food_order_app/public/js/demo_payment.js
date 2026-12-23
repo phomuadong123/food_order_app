@@ -72,13 +72,31 @@
         if (description.startsWith("Điều chỉnh bổ sung qua yêu cầu")) return "Điều chỉnh bổ sung theo yêu cầu đã duyệt.";
         return description || "Giao dịch đã được ghi nhận.";
     }
-    async function refresh() {
-        const data = await call("read_wallet");
+    const preview = document.querySelector("#wallet-preview");
+    const generate = document.querySelector("#generate-qr-btn");
+    const confirm = document.querySelector("#confirm-payment-btn");
+    const edit = document.querySelector("#wallet-edit");
+    const from = document.querySelector("#trans-from-date");
+    const to = document.querySelector("#trans-to-date");
+    const filterStatus = document.querySelector("#wallet-filter-status");
+    let prepared = null, busy = false, latest = null, appliedFrom = "", appliedTo = "";
+    function resetPreview() {
+        prepared = null;
+        preview.hidden = confirm.hidden = edit.hidden = true;
+        generate.hidden = false;
+        amountInput.readOnly = false;
+    }
+    function inRange(row) {
+        const day = String(row.creation || "").slice(0,10);
+        return (!appliedFrom || day >= appliedFrom) && (!appliedTo || day <= appliedTo);
+    }
+    function renderWallet(data) {
+
         document.querySelector("#wallet-balance").textContent = data.approve ? data.person :
             data.person + " · Số dư " + money(data.balance);
         form.hidden = data.approve;
         draw(document.querySelector("#wallet-requests"), ["Người yêu cầu", "Số tiền", "Thời gian", "Trạng thái", "Thao tác"],
-            data.requests.map(row => {
+            data.requests.filter(inRange).map(row => {
                 const actions = document.createElement("div");
                 actions.className = "vpt-actions";
                 if (data.approve && row.status === "Pending") {
@@ -116,14 +134,29 @@
                 return [row.full_name, money(row.amount), timestamp(row.creation), state, actions];
             }), "Chưa có yêu cầu nạp tiền.");
         draw(document.querySelector("#wallet-transactions"), ["Loại", "Số tiền", "Thời gian", "Nội dung"],
-            data.transactions.map(row => [names[row.type] || "Giao dịch", money(row.amount), timestamp(row.creation), transactionDescription(row)]),
+            data.transactions.filter(inRange).map(row => [names[row.type] || "Giao dịch", money(row.amount), timestamp(row.creation), transactionDescription(row)]),
             "Chưa có giao dịch.");
     }
+    async function refresh() {
+        latest = await call("read_wallet");
+        renderWallet(latest);
+    }
+    document.querySelector("#transaction-filters").addEventListener("submit", event => {
+        event.preventDefault();
+        if (from.value && to.value && from.value > to.value) {
+            filterStatus.textContent = "Từ ngày không được sau Đến ngày.";
+            return;
+        }
+        appliedFrom = from.value;
+        appliedTo = to.value;
+        filterStatus.textContent = "";
+        if (latest) renderWallet(latest);
+    });
     function validateAmount() {
         const value = Number(amountInput.value);
-        const valid = Number.isInteger(value) && value >= 1000 && value <= 1000000;
+        const valid = Number.isInteger(value) && value >= 10000 && value <= 1000000;
         amountInput.setAttribute("aria-invalid", String(!valid));
-        amountError.textContent = valid ? "" : "Nhập số tiền từ 1.000 đến 1.000.000 đồng.";
+        amountError.textContent = valid ? "" : "Nhập số tiền từ 10.000 đến 1.000.000 đồng.";
         return valid;
     }
     form.noValidate = true;
@@ -136,21 +169,36 @@
             amountInput.focus();
             return;
         }
-        const button = form.querySelector("button");
-        button.disabled = true;
+        if (busy || prepared !== null) return;
+        prepared = Number(amountInput.value);
+        amountInput.readOnly = true;
+        document.querySelector("#wallet-preview-amount").textContent = "Số tiền: " + money(prepared);
+        preview.hidden = confirm.hidden = edit.hidden = false;
+        generate.hidden = true;
+        confirm.focus();
+    });
+    edit.addEventListener("click", () => { if (!busy) { resetPreview(); amountInput.focus(); } });
+    confirm.addEventListener("click", async () => {
+        if (busy || prepared === null) return;
+        busy = true;
+        const args = { amount: String(prepared) };
+        prepared = null; // Consume once before awaiting the server.
+        confirm.disabled = edit.disabled = true;
         try {
-            const args = Object.fromEntries(new FormData(form));
             if (typeof window.__VPTUTQ_E2E_RUN__ === "string") args.test_run = window.__VPTUTQ_E2E_RUN__;
             await call("request_credit", args);
             form.reset();
+            resetPreview();
             amountInput.removeAttribute("aria-invalid");
             amountError.textContent = "";
-            await refresh();
             status.textContent = "Đã gửi yêu cầu nạp tiền.";
         } catch {
-            status.textContent = "Không gửi được yêu cầu nạp tiền.";
+            resetPreview();
+            status.textContent = "Chưa xác nhận được kết quả. Hãy kiểm tra Lịch sử nạp tiền trước khi gửi lại.";
         } finally {
-            button.disabled = false;
+            busy = false;
+            confirm.disabled = edit.disabled = false;
+            await refresh().catch(() => { status.textContent += " Không tải được lịch sử; hãy tải lại trang."; });
         }
     });
     refresh().catch(() => { status.textContent = "Không tải được thông tin tài khoản."; });

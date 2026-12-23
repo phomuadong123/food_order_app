@@ -79,7 +79,9 @@ def run(browser, links):
         for amount, label, state in ((16000, "Duyệt", "Đã duyệt"), (17000, "Từ chối", "Đã từ chối")):
             customer.evaluate("run => { window.__VPTUTQ_E2E_RUN__ = run; }", test_run)
             customer.locator("[name=amount]").fill(str(amount))
-            customer.get_by_role("button", name="Gửi yêu cầu nạp tiền").click()
+            customer.get_by_role("button", name="Tạo mã QR").click()
+            expect(customer.locator("#wallet-preview")).to_be_visible()
+            customer.get_by_role("button", name="Đã thanh toán").click()
             expect(customer.locator("#wallet-status")).to_have_text("Đã gửi yêu cầu nạp tiền.")
             office.reload()
             pending = office.locator("#wallet-requests tr").filter(has_text=f"{amount // 1000}.000").filter(has_text="Chờ duyệt")

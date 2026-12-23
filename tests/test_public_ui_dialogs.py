@@ -27,7 +27,7 @@ class PublicUiDialogTests(unittest.TestCase):
         payment = source("public/js/demo_payment.js")
         self.assertIn('id="wallet-amount-error"', template)
         self.assertIn("form.noValidate = true", payment)
-        self.assertIn("Nhập số tiền từ 1.000 đến 1.000.000 đồng.", payment)
+        self.assertIn("Nhập số tiền từ 10.000 đến 1.000.000 đồng.", payment)
         self.assertIn("const pageSize = 10;", payment)
         self.assertNotIn("window.confirm", payment)
 
