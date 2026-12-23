@@ -461,8 +461,9 @@
 		dock.append(header, card, toggle, reopen);
 		let compact;
 		let frame = 0;
+		const brandHeader = document.querySelector(".vnpt-header-main");
 		const placeViewportDock = () => {
-			const brandBottom = document.querySelector(".vnpt-header-main")?.getBoundingClientRect().bottom || 0;
+			const brandBottom = brandHeader?.getBoundingClientRect().bottom || 0;
 			const viewportHeight = window.visualViewport?.height || window.innerHeight;
 			const viewportWidth = window.visualViewport?.width || window.innerWidth;
 			const footer = document.querySelector(".vnpt-footer-wrapper");
@@ -488,6 +489,9 @@
 		document.body.appendChild(dock);
 		setState(savedState === "true" ? "expanded" : savedState === "false" ? "summary" : "closed");
 		placeViewportDock();
+		// The verified greeting can arrive after the dock mounts and wrap the brand header.
+		const headerResize = brandHeader && window.ResizeObserver ? new ResizeObserver(placeViewportDock) : null;
+		headerResize?.observe(brandHeader);
 		window.addEventListener("resize", schedulePlacement, { passive: true });
 		window.addEventListener("scroll", schedulePlacement, { passive: true, capture: true });
 		window.visualViewport?.addEventListener("resize", schedulePlacement);
@@ -506,6 +510,7 @@
 		activeStatisticsController = {
 			refresh,
 			dispose: () => {
+				headerResize?.disconnect();
 				window.removeEventListener("food-order-app:vote-status", onVoteStatus);
 				window.removeEventListener("resize", schedulePlacement);
 				window.removeEventListener("scroll", schedulePlacement, true);
