@@ -1,4 +1,5 @@
 import json
+from datetime import date
 from hashlib import sha256
 from uuid import uuid4
 
@@ -240,6 +241,14 @@ def _detail(conf, office):
                 tracking_url=access.auth_path(conf.name))
 
 
+def _meal_date(value):
+    try:
+        parsed = date.fromisoformat(str(value))
+    except ValueError:
+        frappe.throw("Ngày bữa ăn không hợp lệ.")
+    return parsed.isoformat()
+
+
 @frappe.whitelist(allow_guest=True, methods=["POST"])
 def save_conference(values, name=None):
     access.check_management("office", mutation=True)
@@ -264,7 +273,7 @@ def save_conference(values, name=None):
     meal_keys = set()
     conf.set("meals", [])
     for meal in meals:
-        key = (meal.get("meal_date"), meal.get("meal_period"))
+        key = (_meal_date(meal.get("meal_date")), meal.get("meal_period"))
         _check(key[0] and key[1] in PERIODS and meal.get("venue") and key not in meal_keys,
                "Kiểm tra ngày, bữa ăn, địa điểm và các dòng trùng.")
         meal_keys.add(key)

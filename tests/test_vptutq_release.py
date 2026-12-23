@@ -95,6 +95,21 @@ class WebsiteIdentityTests(unittest.TestCase):
 
 
 class ConferenceResponseTests(unittest.TestCase):
+    def test_meal_calendar_date_rejects_impossible_days_not_outside_event_days(self):
+        from datetime import date
+
+        def reject(message):
+            raise ValueError(message)
+
+        parse = functions("conference/api.py", {"_meal_date"}, {
+            "date": date, "frappe": SimpleNamespace(throw=reject),
+        })["_meal_date"]
+        for value in ("2024-02-29", "2027-01-24"):
+            self.assertEqual(parse(value), value)
+        for value in ("2027-02-29", "2027-02-30", "", None):
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, "Ngày bữa ăn không hợp lệ"):
+                parse(value)
+
     def test_replacement_records_withdrawal_without_declining_other_meals(self):
         events = []
         conf = SimpleNamespace(meals=[SimpleNamespace(name=x) for x in ("morning", "noon", "evening")])
