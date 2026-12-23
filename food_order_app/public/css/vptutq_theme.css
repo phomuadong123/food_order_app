@@ -21,15 +21,17 @@
 
 body:has(.vpt-brand, .vnpt-header-main) { background: var(--vpt-paper); color: var(--vpt-ink); }
 .vpt-brand, .vnpt-header-main {
-    background: #fff;
-    color: var(--vpt-brand-red);
+    background: var(--vpt-brand-red);
+    color: #fff;
     border-top: 3px solid var(--vpt-brand-red);
     border-bottom: 3px solid var(--vpt-brand-gold);
 }
-.vnpt-header-main .vnpt-text-group,
-.vpt-brand strong { color: var(--vpt-brand-red); }
-.vnpt-header-main .text-line2,
-.vpt-brand span, .vpt-brand .vpt-brand-person { color: var(--vpt-slate); }
+.vnpt-header-main :is(.vnpt-text-group, .text-line1, .text-line2, .vpt-brand-person),
+.vpt-brand :is(strong, span, .vpt-brand-person) { color: #fff; }
+.vnpt-header-main { flex-wrap: wrap; gap: 8px 20px; }
+.vnpt-header-main .vnpt-logo-container { min-width: 0; }
+.vnpt-header-main .vpt-brand-person { margin: 0 0 0 auto; font-weight: 600; }
+.vpt-vote-state { font-size: 18px; color: var(--vpt-slate); }
 .vnpt-footer-wrapper {
     background: var(--vpt-warm);
     color: var(--vpt-muted);
@@ -84,6 +86,13 @@ body:has(.vpt-brand, .vnpt-header-main) { background: var(--vpt-paper); color: v
 .vote-btn:is(.vote-btn-primary, .vote-order):not(:disabled):not([aria-disabled="true"]):hover {
     background: var(--vpt-brand-deep);
 }
+.vpt-vote-content .vote-order:not(:disabled):not([aria-disabled="true"]) {
+    background: #e9f3ee; color: #1d513a; border-color: #88ac97;
+}
+.vpt-vote-content .vote-order:not(:disabled):not([aria-disabled="true"]):hover {
+    background: #d6e9dd; color: #173f30;
+}
+.vpt-vote-content #deposit-btn:not(:disabled) { background: #285e54; color: white; border-color: #285e54; }
 .vote-btn.vote-btn-secondary:not(:disabled):not([aria-disabled="true"]) {
     background: #fff; color: var(--vpt-slate); border: 1px solid #9ba8ac;
 }

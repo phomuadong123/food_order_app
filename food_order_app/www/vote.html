@@ -10,18 +10,22 @@
             <div class="text-line2">{% if presentation %}Hệ thống quản lý Bếp ăn{% else %}{{ brand.title }}{% endif %}</div>
         </div>
     </div>
+    <p class="vpt-brand-person" id="vpt-vote-person" hidden></p>
 </header>
 <script src="https://cdn.tailwindcss.com"></script>
 <link rel="stylesheet" href="/css/vote.css?v={{ frappe.utils.generate_hash(8) }}">
 {% if lunch_extensions_enabled %}
 <link rel="stylesheet" href="/assets/food_order_app/css/lunch_extensions_vote.css?v={{ frappe.utils.generate_hash(8) }}">
 {% endif %}
-<link rel="stylesheet" href="/assets/food_order_app/css/vptutq_theme.css?v=4">
+<link rel="stylesheet" href="/assets/food_order_app/css/vptutq_theme.css?v=5">
 <meta id="food-order-website-session" data-verified="{{ 1 if verified_web else 0 }}">
 <script src="/assets/food_order_app/js/verified_web.js?v=1"></script>
 {% endblock %}
 
 {% block page_content %}
+<div class="vpt-vote-layout">
+{% if lunch_extensions_enabled %}<aside id="vpt-vote-stats-slot" aria-label="Thống kê buổi ăn"></aside>{% endif %}
+<div class="vpt-vote-content">
     <div class="vote-page-header">
         <div style="
         display: flex;
@@ -50,9 +54,6 @@
         <div id="lunch-extension-action-host" hidden></div>
         {% endif %}
         <div class="vote-header-actions">
-            {% if conference_management %}
-            <a class="vote-btn vote-btn-secondary" href="/com-hoi-nghi">Quản lý cơm hội nghị</a>
-            {% endif %}
             <button style="width: 170px;" type="button" id="my-history-btn" class="vote-btn vote-btn-secondary" onclick="openMyTransactionHistory()">
                 Lịch sử của tôi
             </button>
@@ -64,7 +65,7 @@
 </div>
 
 {% if lunch_extensions_enabled %}
-<aside id="lunch-extension-root" aria-live="polite"></aside>
+<aside id="lunch-extension-root" aria-live="polite"{% if conference_role %} data-conference-role="{{ conference_role | e }}"{% endif %}></aside>
 {% endif %}
 
 <div id="menu">Loading...</div>
@@ -72,6 +73,9 @@
 <div class="vote-history">
     <h2>Danh sách đã đăng ký</h2>
     <div id="vote-history-content" class="empty-text">Đang tải danh sách...</div>
+</div>
+
+</div>
 </div>
 
 <div id="inactive-lock-modal" class="lock-modal" aria-hidden="true">
@@ -152,7 +156,8 @@
         };
         async function scopedVoteCall(method, values = {}) {
             const params = new URLSearchParams({ ...values, session });
-            const endpoint = "/api/method/food_order_app.demo_vote." + demoMethods[method];
+            const endpoint = method === "get_session_votes" ? "/api/method/food_order_app.api.get_session_votes"
+                : "/api/method/food_order_app.demo_vote." + demoMethods[method];
             const mutation = method === "vote" || method === "cancel_vote";
             const options = { cache: "no-store", credentials: "same-origin", referrerPolicy: "no-referrer" };
             if (mutation) {
@@ -563,13 +568,17 @@
                         (Thời gian đăng ký: Từ <span>${formatDateTime(start_date)}</span> - <span>${formatDateTime(end_date)}</span>)
                     </p>`;
 
+                    const greeting = document.getElementById("vpt-vote-person");
+                    const displayName = {% if presentation %}{{ (presentation_name or "") | tojson }} || {% endif %}full_name;
+                    greeting.textContent = displayName ? "Xin chào, " + displayName : "";
+                    greeting.hidden = !displayName;
                     if (has_order) {
-                        statusDiv.innerHTML = `<p style="color:#0584fe;font-weight:600;font-size: 18px;">Chào mừng ${full_name}! Bạn đã đăng ký ăn vào ngày ${formatDate(date)}</p>`;
+                        statusDiv.innerHTML = `<p class="vpt-vote-state">Bạn đã đăng ký ăn vào ngày ${formatDate(date)}</p>`;
                         document.querySelectorAll('.vote-order').forEach(btn => {
                             btn.textContent = 'Đăng ký ăn thêm';
                         });
                     } else {
-                        statusDiv.innerHTML = `<p style="color:#0584fe;font-size: 18px;">Chào mừng ${full_name}! Bạn chưa đăng ký ăn vào ngày ${formatDate(date)}</p>`;
+                        statusDiv.innerHTML = `<p class="vpt-vote-state">Bạn chưa đăng ký ăn vào ngày ${formatDate(date)}</p>`;
                     }
                 } else {
                     if (!isPresentation) console.error("Failed to get order status:", statusRes.message ? statusRes.message.message : "Unknown error");
@@ -761,7 +770,7 @@
                 container.innerHTML = tableHtml;
             } catch (error) {
                 if (!isPresentation) console.error("loadSessionVotes error:", error);
-                container.innerHTML = `<div class="empty-text" style="color:#d0002f;">Không tải được danh sách vote.</div>`;
+                container.innerHTML = `<div class="empty-text" style="color:#d0002f;">Chưa tải được danh sách đăng ký. Vui lòng tải lại trang.</div>`;
             }
         }
 

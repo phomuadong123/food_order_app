@@ -771,9 +771,9 @@
             groups.get(meal.meal_date).push(meal);
         }
         const count = el("strong", { "aria-live": "polite" });
-        const save = el("button", { type: "submit", class: "vpt-primary" }, "Lưu đăng ký");
+        const save = el("button", { type: "submit", class: "vpt-primary" }, "Lưu và gửi");
         const errorMessage = el("p", { role: "alert", class: "vpt-error" });
-        const decline = button("Xác nhận không tham gia", () => modal("Xác nhận không tham gia",
+        const decline = button("Tôi không tham gia", () => modal("Xác nhận không tham gia",
             el("p", {}, "Bạn sẽ không đăng ký bữa ăn nào tại hội nghị này."), () => submit([], true), "Xác nhận"));
         const form = el("form", {}, [...groups].map(([day, meals]) => el("fieldset", { class: "vpt-meal-group" },
             el("legend", {}, date(day)), meals.map(row => el("label", { class: "vpt-meal-choice" },
@@ -798,10 +798,10 @@
             try {
                 const changed = await api("respond", { conference: data.name, selected_meals, decline: declined }, true);
                 await guestPage();
-                status(changed ? (data.responded_on ? "Đã cập nhật đăng ký." : "Đã lưu đăng ký.") : "Đăng ký đã được lưu.");
+                status(declined ? "Đã ghi nhận: Không tham gia." : changed ? "Đã gửi đăng ký." : "Đăng ký của bạn đã được ghi nhận.");
             } finally {
                 for (const control of [...boxes, toggle, decline]) control.disabled = false;
-                save.textContent = "Lưu đăng ký";
+                save.textContent = "Lưu và gửi";
                 form.removeAttribute("aria-busy");
                 update();
             }
@@ -840,7 +840,7 @@
         }
         const registration = document.querySelector("#vpt-registration");
         const tabs = document.querySelector("#vpt-guest-tabs");
-        document.querySelector("#vpt-person").textContent = data.person || "";
+        document.querySelector("#vpt-person").textContent = data.person ? "Xin chào, " + data.person : "";
         const meta = [
             ["Thời gian", datetime(data.starts_on) + " đến " + datetime(data.ends_on)],
             ["Địa điểm", data.venue], ["Hạn đăng ký", data.deadline && datetime(data.deadline)],

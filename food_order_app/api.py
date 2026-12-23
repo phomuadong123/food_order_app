@@ -825,6 +825,7 @@ def get_support_group_info():
 @frappe.whitelist(allow_guest=True)
 def get_session_votes(session):
     owner = None
+    roster_filter, roster_args = "", ()
     if strict_web_enabled():
         from food_order_app.lunch_extensions.permissions import MANAGER_ROLES
         from food_order_app.verified_web import require_profile
@@ -832,6 +833,20 @@ def get_session_votes(session):
         profile = require_profile("daily", session)
         if profile.roles not in MANAGER_ROLES:
             owner = profile.name
+    elif getattr(frappe.flags, "vptutq_presentation", None):
+        from food_order_app.demo_access import get_registry
+        from food_order_app.demo_vote import _identity
+        from food_order_app.lunch_extensions.permissions import MANAGER_ROLES
+
+        profile = _identity(session)
+        if profile.roles not in MANAGER_ROLES:
+            owner = profile.name
+        else:
+            # A QA manager's roster is limited to participants provisioned for this session.
+            grants = (get_registry() or {}).get("grants", {}).values()
+            members = {row["user"] for row in grants if row.get("scope") == "daily"
+                       and row.get("session") == session and row.get("user")}
+            roster_filter, roster_args = " AND lo.zalo_user IN %s ", (tuple(sorted(members | {profile.name})),)
     try:
         if not session:
             return {"success": False, "message": "Missing session"}
@@ -922,6 +937,7 @@ def get_session_votes(session):
             WHERE lo.session = %s
                 AND lo.is_active = 1
                 AND (%s IS NULL OR lo.zalo_user = %s)
+            """ + roster_filter + """
             ORDER BY lo.created_at DESC, lo.creation DESC
         """, (
             start_of_month,         # order_summary
@@ -929,7 +945,7 @@ def get_session_votes(session):
             start_of_month,         # deposit_summary
             end_of_month,           # deposit_summary
             session,                # lo.session
-            owner, owner,
+            owner, owner, *roster_args,
         ), as_dict=True)
 
         return {"success": True, "data": rows}

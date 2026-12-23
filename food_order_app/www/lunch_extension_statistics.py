@@ -35,7 +35,7 @@ def get_context(context):
     if not lunch_extensions_enabled():
         return _deny(context, "Chức năng thống kê mở rộng hiện chưa được bật.", 403)
     try:
-        require_lunch_manager()
+        manager = require_lunch_manager()
     except frappe.PermissionError:
         return _deny(context, "Tài khoản này không có quyền xem báo cáo quản trị.", 403)
 
@@ -55,6 +55,10 @@ def get_context(context):
         if zalo_id:
             back_args["zalo_id"] = zalo_id
 
+    from food_order_app.conference import access
+
+    profile = access.profile(manager.zalo_user)
+    context.person = access.name_of(profile) if profile else None
     context.no_cache = 1
     context.session_name = session
     context.presentation = presentation

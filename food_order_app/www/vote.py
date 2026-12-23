@@ -19,15 +19,17 @@ def get_context(context):
     except Exception:
         enabled = False
 
-    conference_management = False
+    manager = None
     if enabled:
-        from food_order_app.lunch_extensions.permissions import can_manage_lunch_extensions
+        from food_order_app.lunch_extensions.permissions import get_current_manager_principal
 
-        conference_management = can_manage_lunch_extensions()
+        manager = get_current_manager_principal()
     presentation = bool(frappe.flags.vptutq_presentation)
     if presentation:
         from food_order_app.demo_access import canonicalize_page
 
         canonicalize_page()
-    return {"lunch_extensions_enabled": enabled, "conference_management": conference_management and not presentation,
+    return {"lunch_extensions_enabled": enabled,
+            "conference_role": manager.role if manager and not presentation else None,
+            "presentation_name": (frappe.flags.vptutq_presentation or {}).get("account") if presentation else None,
             "presentation": presentation, "verified_web": context.verified_web}

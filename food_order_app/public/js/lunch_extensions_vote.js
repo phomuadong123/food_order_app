@@ -338,6 +338,8 @@
 	}
 
 	function renderStatisticsDock(root, summary, capability, session) {
+		const slot = document.getElementById("vpt-vote-stats-slot");
+		if (!slot) return;
 		const dockStateKey = `lunch-extension-statistics-open:${session}`;
 		let savedState;
 		try { savedState = window.sessionStorage.getItem(dockStateKey); } catch (error) { /* optional UI state */ }
@@ -474,7 +476,7 @@
 				placeViewportDock();
 			});
 		};
-		document.body.appendChild(dock); // viewport portal, not a transformed/overflowing Frappe container
+		slot.appendChild(dock);
 		setState(savedState === "closed" ? "closed" : savedState === "true" ? "expanded" : "summary");
 		placeViewportDock();
 		window.addEventListener("resize", schedulePlacement, { passive: true });
@@ -718,9 +720,6 @@
 			const dialog = openDialog("Yêu cầu hủy sau hạn");
 			await renderCancellation(dialog, session, refresh);
 		});
-		// Conditional rendering, rather than disabled placeholders, prevents the
-		// extension from stretching the frozen Vote toolbar when no new action is
-		// genuinely available.
 		actions.hidden = true;
 		actions.append(supplement, cancellation);
 		// The dedicated, feature-gated host sits between the original wallet
@@ -750,10 +749,15 @@
 				&& controller.supplementKnown
 				&& controller.supplementAllowed
 			);
-			supplement.hidden = !canRequestSupplement;
-			cancellation.hidden = !canRequestCancellation;
-			actions.hidden = !canRequestSupplement && !canRequestCancellation;
-			host.hidden = actions.hidden;
+			actions.hidden = host.hidden = !controller.extensionRequestsAllowed;
+			for (const [button, allowed, reason] of [
+				[supplement, canRequestSupplement, "Chỉ gửi yêu cầu bổ sung sau hạn đăng ký."],
+				[cancellation, canRequestCancellation, "Chỉ yêu cầu hủy sau hạn khi có suất đã đăng ký."],
+			]) {
+				button.disabled = !allowed;
+				button.setAttribute("aria-disabled", String(!allowed));
+				button.title = allowed ? "" : reason;
+			}
 		};
 
 		const refreshAvailability = async () => {
@@ -2017,6 +2021,14 @@
 		const supplement = managerButton("Bổ sung trực tiếp");
 		const cancellation = managerButton("Hủy trực tiếp", "lunch-extension-danger");
 		const history = managerButton("Lịch sử xử lý", "lunch-extension-teal");
+		const conferenceRole = document.getElementById("lunch-extension-root")?.dataset.conferenceRole;
+		for (const [label, href] of (conferenceRole === "Admin" ? [
+			["Quản lý cơm hội nghị", "/com-hoi-nghi"], ["Tổng hợp phục vụ", "/com-hoi-nghi?view=service"],
+		] : conferenceRole === "Quản trị bếp" ? [["Tổng hợp phục vụ", "/com-hoi-nghi?view=service"]] : [])) {
+			const link = textNode("a", label, "lunch-extension-outline");
+			link.href = href;
+			toolbar.appendChild(link);
+		}
 		// These mutation controls are not placeholders.  The extension shows each
 		// one only after the server confirms that its own business rule permits it.
 		supplement.hidden = true;
@@ -2140,9 +2152,6 @@
 			if (capability && capability.can_manage) {
 				await renderManagerActionsV2(workspace, session, refresh);
 			}
-			// Extension controls are absent rather than disabled placeholders unless
-			// their server-authoritative capability and business eligibility match.
-			// Neither state is inferred from the URL's legacy zalo_id value.
 			renderUserActions(root, session, refresh, Boolean(capability && capability.can_request));
 			// Request status is appended only after it has content. Keeping it out
 			// of the Manager workspace prevents an empty framed gap between the

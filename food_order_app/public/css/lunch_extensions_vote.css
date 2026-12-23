@@ -75,13 +75,27 @@
     #lunch-extension-action-host .lunch-extension-action:not(:disabled):active { transform: translateY(0); }
 }
 
-/* One viewport portal, title / total / details / fold control in that order.
+/* A reserved right rail keeps the statistics panel clear of the badge and meal actions. */
+.vpt-vote-layout, .vpt-vote-content { min-width: 0; }
+#vpt-vote-stats-slot:empty { display: none; }
+#vpt-vote-stats-slot:not(:empty) { display: flex; justify-content: flex-end; margin-bottom: 8px; }
+@media (min-width: 1025px) {
+    .vpt-vote-layout:has(#vpt-vote-stats-slot:not(:empty)) {
+        display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: start; column-gap: 8px;
+        margin-inline-end: min(0px, calc((100% - 100vw) / 2 + 18px));
+    }
+    #vpt-vote-stats-slot { grid-column: 2; grid-row: 1; position: sticky; top: 8px; }
+    .vpt-vote-content { grid-column: 1; grid-row: 1; }
+}
+#vpt-vote-stats-slot .lunch-extension-stats-dock { right: auto; }
+#lunch-extension-action-host .lunch-extension-user-actions > button:disabled {
+    background: #edf1f2; color: #47545c; border-color: #c5d0d3; opacity: 1;
+}
+
+/* Statistics: title / total / details / fold control in that order.
  * Height is computed from visible brand header and legacy footer. */
 .lunch-extension-stats-dock {
-    position: fixed;
-    z-index: 30;
-    right: max(10px, env(safe-area-inset-right));
-    top: var(--lunch-extension-dock-top, 104px);
+    position: relative;
     max-height: var(--lunch-extension-dock-height, 60dvh);
     width: 222px;
     max-width: calc(100vw - 20px);
