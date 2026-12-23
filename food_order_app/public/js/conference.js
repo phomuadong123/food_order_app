@@ -53,6 +53,10 @@
         return element;
     }
 
+    function replaceConferenceSections(target, ...sections) {
+        target.replaceChildren(...sections.filter(section => section != null));
+    }
+
     function status(message = "", error = false) {
         notice.textContent = message;
         notice.toggleAttribute("data-error", error);
@@ -686,7 +690,7 @@
         const history = conf.events.filter(event => !event.details.transport);
         const serviceMeals = conf.closure.summary && (closed || conf.status === "Hoàn thành")
             ? conf.closure.summary.meals : conf.summary.meals;
-        content.replaceChildren(el("h2", {}, "Quản lý đăng ký"), commands, tally,
+        replaceConferenceSections(content, el("h2", {}, "Quản lý đăng ký"), commands, tally,
         table(["Ngày ăn", "Bữa ăn", "Địa điểm", closed || conf.status === "Hoàn thành" ? "Số suất đã chốt" : "Số suất dự kiến",
             "Tiến độ phục vụ"], serviceMeals.map(row => [
             date(row.meal_date), row.meal_period, row.venue, row.quantity,
@@ -920,7 +924,7 @@
         ].filter(([, value]) => value);
         const definitionList = rows => el("dl", { class: "vpt-vote-details" }, rows.filter(([, value]) => value)
             .map(([label, value]) => el("div", {}, el("dt", {}, label), el("dd", {}, value))));
-        guest.replaceChildren(el("h1", {}, data.conference_name),
+        replaceConferenceSections(guest, el("h1", {}, data.conference_name),
             conferenceState(data.status), definitionList(meta),
             details.length ? el("details", { class: "vpt-disclosure" }, el("summary", {}, "Thông tin hội nghị"),
                 definitionList(details)) : null);

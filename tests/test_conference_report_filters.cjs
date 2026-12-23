@@ -47,3 +47,14 @@ test("service report: reset and submit work without a meal-type selector", () =>
     assert.equal(submit.defaultPrevented, true);
     assert.deepEqual(readings, [[false, false, false], [false, false, false]]);
 });
+
+test("conference detail omits absent role-only nodes but preserves meaningful empty values and counts", () => {
+    const context = { document: { querySelector: () => null } };
+    const end = script.lastIndexOf("})();");
+    vm.runInNewContext(script.slice(0, end) + "globalThis.renderSections = replaceConferenceSections;" + script.slice(end), context);
+    const received = [];
+    const root = { replaceChildren: (...children) => received.push(...children) };
+    const title = {};
+    context.renderSections(root, title, null, 0, undefined, "Chờ phục vụ");
+    assert.deepEqual(received, [title, 0, "Chờ phục vụ"]);
+});
