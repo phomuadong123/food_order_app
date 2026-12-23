@@ -4,7 +4,7 @@
 <link rel="stylesheet" href="/assets/food_order_app/css/legacy_wallet/vote.css">
 <link rel="stylesheet" href="/assets/food_order_app/css/legacy_wallet/payment.css">
 <link rel="stylesheet" href="/assets/food_order_app/css/vptutq_theme.css?v=6">
-<link rel="stylesheet" href="/assets/food_order_app/css/demo_payment.css?v=1">
+<link rel="stylesheet" href="/assets/food_order_app/css/demo_payment.css?v=2">
 <header class="vnpt-header-main">
   <div class="vnpt-logo-container"><div class="vnpt-text-group">
     <div class="text-line1">{{ brand.unit }}</div><div class="text-line2">{{ brand.title }}</div>
@@ -25,9 +25,10 @@
       <form id="wallet-credit" hidden>
         <div class="form-group">
           <label>Phương thức thanh toán</label>
-          <div class="custom-select"><div class="select-left">
-            <div><div class="font-bold">Thanh toán bằng mã QR</div><small>Không chuyển tiền thật tại màn hình này.</small></div>
-          </div></div>
+          <div class="vpt-wallet-method">
+            <strong>Thanh toán bằng mã QR</strong>
+            <small>Không chuyển tiền thật tại màn hình này.</small>
+          </div>
           <div id="wallet-preview" role="status" hidden>
             <strong>Phiếu xác nhận nạp tiền</strong><p id="wallet-preview-amount"></p>
             <small>Phiếu này không có mã quét hoặc thông tin chuyển khoản.</small>
@@ -68,7 +69,7 @@
   </section>
 </div>
 <script src="/assets/food_order_app/js/vptutq_confirm.js?v={{ frappe.utils.generate_hash(8) }}"></script>
-<script defer src="/assets/food_order_app/js/demo_payment.js?v=4"></script>
+<script defer src="/assets/food_order_app/js/demo_payment.js?v=5"></script>
 {% endblock %}
 {% block footer %}
 <footer class="vnpt-footer-wrapper"><div class="container footer">{% for line in brand.copyright_lines %}<p class="copyright">{{ line }}</p>{% endfor %}</div></footer>

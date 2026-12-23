@@ -3,7 +3,7 @@
     const form = document.querySelector("#wallet-credit");
     const amountInput = form.elements.amount;
     const amountError = document.querySelector("#wallet-amount-error");
-    const money = value => new Intl.NumberFormat("vi-VN").format(Number(value || 0)) + " ₫";
+    const money = value => new Intl.NumberFormat("vi-VN").format(Number(value || 0)) + "\u00a0₫";
     const timestamp = value => value ? value.slice(11, 16) + ", " + value.slice(0, 10).split("-").reverse().join("/") : "";
     const names = { Pending: "Chờ duyệt", Approved: "Đã duyệt", Rejected: "Đã từ chối", Deposit: "Nạp tiền", Pay: "Thanh toán", Refund: "Hoàn tiền" };
     async function call(method, args) {

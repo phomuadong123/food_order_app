@@ -109,6 +109,42 @@ body:not(:has(.vpt-vote-layout)) .vote-btn.vote-btn-secondary:not(:disabled):not
         transform: translateY(0);
     }
 }
+/* Vote status is rendered locally, including when external styles are unavailable. */
+.vpt-vote-content .vpt-session-badge {
+    --badge-dot: #94a3b8; display: inline-flex; align-items: center; gap: 6px;
+    line-height: 1.35; padding: 4px 10px; border: 1px solid #e2e8f0; border-radius: 999px;
+    background: #f8fafc; color: #64748b; font-size: 12px; font-weight: 500;
+    white-space: nowrap; vertical-align: middle;
+}
+.vpt-session-badge i { position: relative; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--badge-dot); }
+.vpt-session-badge.is-open {
+    --badge-dot: #dc2626; color: #dc2626; background: #fef2f2; border-color: #fecaca;
+    font-weight: 700; text-transform: uppercase; letter-spacing: .05em; box-shadow: 0 0 10px #ef444426;
+}
+.vpt-session-badge.is-open i { width: 8px; height: 8px; }
+.vpt-session-badge.is-closed { --badge-dot: #9ca3af; color: #6b7280; background: #f3f4f6; border-color: #e5e7eb; }
+.vpt-session-badge.is-upcoming { --badge-dot: #0ea5e9; color: #0369a1; background: #f0f9ff; border-color: #bae6fd; }
+@media (prefers-reduced-motion: no-preference) {
+    .vpt-session-badge:is(.is-open,.is-upcoming) i::after {
+        content: ""; position: absolute; inset: 0; border-radius: inherit;
+        background: #f87171; opacity: .75; animation: vpt-vote-ping 1s cubic-bezier(0,0,.2,1) infinite;
+    }
+    .vpt-session-badge.is-upcoming i::after { background: #38bdf8; animation: vpt-vote-pulse 2s ease-in-out infinite; }
+}
+@keyframes vpt-vote-ping { 75%, 100% { transform: scale(2); opacity: 0; } }
+@keyframes vpt-vote-pulse { 50% { opacity: .3; } }
+.vpt-vote-content .vote-header-bottom { justify-content: flex-start; flex-wrap: wrap; }
+.vpt-vote-content .vote-header-actions { margin-inline-start: 0; justify-content: flex-start; }
+.vpt-vote-content #lunch-extension-action-host { flex: 0 1 auto; }
+@media (max-width: 768px) {
+    main.container:has(.vpt-vote-layout) { padding-inline: 12px; }
+    .vpt-vote-content .vote-header-bottom { gap: 10px; }
+    .vpt-vote-content .vote-header-actions { display: grid; grid-template-columns: minmax(0, 1fr); width: 100%; max-width: none; }
+    .vpt-vote-content .vote-header-actions .vote-btn { width: 100% !important; }
+    .vpt-vote-content .vote-page-header > div:first-child { flex-wrap: wrap; gap: 6px 10px; }
+}
+@media (max-width: 639px) { .vpt-vote-content .vpt-session-badge { font-size: 11px; } }
+
 /* Darken the inherited blue just enough for small labels and column numbers. */
 .vpt-vote-content .vote-table th { background: #2866c4; color: #fff; }
 .vpt-vote-content .vote-table th :is(.sub, .formula) { color: #fff; opacity: 1; }

@@ -69,6 +69,15 @@ class PublicUiDialogTests(unittest.TestCase):
                     else:
                         self.assertIsNone(context.back_vote_url)
 
+    def test_vote_status_is_visible_without_third_party_scripts(self):
+        template = source("www/vote.html")
+        css = source("public/css/vptutq_theme.css")
+        self.assertNotIn("cdn.tailwindcss.com", template)
+        for state in ("open", "closed", "upcoming", "unavailable"):
+            self.assertIn(f'class="vpt-session-badge is-{state}"', template)
+        self.assertIn("(prefers-reduced-motion: no-preference)", css)
+        self.assertIn("animation: vpt-vote-ping 1s", css)
+
     def test_wallet_hides_internal_audit_identifiers_from_display(self):
         payment = source("public/js/demo_payment.js")
         self.assertIn("function transactionDescription", payment)

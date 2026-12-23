@@ -12,12 +12,11 @@
     </div>
     <p class="vpt-brand-person" id="vpt-vote-person" hidden></p>
 </header>
-<script src="https://cdn.tailwindcss.com"></script>
 <link rel="stylesheet" href="/css/vote.css?v={{ frappe.utils.generate_hash(8) }}">
 {% if lunch_extensions_enabled %}
 <link rel="stylesheet" href="/assets/food_order_app/css/lunch_extensions_vote.css?v={{ frappe.utils.generate_hash(8) }}">
 {% endif %}
-<link rel="stylesheet" href="/assets/food_order_app/css/vptutq_theme.css?v=6">
+<link rel="stylesheet" href="/assets/food_order_app/css/vptutq_theme.css?v=7">
 <meta id="food-order-website-session" data-verified="{{ 1 if verified_web else 0 }}">
 <script src="/assets/food_order_app/js/verified_web.js?v=1"></script>
 {% endblock %}
@@ -30,7 +29,7 @@
         display: flex;
         align-items: center;
         justify-content: space-between;
-    "><h3 id="header-bep-an">{% if presentation %}Đặt cơm hằng ngày{% else %}{{ brand.short }}{% endif %}</h3> <span id="session-status">trang thai</span></div>
+    "><h3 id="header-bep-an">{% if presentation %}Đặt cơm hằng ngày{% else %}{{ brand.short }}{% endif %}</h3> <span id="session-status" aria-live="polite"></span></div>
 
     <div class="vote-header-top">
         <div class="vote-header-status">
@@ -505,51 +504,21 @@
                             now >= start &&
                             now <= end
                         ) {
-                            return `
-                                <span class="relative inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] sm:text-xs font-bold text-red-600 uppercase tracking-wider rounded-full bg-red-50 border border-red-200 shadow-[0_0_10px_rgba(239,68,68,0.15)] overflow-hidden select-none whitespace-nowrap">
-                                    <!-- Hiệu ứng quét sáng (Shimmer) chạy ngang chữ -->
-                                    <span class="absolute inset-0 w-full h-full bg-gradient-to-r from-transparent via-white/40 to-transparent -translate-x-full animate-[shimmer_2.5s_infinite]"></span>
-                                    
-                                    <!-- Chấm tròn phát sóng nhấp nháy liên tục -->
-                                    <span class="relative flex h-2 w-2 flex-shrink-0">
-                                        <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75"></span>
-                                        <span class="relative inline-flex rounded-full h-2 w-2 bg-red-600"></span>
-                                    </span>
-                                    <span class="relative z-10">Đang diễn ra</span>
-                                </span>
-                            `;
+                            return `<span class="vpt-session-badge is-open"><i aria-hidden="true"></i>Đang diễn ra</span>`;
                         }
 
                         // 2. TRẠNG THÁI: ĐÃ HẾT THỜI GIAN (Đã kết thúc / Đã đóng)
                         if (end && now > end) {
-                            return `
-                                <span class="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] sm:text-xs font-medium text-gray-500 rounded-full bg-gray-100 border border-gray-200 whitespace-nowrap select-none">
-                                    <span class="h-1.5 w-1.5 rounded-full bg-gray-400 flex-shrink-0"></span>
-                                    <span>Đã đóng đăng ký</span>
-                                </span>
-                            `;
+                            return `<span class="vpt-session-badge is-closed"><i aria-hidden="true"></i>Đã đóng đăng ký</span>`;
                         }
 
                         // 3. TRẠNG THÁI: CHƯA TỚI THỜI GIAN MỞ (Sắp diễn ra - Chấm xanh dương đập nhẹ)
                         if (start && now < start) {
-                            return `
-                                <span class="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] sm:text-xs font-medium text-sky-700 rounded-full bg-sky-50 border border-sky-200 whitespace-nowrap select-none">
-                                    <span class="relative flex h-1.5 w-1.5 flex-shrink-0">
-                                        <span class="animate-pulse absolute inline-flex h-full w-full rounded-full bg-sky-400 opacity-75"></span>
-                                        <span class="relative inline-flex rounded-full h-1.5 w-1.5 bg-sky-500"></span>
-                                    </span>
-                                    <span>Chưa mở</span>
-                                </span>
-                            `;
+                            return `<span class="vpt-session-badge is-upcoming"><i aria-hidden="true"></i>Chưa mở</span>`;
                         }
 
                         // 4. TRẠNG THÁI: CHƯA ĐƯỢC TẠO
-                        return `
-                            <span class="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] sm:text-xs font-medium text-slate-500 rounded-full bg-slate-50 border border-slate-200 whitespace-nowrap select-none">
-                                <span class="h-1.5 w-1.5 rounded-full bg-slate-400 flex-shrink-0"></span>
-                                <span>Chưa được tạo</span>
-                            </span>
-                        `;
+                        return `<span class="vpt-session-badge is-unavailable"><i aria-hidden="true"></i>Chưa được tạo</span>`;
                     };
 
                     const sessionStatusSpan = document.getElementById("session-status");
