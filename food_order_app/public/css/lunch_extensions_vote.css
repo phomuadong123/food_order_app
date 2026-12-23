@@ -28,30 +28,42 @@
 #lunch-extension-action-host .lunch-extension-action { flex-shrink: 0; white-space: nowrap; }
 :is(#lunch-extension-root, #lunch-extension-action-host, .lunch-extension-dialog)
 :is(.lunch-extension-action, .lunch-extension-danger, .lunch-extension-teal, .lunch-extension-outline, .lunch-extension-neutral) {
-    --button-bg: var(--le-blue);
+    /* Match the frozen Vote .vote-btn baseline without targeting it. */
+    --button-bg: #0584fe;
+    --button-hover-bg: #006be6;
     --button-ink: #fff;
-    --button-line: var(--button-bg);
     appearance: none;
     background: var(--button-bg);
-    border: 1px solid var(--button-line);
-    border-radius: 8px;
+    border: 0;
+    border-radius: 10px;
     color: var(--button-ink);
     cursor: pointer;
     font: inherit;
-    font-weight: 650;
-    min-height: 40px;
-    padding: 8px 13px;
+    font-size: 15px;
+    font-weight: 600;
+    min-height: 42px;
+    padding: 10px 14px;
     text-align: center;
-    line-height: 1.25;
-    transition: filter .14s, background-color .14s, box-shadow .14s;
+    line-height: 1.5;
+    transition: all .2s ease;
 }
-:is(#lunch-extension-root, .lunch-extension-dialog) .lunch-extension-danger { --button-bg: var(--le-danger); }
-:is(#lunch-extension-root, .lunch-extension-dialog) .lunch-extension-teal { --button-bg: #087a76; }
-:is(#lunch-extension-root, .lunch-extension-dialog) .lunch-extension-outline { --button-bg: #fff; --button-ink: #07558e; --button-line: #84b6d8; }
-:is(#lunch-extension-root, .lunch-extension-dialog) .lunch-extension-neutral { --button-bg: #fff; --button-ink: #334e65; --button-line: #9db1c2; }
-:is(#lunch-extension-root, #lunch-extension-action-host, .lunch-extension-modal, .lunch-extension-stats-dock) button:not(:disabled):hover { filter: brightness(.96); }
+:is(#lunch-extension-root, .lunch-extension-dialog) .lunch-extension-danger { --button-bg: #de0f0f; --button-hover-bg: #b50c0c; }
+:is(#lunch-extension-root, .lunch-extension-dialog) .lunch-extension-teal {
+    --button-bg: #0f766e;
+    --button-hover-bg: #0d9488;
+}
+:is(#lunch-extension-root, .lunch-extension-dialog) :is(.lunch-extension-outline, .lunch-extension-neutral) {
+    --button-bg: #f8f9fa;
+    --button-hover-bg: #e9ecef;
+    --button-ink: #004080;
+    border: 1px solid #004080;
+}
+:is(#lunch-extension-root, #lunch-extension-action-host, .lunch-extension-dialog)
+:is(.lunch-extension-action, .lunch-extension-danger, .lunch-extension-teal, .lunch-extension-outline, .lunch-extension-neutral):not(:disabled):hover {
+    background: var(--button-hover-bg);
+}
 :is(#lunch-extension-root, #lunch-extension-action-host, .lunch-extension-modal, .lunch-extension-stats-dock) :is(button, input, select, textarea, [tabindex]):focus-visible { outline: 2px solid #278acb; outline-offset: 2px; }
-:is(#lunch-extension-root, #lunch-extension-action-host, .lunch-extension-modal) button:disabled { opacity: .58; cursor: not-allowed; }
+:is(#lunch-extension-root, #lunch-extension-action-host, .lunch-extension-modal) button:disabled { opacity: .58; cursor: not-allowed; transform: none; }
 .lunch-extension-is-loading { cursor: progress !important; }
 
 /* One viewport portal, title / total / details / fold control in that order.
@@ -74,9 +86,21 @@
 }
 .lunch-extension-stats-header { flex: 0 0 auto; padding: 9px 12px 5px; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px; }
 .lunch-extension-stats-dock.is-closed { width: auto; }
-.lunch-extension-stats-close, .lunch-extension-stats-reopen { border: 0; background: #f0f7fc; color: var(--le-blue); cursor: pointer; font: inherit; font-weight: 700; }
-.lunch-extension-stats-close { border-radius: 6px; font-size: 21px; line-height: 1; width: 28px; height: 28px; }
-.lunch-extension-stats-reopen { min-height: 44px; padding: 8px 12px; }
+.lunch-extension-stats-close, .lunch-extension-stats-reopen, .lunch-extension-stats-toggle {
+    border: 0;
+    border-radius: 10px;
+    background: #f0f7fc;
+    color: var(--le-blue);
+    cursor: pointer;
+    font: inherit;
+    font-size: 14px;
+    font-weight: 700;
+    transition: all .2s ease;
+}
+.lunch-extension-stats-close:not(:disabled):hover, .lunch-extension-stats-reopen:not(:disabled):hover, .lunch-extension-stats-toggle:not(:disabled):hover { background: #e1f0fb; transform: translateY(-1px); }
+.lunch-extension-stats-close:not(:disabled):active, .lunch-extension-stats-reopen:not(:disabled):active, .lunch-extension-stats-toggle:not(:disabled):active { transform: translateY(0); }
+.lunch-extension-stats-close { font-size: 21px; line-height: 1; width: 32px; height: 32px; }
+.lunch-extension-stats-reopen { min-height: 40px; padding: 9px 14px; }
 .lunch-extension-stats-header > .lunch-extension-stats-summary-row { grid-column: 1 / -1; }
 .lunch-extension-stats-toggle-title { font-weight: 750; color: #07558e; font-size: 13px; }
 .lunch-extension-stats-summary-row, .lunch-extension-stat { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
@@ -88,7 +112,8 @@
 .lunch-extension-stat + .lunch-extension-stat { border-top: 1px solid var(--le-line); }
 .lunch-extension-stat strong { color: var(--le-blue); flex: 0 0 auto; font-weight: 750; font-size: 15px; font-variant-numeric: tabular-nums; }
 .lunch-extension-statistics-link { background: none; border: 0; color: var(--le-blue); font: inherit; font-weight: 650; font-size: 12px; cursor: pointer; padding: 8px 0; text-align: left; min-height: 36px; }
-.lunch-extension-stats-toggle { flex: 0 0 auto; width: 100%; border: 0; background: #f0f7fc; color: var(--le-blue); cursor: pointer; height: 28px; display: grid; place-items: center; }
+.lunch-extension-stats-toggle { flex: 0 0 auto; width: 100%; min-height: 38px; padding: 8px 12px; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; text-align: left; }
+.lunch-extension-stats-toggle-control-label { overflow-wrap: anywhere; }
 .lunch-extension-stats-toggle-arrow { font-size: 20px; line-height: 1; }
 body.lunch-extension-modal-open { overflow: hidden; }
 body.lunch-extension-modal-open .lunch-extension-stats-dock { visibility: hidden; }
@@ -237,7 +262,7 @@ body.lunch-extension-modal-open .lunch-extension-stats-dock { visibility: hidden
     .lunch-extension-stats-dock { width: 174px; right: 7px; }
     .lunch-extension-stats-header { padding: 7px 9px 4px; }
     .lunch-extension-stats-card { padding: 0 9px; }
-    .lunch-extension-stats-toggle { height: 34px; }
+    .lunch-extension-stats-toggle { min-height: 40px; height: auto; }
     .lunch-extension-modal { align-items: center; padding: 8px; }
     .lunch-extension-dialog { width: 100% !important; max-height: 100%; }
     .lunch-extension-dialog-head { padding: 8px 11px; }

@@ -11,6 +11,7 @@
 	let activeManagerRequestsController = null;
 	let extensionPollTimer = null;
 	let extensionPollInFlight = false;
+	let statisticsDockState = "closed";
 	const initialVoteParams = new URLSearchParams(window.location.search);
 	const initialVoteZaloId = initialVoteParams.get("zalo_id");
 
@@ -144,6 +145,14 @@
 			Rejected: "Đã từ chối",
 			Superseded: "Không còn hiệu lực",
 		})[value] || "Không rõ";
+	}
+
+	function sessionStatusLabel(value) {
+		return ({
+			Open: "Đang mở",
+			Closed: "Đã đóng",
+			Draft: "Nháp",
+		})[value] || value || "—";
 	}
 
 	function auditActionLabel(value) {
@@ -381,9 +390,6 @@
 	}
 
 	function renderStatisticsDock(root, summary, capability, session) {
-		const dockStateKey = `lunch-extension-statistics-open:${session}`;
-		let savedState;
-		try { savedState = window.sessionStorage.getItem(dockStateKey); } catch (error) { /* optional UI state */ }
 		clearStatisticsDock();
 		const dock = document.createElement("section");
 		dock.className = "lunch-extension-stats-dock";
@@ -398,6 +404,7 @@
 		const toggleTotal = textNode("strong", "—", "lunch-extension-stats-toggle-total");
 		const toggleArrow = textNode("span", "⌄", "lunch-extension-stats-toggle-arrow");
 		toggleArrow.setAttribute("aria-hidden", "true");
+		const toggleControlLabel = textNode("span", "Mở rộng", "lunch-extension-stats-toggle-control-label");
 		const summaryRow = document.createElement("span");
 		summaryRow.className = "lunch-extension-stats-summary-row";
 		summaryRow.append(toggleLabel, toggleTotal);
@@ -407,7 +414,7 @@
 		closeButton.type = "button";
 		closeButton.setAttribute("aria-label", "Ẩn khung thống kê buổi ăn");
 		header.append(toggleTitle, closeButton, summaryRow);
-		toggle.append(toggleArrow);
+		toggle.append(toggleControlLabel, toggleArrow);
 		const reopen = textNode("button", "Thống kê", "lunch-extension-stats-reopen");
 		reopen.type = "button";
 		reopen.setAttribute("aria-controls", "lunch-extension-stats-header");
@@ -460,9 +467,10 @@
 			detail.addEventListener("click", () => { openMonthlyStatistics(session); });
 			card.appendChild(detail);
 		}
-		let state = "summary";
+		let state = statisticsDockState;
 		const setState = (next) => {
 			state = next;
+			statisticsDockState = next;
 			const open = state === "expanded";
 			const closed = state === "closed";
 			dock.classList.toggle("is-open", open);
@@ -470,28 +478,22 @@
 			header.hidden = toggle.hidden = closed;
 			reopen.hidden = !closed;
 			toggle.setAttribute("aria-expanded", String(open));
-			toggle.setAttribute("aria-label", open ? "Thu gọn thống kê buổi ăn" : "Mở thống kê buổi ăn");
+			toggle.setAttribute("aria-label", open ? "Thu gọn thống kê buổi ăn" : "Mở rộng thống kê buổi ăn");
+			toggleControlLabel.textContent = open ? "Thu gọn" : "Mở rộng";
 			toggleArrow.textContent = open ? "⌃" : "⌄";
 		};
-		const remember = (value) => {
-			try { window.sessionStorage.setItem(dockStateKey, value); } catch (error) { /* optional UI state */ }
-		};
 		toggle.addEventListener("click", () => {
-			setState(state === "expanded" ? "summary" : "expanded");
-			remember(state === "expanded" ? "true" : "false");
+			setState(state === "expanded" ? "compact" : "expanded");
 		});
 		closeButton.addEventListener("click", () => {
 			setState("closed");
-			remember("closed");
 			reopen.focus();
 		});
 		reopen.addEventListener("click", () => {
-			setState("expanded");
-			remember("true");
+			setState("compact");
 			toggle.focus();
 		});
 		dock.append(header, card, toggle, reopen);
-		let compact;
 		let frame = 0;
 		const placeViewportDock = () => {
 			const brandBottom = document.querySelector(".vnpt-header-main")?.getBoundingClientRect().bottom || 0;
@@ -501,14 +503,10 @@
 			const footerTop = footer && getComputedStyle(footer).position === "fixed"
 				? footer.getBoundingClientRect().top : viewportHeight;
 			const bottom = Math.min(viewportHeight, footerTop > 0 ? footerTop : viewportHeight) - 8;
-			const nextCompact = viewportWidth <= 768 || viewportHeight < 460;
-			if (nextCompact && !compact) setState("closed");
-			compact = nextCompact;
 			const top = Math.max(8, Math.min(Math.round(brandBottom + 8), bottom - (state === "closed" ? 44 : 108)));
 			dock.style.setProperty("--lunch-extension-dock-top", `${top}px`);
 			const room = bottom - top;
 			dock.style.setProperty("--lunch-extension-dock-height", `${Math.max(44, room)}px`);
-			if (!nextCompact && room < 200 && state === "expanded") setState("summary");
 		};
 		const schedulePlacement = () => {
 			if (frame) return;
@@ -518,7 +516,7 @@
 			});
 		};
 		document.body.appendChild(dock); // viewport portal, not a transformed/overflowing Frappe container
-		setState(savedState === "closed" ? "closed" : savedState === "true" ? "expanded" : "summary");
+		setState(statisticsDockState);
 		placeViewportDock();
 		window.addEventListener("resize", schedulePlacement, { passive: true });
 		window.addEventListener("scroll", schedulePlacement, { passive: true, capture: true });
@@ -1466,7 +1464,7 @@
 		wrap.className = "lunch-extension-user-search";
 		const input = document.createElement("input");
 		input.type = "search";
-		input.placeholder = "Tìm tên, Zalo ID hoặc phòng ban";
+		input.placeholder = "Tìm theo tên hoặc phòng ban";
 		input.autocomplete = "off";
 		input.dataset.testid = "manager-user-search";
 		const results = document.createElement("div");
@@ -1488,12 +1486,10 @@
 					option.type = "button";
 					option.className = "lunch-extension-user-search-result";
 					option.dataset.testid = "manager-user-result";
-					option.disabled = !Number(row.is_active);
 					const name = row.full_name || row.real_name || "Không rõ";
 					const secondary = [
 						row.real_name && row.real_name !== name ? row.real_name : "",
 						row.department || "Chưa cập nhật đơn vị",
-						row.zalo_id ? `Zalo ID: ${row.zalo_id}` : "",
 						`Ví ${formatMoney(row.wallet_balance)}`,
 					].filter(Boolean).join(" · ");
 					option.append(textNode("strong", name), textNode("span", secondary));
@@ -1586,7 +1582,7 @@
 				call("food_order_app.lunch_extensions.admin.admin_get_session_menu_items", { session }),
 			]);
 			sessionContext = context || null;
-			sessionInfo.textContent = `Phiên: ${context?.session_name || "Buổi ăn"} · Ngày ăn ${displayMealDate(context?.meal_date) || "—"}`;
+			sessionInfo.textContent = `Phiên: ${context?.session_name || "Buổi ăn"} · Ngày ăn ${displayMealDate(context?.meal_date) || "—"} · Trạng thái ${sessionStatusLabel(context?.status)}`;
 			menuRows = menus || [];
 			(menuRows || []).forEach((item) => {
 				const option = document.createElement("option");
@@ -1610,7 +1606,7 @@
 		updateEstimate();
 		const search = makeManagerSearch(session, (user) => {
 			selectedUser = user;
-			selected.textContent = [user.full_name || user.real_name || "Không rõ", user.department, user.zalo_id ? `Zalo ID: ${user.zalo_id}` : "", `Ví ${formatMoney(user.wallet_balance)}`].filter(Boolean).join(" · ");
+			selected.textContent = [user.full_name || user.real_name || "Không rõ", user.department, `Ví ${formatMoney(user.wallet_balance)}`].filter(Boolean).join(" · ");
 			selectedRow.hidden = false;
 			searchField.hidden = true;
 			clearSelection.hidden = false;
@@ -1660,6 +1656,7 @@
 				["Người được bổ sung", selectedUser.full_name || selectedUser.real_name || "Người dùng đã chọn"],
 				["Ngày ăn", displayMealDate(sessionContext?.meal_date) || "Theo buổi ăn đang chọn"],
 				["Phiên", sessionContext?.session_name || "Phiên đang chọn"],
+				["Trạng thái buổi ăn", sessionStatusLabel(sessionContext?.status)],
 				menuRows.length > 1 ? ["Món ăn", item.item_name || "Suất ăn"] : null,
 				["Số suất bổ sung", `${count} suất`],
 				["Đơn giá", formatMoney(item.price)],
@@ -1693,7 +1690,7 @@
 		const sessionInfo = textNode("p", "Đang tải thông tin buổi ăn…", "lunch-extension-session-info");
 		const search = document.createElement("input");
 		search.type = "search";
-		search.placeholder = "Tìm tên, Zalo ID, phòng ban hoặc món ăn";
+		search.placeholder = "Tìm theo tên, phòng ban hoặc món ăn";
 		search.autocomplete = "off";
 		search.dataset.testid = "manager-order-search";
 		const orders = document.createElement("div");
@@ -1818,6 +1815,7 @@
 				["Người bị hủy đăng ký", first.full_name || first.real_name || "Người dùng đã chọn"],
 				["Ngày ăn", displayMealDate(first.meal_date || sessionContext?.meal_date) || "Theo buổi ăn đang chọn"],
 				["Phiên", first.session_name || sessionContext?.session_name || "Phiên đang chọn"],
+				["Trạng thái buổi ăn", sessionStatusLabel(sessionContext?.status)],
 				["Số suất sẽ hủy", `${selectedOrders.length} suất`],
 				["Tổng tiền dự kiến hoàn vào ví", formatMoney(refund)],
 				["Lý do hủy", reason.value.trim()],
@@ -1835,7 +1833,7 @@
 		try {
 			const context = await call("food_order_app.lunch_extensions.admin.admin_get_session_context", { session });
 			sessionContext = context || null;
-			sessionInfo.textContent = `Phiên: ${context?.session_name || "Buổi ăn"} · Ngày ăn ${displayMealDate(context?.meal_date) || "—"}`;
+			sessionInfo.textContent = `Phiên: ${context?.session_name || "Buổi ăn"} · Ngày ăn ${displayMealDate(context?.meal_date) || "—"} · Trạng thái ${sessionStatusLabel(context?.status)}`;
 		} catch (error) {
 			sessionInfo.textContent = "Thông tin buổi ăn đang được xác minh.";
 		}
