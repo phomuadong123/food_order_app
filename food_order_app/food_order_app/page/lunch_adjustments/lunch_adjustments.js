@@ -54,7 +54,7 @@ frappe.pages["lunch-adjustments"].on_page_load = function (wrapper) {
 		{ order_date: $content.find(".js-date").val() },
 		(rows) => {
 			const options = [`<option value="">${escape(__("Select session"))}</option>`].concat((rows || []).map((row) =>
-			`<option value="${escape(row.session_ref)}">${escape(`${row.date} · ${row.session_name} · ${row.status}`)}</option>`
+				`<option value="${escape(row.name)}">${escape(`${row.date} · ${row.session_name} · ${row.status}`)}</option>`
 			));
 			$content.find(".js-session").html(options.join(""));
 		}
@@ -65,7 +65,7 @@ frappe.pages["lunch-adjustments"].on_page_load = function (wrapper) {
 		if (!session) return;
 		call("food_order_app.lunch_extensions.admin.admin_get_session_menu_items", { session }, (rows) => {
 			$content.find(".js-menu").html((rows || []).map((row) =>
-			`<option value="${escape(row.menu_ref)}" data-price="${escape(row.price)}">${escape(`${row.item_name} (${row.price})`)}</option>`
+				`<option value="${escape(row.name)}" data-price="${escape(row.price)}">${escape(`${row.item_name} (${row.price})`)}</option>`
 			).join(""));
 		});
 	};
@@ -79,15 +79,15 @@ frappe.pages["lunch-adjustments"].on_page_load = function (wrapper) {
 				return;
 			}
 			const table = (rows || []).map((row) => {
-				const user = row.full_name || row.real_name || __("User");
+				const user = row.full_name || row.real_name || row.target_zalo_user;
 				const detail = row.request_type === "Supplement"
-					? `${row.menu_item_name || ""} × ${row.quantity}`
-					: `${row.quantity} ${__("serving(s)")}`;
+					? `${row.menu_item_name || row.menu_item || ""} × ${row.quantity}`
+					: (row.selected_orders || __("No selected order"));
 				return `<tr>
 					<td>${escape(row.requested_at)}</td><td>${escape(user)}</td><td>${escape(row.request_type)}</td>
 					<td>${escape(detail)}</td><td>${escape(row.reason || "")}</td>
-					<td><button class="btn btn-xs btn-primary js-approve" data-request="${escape(row.request_ref)}">${__("Approve")}</button>
-					<button class="btn btn-xs btn-danger js-reject" data-request="${escape(row.request_ref)}">${__("Reject")}</button></td>
+					<td><button class="btn btn-xs btn-primary js-approve" data-request="${escape(row.name)}">${__("Approve")}</button>
+					<button class="btn btn-xs btn-danger js-reject" data-request="${escape(row.name)}">${__("Reject")}</button></td>
 				</tr>`;
 			}).join("");
 			$content.find(".js-pending").html(`<div class="table-responsive"><table class="table table-bordered table-sm"><thead><tr>
@@ -107,7 +107,7 @@ frappe.pages["lunch-adjustments"].on_page_load = function (wrapper) {
 		{ search_text: $content.find(".js-user-search").val() },
 		(rows) => {
 			$content.find(".js-user").html([`<option value="">${escape(__("Select user"))}</option>`].concat((rows || []).map((row) =>
-			`<option value="${escape(row.user_ref)}">${escape([row.full_name || row.real_name || __("User"), row.department].filter(Boolean).join(" · "))}</option>`
+				`<option value="${escape(row.name)}">${escape(`${row.full_name || row.real_name || row.name} · balance ${row.wallet_balance || 0}`)}</option>`
 			)).join(""));
 		}
 	);
@@ -116,10 +116,10 @@ frappe.pages["lunch-adjustments"].on_page_load = function (wrapper) {
 		const session = selectedSession();
 		const zalo_user = selectedUser();
 		if (!session || !zalo_user) return $content.find(".js-orders").empty();
-		call("food_order_app.lunch_extensions.admin.admin_get_active_orders", { session, user_ref: zalo_user }, (rows) => {
+		call("food_order_app.lunch_extensions.admin.admin_get_active_orders", { session, zalo_user }, (rows) => {
 			if (!(rows || []).length) return $content.find(".js-orders").html(`<p class="text-muted">${__("No active orders")}</p>`);
 			$content.find(".js-orders").html((rows || []).map((row) =>
-			`<div class="checkbox"><label><input type="checkbox" class="js-order" value="${escape(row.order_ref)}" /> ${escape(`${row.item_name || __("Serving")} · ${row.pay_amount || "?"}`)}</label></div>`
+				`<div class="checkbox"><label><input type="checkbox" class="js-order" value="${escape(row.name)}" /> ${escape(`${row.name} · ${row.item_name || row.menu_item} · ${row.pay_amount || "?"}`)}</label></div>`
 			).join(""));
 		});
 	};
@@ -154,7 +154,7 @@ frappe.pages["lunch-adjustments"].on_page_load = function (wrapper) {
 		frappe.confirm(
 			__("Create {0} serving(s). Displayed estimate: {1}.", [quantity, frappe.format(price * quantity, { fieldtype: "Currency" })]),
 			() => call("food_order_app.lunch_extensions.requests.admin_direct_supplement", {
-				session, user_ref: zalo_user, menu_item, quantity,
+				session, zalo_user, menu_item, quantity,
 				reason: $content.find(".js-supplement-reason").val(),
 				idempotency_key: idempotencyKey(),
 			}, (message) => { showResult(message); loadOrders(); })
@@ -166,7 +166,7 @@ frappe.pages["lunch-adjustments"].on_page_load = function (wrapper) {
 		const lunch_orders = $content.find(".js-order:checked").map((_, item) => item.value).get();
 		if (!session || !zalo_user || !lunch_orders.length) return frappe.msgprint(__("Select session, user, and at least one order."));
 		call("food_order_app.lunch_extensions.requests.admin_direct_cancel", {
-			session, user_ref: zalo_user, lunch_orders,
+			session, zalo_user, lunch_orders,
 			reason: $content.find(".js-cancel-reason").val(),
 			idempotency_key: idempotencyKey(),
 		}, (message) => { showResult(message); loadOrders(); });

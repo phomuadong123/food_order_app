@@ -75,8 +75,7 @@
 .lunch-extension-adjustments-table :is(th,td):nth-child(6),
 .lunch-extension-adjustments-table .lunch-extension-report-badge,
 .lunch-extension-adjustments-table .lunch-extension-report-date-part { white-space: nowrap; overflow-wrap: normal; }
-.lunch-extension-adjustments-table :is(th,td):is(:nth-child(1), :nth-child(6)) { font-variant-numeric: tabular-nums; text-align: right; }
-.lunch-extension-adjustments-table td[data-label="Phiên"] { min-width: 105px; }
+.lunch-extension-adjustments-table :is(th,td):is(:nth-child(1), :nth-child(5)) { font-variant-numeric: tabular-nums; text-align: right; }
 .lunch-extension-adjustments-table td[data-label="Lý do"] { min-width: 95px; }
 .lunch-extension-report-pagination { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 7px 12px; margin-top: 11px; }
 .lunch-extension-report-pagination label { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; font-weight: 650; margin: 0; }
@@ -124,7 +123,7 @@
     .lunch-extension-adjustments-table tbody td[data-label="Người dùng"] { grid-column: 1 / -1; grid-row: 1; font-size: 14px; font-weight: 750; }
     .lunch-extension-adjustments-table tbody td[data-label="Loại điều chỉnh"] { grid-column: 1; grid-row: 2; justify-items: start; }
     .lunch-extension-adjustments-table tbody td[data-label="Số suất"] { grid-column: 2; grid-row: 2; font-weight: 750; text-align: left; }
-    .lunch-extension-adjustments-table tbody td[data-label="Phiên"], .lunch-extension-adjustments-table tbody td[data-label="Lý do"] { grid-column: 1 / -1; }
+    .lunch-extension-adjustments-table tbody td[data-label="Lý do"] { grid-column: 1 / -1; }
 }
 @media (max-width: 350px) {
     .lunch-extension-report-page-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }

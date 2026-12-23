@@ -36,11 +36,6 @@ from food_order_app.lunch_extensions.permissions import (
     require_lunch_manager,
     require_extension_mutation_security,
 )
-from food_order_app.lunch_extensions.references import (
-    issue_reference,
-    resolve_reference,
-    resolve_session_reference,
-)
 
 
 from food_order_app.lunch_extensions.undo import describe_history_action, latest_undo
@@ -161,8 +156,10 @@ def _history_financial_summary(operation_result, request_type):
 def _response(document, replayed=False):
     return {
         "success": document.status in ("Pending", "Approved", "Rejected", "Superseded"),
+        "request": document.name,
         "status": document.status,
         "replayed": replayed,
+        "result": _result_value(document),
     }
 
 
@@ -444,8 +441,6 @@ def submit_supplement_request(session, menu_item, quantity, idempotency_key, rea
             frappe.throw("Idempotency key không thuộc về danh tính hiện tại.", frappe.PermissionError)
         return _response(existing, replayed=True)
 
-    session = resolve_session_reference(session, principal)
-    menu_item = resolve_reference(menu_item, "menu", principal, session=session)
     session_doc = get_session_or_throw(session)
     if not session_allows_user_supplement_request(session_doc):
         frappe.throw("Yêu cầu bổ sung của người dùng chỉ nhận sau khi buổi ăn đã đóng hoặc hết hạn đăng ký.")
@@ -526,14 +521,10 @@ def submit_cancellation_request(session, lunch_orders, idempotency_key, reason=N
             frappe.throw("Idempotency key không thuộc về danh tính hiện tại.", frappe.PermissionError)
         return _response(existing, replayed=True)
 
-    session = resolve_session_reference(session, principal)
     reason = (reason or "").strip()
     if not reason:
         frappe.throw("Cancellation requests require a reason.")
-    order_names = [
-        resolve_reference(value, "order", principal, session=session)
-        for value in _parse_list(lunch_orders, "Lunch Order")
-    ]
+    order_names = _parse_list(lunch_orders, "Lunch Order")
     savepoint = "lunch_extension_submit_cancel"
     frappe.db.savepoint(savepoint)
     try:
@@ -679,6 +670,7 @@ def get_my_adjustment_requests(limit=50, session=None, request_type=None, page=N
             summary += "."
         result.append(
             {
+                "session": row.session,
                 "request_type": row.request_type,
                 "request_label": request_labels.get(row.request_type, "Yêu cầu điều chỉnh"),
                 "status": row.status,
@@ -747,11 +739,11 @@ def get_my_session_request_capability(session):
     """
 
     require_lunch_extensions_enabled()
-    principal = get_current_requester_principal(required=True)
-    session = resolve_session_reference(session, principal)
+    get_current_requester_principal(required=True)
     session_doc = get_session_or_throw(session)
     return {
         "success": True,
+        "session": session_doc.name,
         "session_status": session_doc.status,
         "can_request_supplement": session_allows_user_supplement_request(session_doc),
     }
@@ -768,21 +760,14 @@ def get_session_menu_items(session):
     """
 
     require_lunch_extensions_enabled()
-    principal = get_current_requester_principal(required=True)
-    session = resolve_session_reference(session, principal)
+    get_current_requester_principal(required=True)
     session_doc = get_session_or_throw(session)
     return {
         "success": True,
+        "session": session_doc.name,
         "session_name": session_doc.session_name or "Buổi ăn",
         "meal_date": str(session_doc.date or ""),
-        "data": [
-            {
-                "menu_ref": issue_reference("menu", row.name, principal, session=session_doc.name),
-                "item_name": row.item_name or "Suất ăn",
-                "price": row.price,
-            }
-            for row in list_session_menu_items(session_doc.name)
-        ],
+        "data": list_session_menu_items(session_doc.name),
     }
 
 
@@ -792,7 +777,6 @@ def get_my_cancellable_orders(session):
 
     require_lunch_extensions_enabled()
     principal = get_current_requester_principal(required=True)
-    session = resolve_session_reference(session, principal)
     session_doc = get_session_or_throw(session)
     if not session_is_closed_or_expired(session_doc):
         # This is a read-only availability lookup used by the isolated vote
@@ -800,7 +784,7 @@ def get_my_cancellable_orders(session):
         # returning an empty list avoids a framework error modal during normal
         # page rendering. The mutation endpoint still rejects Open sessions.
         return []
-    rows = frappe.db.sql(
+    return frappe.db.sql(
         """
         SELECT lo.name, lo.menu_item, menu.item_name, lo.created_at,
                meal.date AS meal_date, meal.session_name
@@ -815,20 +799,10 @@ def get_my_cancellable_orders(session):
         (session_doc.name, principal.zalo_user),
         as_dict=True,
     )
-    return [
-        {
-            "order_ref": issue_reference("order", row.name, principal, session=session_doc.name),
-            "item_name": row.item_name or "Suất ăn",
-            "created_at": str(row.created_at or ""),
-            "meal_date": str(row.meal_date or ""),
-            "session_name": row.session_name or "",
-        }
-        for row in rows
-    ]
 
 
 @frappe.whitelist(allow_guest=True)
-def admin_direct_supplement(session, menu_item, user_ref, quantity, idempotency_key, reason=None):
+def admin_direct_supplement(session, menu_item, zalo_user, quantity, idempotency_key, reason=None):
     """Kitchen/System administrator supplement; valid for Open or Closed sessions."""
 
     require_lunch_extensions_enabled()
@@ -839,9 +813,6 @@ def admin_direct_supplement(session, menu_item, user_ref, quantity, idempotency_
     existing = _idempotent_existing(key, "Admin Direct", "Supplement")
     if existing:
         return _response(existing, replayed=True)
-    session = resolve_session_reference(session, manager)
-    menu_item = resolve_reference(menu_item, "menu", manager, session=session)
-    zalo_user = resolve_reference(user_ref, "user", manager)
     if not session or not menu_item or not zalo_user:
         frappe.throw("Thiếu buổi ăn, món ăn hoặc người dùng Zalo.")
 
@@ -880,7 +851,7 @@ def admin_direct_supplement(session, menu_item, user_ref, quantity, idempotency_
 
 
 @frappe.whitelist(allow_guest=True)
-def admin_direct_cancel(session, user_ref, lunch_orders, idempotency_key, reason=None):
+def admin_direct_cancel(session, zalo_user, lunch_orders, idempotency_key, reason=None):
     """Kitchen/System administrator direct cancellation after close/deadline."""
 
     require_lunch_extensions_enabled()
@@ -891,12 +862,7 @@ def admin_direct_cancel(session, user_ref, lunch_orders, idempotency_key, reason
     existing = _idempotent_existing(key, "Admin Direct", "Cancellation")
     if existing:
         return _response(existing, replayed=True)
-    session = resolve_session_reference(session, manager)
-    zalo_user = resolve_reference(user_ref, "user", manager)
-    order_names = [
-        resolve_reference(value, "order", manager, session=session)
-        for value in _parse_list(lunch_orders, "Lunch Order")
-    ]
+    order_names = _parse_list(lunch_orders, "Lunch Order")
     savepoint = "lunch_extension_direct_cancel"
     frappe.db.savepoint(savepoint)
     try:
@@ -948,9 +914,7 @@ def admin_list_pending_adjustment_requests(session=None, limit=100, request_type
     """
 
     require_lunch_extensions_enabled()
-    manager = require_lunch_manager()
-    if session:
-        session = resolve_session_reference(session, manager)
+    require_lunch_manager()
     where = ["request.source = 'User Request'", "request.status = 'Pending'"]
     values = []
     if session:
@@ -1012,27 +976,8 @@ def admin_list_pending_adjustment_requests(session=None, limit=100, request_type
         query_values,
         as_dict=True,
     )
-    presentation_rows = [
-        {
-            "request_ref": issue_reference("request", row.name, manager),
-            "decision_version": (
-                issue_reference("undo", row.decision_version, manager)
-                if row.decision_version else None
-            ),
-            "request_type": row.request_type,
-            "full_name": row.full_name or "",
-            "real_name": row.real_name or "",
-            "menu_item_name": row.menu_item_name or "",
-            "quantity": cint(row.quantity),
-            "reason": row.reason or "",
-            "requested_at": str(row.requested_at or ""),
-            "meal_date": str(row.meal_date or ""),
-            "session_name": row.session_name or "",
-        }
-        for row in rows
-    ]
     if not paginated:
-        return presentation_rows
+        return rows
     summary_where = ["request.source = 'User Request'", "request.status = 'Pending'"]
     summary_values = []
     if session:
@@ -1057,7 +1002,7 @@ def admin_list_pending_adjustment_requests(session=None, limit=100, request_type
             "request_count": cint(item.request_count),
             "serving_count": cint(item.serving_count),
         }
-    return {"success": True, "data": presentation_rows, "pagination": pager, "summary": summary}
+    return {"success": True, "data": rows, "pagination": pager, "summary": summary}
 
 
 @frappe.whitelist(allow_guest=True)
@@ -1080,8 +1025,7 @@ def admin_get_adjustment_history(
 
     require_lunch_extensions_enabled()
     manager = require_lunch_manager()
-    session = resolve_session_reference(session, manager)
-    if not frappe.db.exists("Lunch Session", session):
+    if not session or not frappe.db.exists("Lunch Session", session):
         frappe.throw("Không tìm thấy buổi ăn.")
     paginated = any(value is not None for value in (request_page, request_page_size, audit_page, audit_page_size))
     if paginated:
@@ -1211,45 +1155,15 @@ def admin_get_adjustment_history(
         (session, audit_limit, audit_offset),
         as_dict=True,
     )
-    presentation_requests = []
     for row in requests:
-        undo_action = describe_history_action(manager, row)
-        if undo_action and undo_action.get("original_audit"):
-            original_audit = undo_action.pop("original_audit")
-            undo_action["original_audit_ref"] = issue_reference(
-                "audit", original_audit, manager, session=session
-            )
-        presentation_requests.append({
-            "source": row.source,
-            "request_type": row.request_type,
-            "status": row.status,
-            "quantity": cint(row.quantity),
-            "reason": row.reason or "",
-            "requested_at": str(row.requested_at or ""),
-            "processed_at": str(row.processed_at or ""),
-            "rejection_reason": row.rejection_reason or "",
-            "meal_date": str(row.meal_date or ""),
-            "session_name": row.session_name or "",
-            "full_name": row.full_name or "",
-            "real_name": row.real_name or "",
-            "processor_name": row.processor_name or "",
-            "menu_item_name": row.menu_item_name or "",
-            "financial_summary": _history_financial_summary(row.operation_result, row.request_type),
-            "undo_action": undo_action,
-        })
-    presentation_audit = [
-        {
-            "action": row.action,
-            "outcome": row.outcome,
-            "occurred_at": str(row.occurred_at or ""),
-            "reason": row.reason or "",
-            "full_name": row.full_name or "",
-            "real_name": row.real_name or "",
-            "actor_name": row.actor_name or "",
-        }
-        for row in audit
-    ]
-    response = {"success": True, "requests": presentation_requests, "audit": presentation_audit}
+        row.undo_action = describe_history_action(manager, row)
+        row.financial_summary = _history_financial_summary(row.operation_result, row.request_type)
+        # ``operation_result`` also contains transaction/order identifiers and
+        # a Wallet balance. They are not necessary for this presentation-only
+        # manager history and must remain server-side.
+        row.pop("operation_result", None)
+        row.pop("target_zalo_user", None)
+    response = {"success": True, "requests": requests, "audit": audit}
     if paginated:
         response["request_pagination"] = request_pager
         response["audit_pagination"] = audit_pager
@@ -1264,9 +1178,6 @@ def admin_decide_adjustment_request(request, decision, rejection_reason=None, de
     _begin_read_committed_financial_mutation()
     manager = require_lunch_manager()
     require_extension_mutation_security(manager)
-    request = resolve_reference(request, "request", manager)
-    if decision_version:
-        decision_version = resolve_reference(decision_version, "undo", manager)
     decision = (decision or "").strip().lower()
     if decision not in ("approve", "reject"):
         frappe.throw("Decision phải là approve hoặc reject.")

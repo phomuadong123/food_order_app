@@ -47,5 +47,6 @@ def get_context(context):
         back_args["zalo_id"] = zalo_id
 
     context.no_cache = 1
+    context.session_name = session
     context.back_vote_url = "/vote?" + urlencode(back_args)
     return context

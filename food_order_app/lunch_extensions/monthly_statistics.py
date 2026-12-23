@@ -10,7 +10,7 @@ import json
 from datetime import date, timedelta
 
 import frappe
-from frappe.utils import cint
+from frappe.utils import cint, now_datetime
 
 
 PAGE_SIZES = (10, 20, 50, 100, 200, 500)
@@ -160,6 +160,7 @@ def get_monthly_statistics(
         entry = users_by_map.setdefault(
             row.zalo_user,
             {
+                "zalo_user": row.zalo_user,
                 "full_name": row.full_name or row.real_name or "Không rõ",
                 "daily_servings": {},
                 "total_servings": 0,
@@ -302,6 +303,17 @@ def get_monthly_statistics(
         "month_number": start_date.month,
         "date_headers": [str(day) for day in date_headers],
         "daily": [daily_by_date[str(day)] for day in date_headers],
+        "details": [
+            {
+                "meal_date": str(row.meal_date),
+                "zalo_user": row.zalo_user,
+                "full_name": row.full_name,
+                "real_name": row.real_name,
+                "servings": cint(row.servings),
+                "sessions": row.sessions.split(",") if row.sessions else [],
+            }
+            for row in detail_rows
+        ],
         # A manager must see every active registered user for the selected
         # month.  Pagination belongs exclusively to the potentially long
         # after-cutoff adjustment audit below.
@@ -318,4 +330,5 @@ def get_monthly_statistics(
             "has_previous": adjustment_page_number > 1,
             "has_next": adjustment_page_number < adjustment_pages,
         },
+        "generated_at": str(now_datetime()),
     }

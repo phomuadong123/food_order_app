@@ -11,6 +11,7 @@
 	let activeManagerRequestsController = null;
 	let extensionPollTimer = null;
 	let extensionPollInFlight = false;
+	let statisticsDockState = "closed";
 	const initialVoteParams = new URLSearchParams(window.location.search);
 	const initialVoteZaloId = initialVoteParams.get("zalo_id");
 
@@ -381,9 +382,6 @@
 	}
 
 	function renderStatisticsDock(root, summary, capability, session) {
-		const dockStateKey = `lunch-extension-statistics-open:${session}`;
-		let savedState;
-		try { savedState = window.sessionStorage.getItem(dockStateKey); } catch (error) { /* optional UI state */ }
 		clearStatisticsDock();
 		const dock = document.createElement("section");
 		dock.className = "lunch-extension-stats-dock";
@@ -398,6 +396,7 @@
 		const toggleTotal = textNode("strong", "—", "lunch-extension-stats-toggle-total");
 		const toggleArrow = textNode("span", "⌄", "lunch-extension-stats-toggle-arrow");
 		toggleArrow.setAttribute("aria-hidden", "true");
+		const toggleControlLabel = textNode("span", "Mở rộng", "lunch-extension-stats-toggle-control-label");
 		const summaryRow = document.createElement("span");
 		summaryRow.className = "lunch-extension-stats-summary-row";
 		summaryRow.append(toggleLabel, toggleTotal);
@@ -407,7 +406,7 @@
 		closeButton.type = "button";
 		closeButton.setAttribute("aria-label", "Ẩn khung thống kê buổi ăn");
 		header.append(toggleTitle, closeButton, summaryRow);
-		toggle.append(toggleArrow);
+		toggle.append(toggleControlLabel, toggleArrow);
 		const reopen = textNode("button", "Thống kê", "lunch-extension-stats-reopen");
 		reopen.type = "button";
 		reopen.setAttribute("aria-controls", "lunch-extension-stats-header");
@@ -460,9 +459,10 @@
 			detail.addEventListener("click", () => { openMonthlyStatistics(session); });
 			card.appendChild(detail);
 		}
-		let state = "summary";
+		let state = statisticsDockState;
 		const setState = (next) => {
 			state = next;
+			statisticsDockState = next;
 			const open = state === "expanded";
 			const closed = state === "closed";
 			dock.classList.toggle("is-open", open);
@@ -470,28 +470,22 @@
 			header.hidden = toggle.hidden = closed;
 			reopen.hidden = !closed;
 			toggle.setAttribute("aria-expanded", String(open));
-			toggle.setAttribute("aria-label", open ? "Thu gọn thống kê buổi ăn" : "Mở thống kê buổi ăn");
+			toggle.setAttribute("aria-label", open ? "Thu gọn thống kê buổi ăn" : "Mở rộng thống kê buổi ăn");
+			toggleControlLabel.textContent = open ? "Thu gọn" : "Mở rộng";
 			toggleArrow.textContent = open ? "⌃" : "⌄";
 		};
-		const remember = (value) => {
-			try { window.sessionStorage.setItem(dockStateKey, value); } catch (error) { /* optional UI state */ }
-		};
 		toggle.addEventListener("click", () => {
-			setState(state === "expanded" ? "summary" : "expanded");
-			remember(state === "expanded" ? "true" : "false");
+			setState(state === "expanded" ? "compact" : "expanded");
 		});
 		closeButton.addEventListener("click", () => {
 			setState("closed");
-			remember("closed");
 			reopen.focus();
 		});
 		reopen.addEventListener("click", () => {
-			setState("expanded");
-			remember("true");
+			setState("compact");
 			toggle.focus();
 		});
 		dock.append(header, card, toggle, reopen);
-		let compact;
 		let frame = 0;
 		const placeViewportDock = () => {
 			const brandBottom = document.querySelector(".vnpt-header-main")?.getBoundingClientRect().bottom || 0;
@@ -501,14 +495,10 @@
 			const footerTop = footer && getComputedStyle(footer).position === "fixed"
 				? footer.getBoundingClientRect().top : viewportHeight;
 			const bottom = Math.min(viewportHeight, footerTop > 0 ? footerTop : viewportHeight) - 8;
-			const nextCompact = viewportWidth <= 768 || viewportHeight < 460;
-			if (nextCompact && !compact) setState("closed");
-			compact = nextCompact;
 			const top = Math.max(8, Math.min(Math.round(brandBottom + 8), bottom - (state === "closed" ? 44 : 108)));
 			dock.style.setProperty("--lunch-extension-dock-top", `${top}px`);
 			const room = bottom - top;
 			dock.style.setProperty("--lunch-extension-dock-height", `${Math.max(44, room)}px`);
-			if (!nextCompact && room < 200 && state === "expanded") setState("summary");
 		};
 		const schedulePlacement = () => {
 			if (frame) return;
@@ -518,7 +508,7 @@
 			});
 		};
 		document.body.appendChild(dock); // viewport portal, not a transformed/overflowing Frappe container
-		setState(savedState === "closed" ? "closed" : savedState === "true" ? "expanded" : "summary");
+		setState(statisticsDockState);
 		placeViewportDock();
 		window.addEventListener("resize", schedulePlacement, { passive: true });
 		window.addEventListener("scroll", schedulePlacement, { passive: true, capture: true });
@@ -818,7 +808,7 @@
 			try {
 				const capability = await call(`${extensionMethod}.get_my_session_request_capability`, { session });
 				if (controller.disposed) return;
-				controller.supplementKnown = Boolean(capability && capability.success);
+				controller.supplementKnown = Boolean(capability && capability.success && capability.session === session);
 				controller.supplementAllowed = Boolean(capability && capability.can_request_supplement);
 				controller.supplementSessionStatus = capability?.session_status || null;
 			} catch (error) {
@@ -897,25 +887,25 @@
 			const menu = menuPayload.data;
 			const sessionInfo = textNode(
 				"p",
-				`Phiên: ${menuPayload.session_name || "Buổi ăn"} · Ngày ăn ${displayMealDate(menuPayload.meal_date) || "—"}`,
+				`Ngày ăn ${displayMealDate(menuPayload.meal_date) || "—"}`,
 				"lunch-extension-session-info"
 			);
 			form.insertBefore(sessionInfo, quantityField);
 			menuInfo = sessionInfo;
 			if (menu.length === 1) {
 				clearInlineValidation(form, null);
-				menuItem = menu[0].menu_ref;
+				menuItem = menu[0].name;
 				// The one eligible menu item remains the submitted menu_item.
 				// The user requests a quantity for the session, not a menu choice.
 			}
 			else if (menu.length > 1) {
-				menuInfo.textContent = "Phiên có nhiều món ăn; chưa thể xác định món bổ sung duy nhất.";
+				menuInfo.textContent = "Buổi ăn có nhiều món; chưa thể xác định món bổ sung duy nhất.";
 				return;
 			} else {
-				menuInfo.textContent = "Không có món ăn hợp lệ cho phiên này.";
+				menuInfo.textContent = "Không có món ăn hợp lệ cho buổi ăn này.";
 			}
 		} catch (error) {
-			menuInfo = textNode("p", "Không xác định được món ăn của phiên. Chức năng đăng ký cũ không bị ảnh hưởng.", "lunch-extension-session-info");
+			menuInfo = textNode("p", "Không xác định được món ăn của buổi ăn. Chức năng đăng ký cũ không bị ảnh hưởng.", "lunch-extension-session-info");
 			form.insertBefore(menuInfo, quantityField);
 		}
 	}
@@ -977,13 +967,12 @@
 				label.className = "lunch-extension-order-choice";
 				const checkbox = document.createElement("input");
 				checkbox.type = "checkbox";
-				checkbox.value = row.order_ref;
+				checkbox.value = row.name;
 				checkbox.addEventListener("change", () => clearInlineValidation(orders, null));
 				const details = document.createElement("span");
 				details.className = "lunch-extension-order-choice-details";
 				const ordinal = orders.querySelectorAll("input[type='checkbox']").length + 1;
-				const title = row.session_name || "Phiên đăng ký";
-				details.appendChild(textNode("strong", `Suất ${ordinal} · ${title}`));
+				details.appendChild(textNode("strong", `Suất ${ordinal}`));
 				const meta = [
 					row.meal_date ? `Ngày ăn ${displayMealDate(row.meal_date)}` : "",
 					row.created_at ? `Đăng ký ${displayDateTime(row.created_at)}` : "",
@@ -1021,7 +1010,6 @@
 					appendDetailTable(dialog.body, [
 						{ label: "STT", value: (_row, index) => (Number(pager.page || 1) - 1) * Number(pager.page_size || pageSize) + index + 1 },
 						{ label: "Ngày ăn", value: (row) => displayMealDate(row.meal_date) || "—" },
-						{ label: "Phiên", value: (row) => row.session_name || "—" },
 						{ label: "Số suất", numeric: true, value: (row) => row.quantity || 0 },
 						{ label: "Gửi lúc", value: (row) => displayDateTime(row.requested_at) || "—" },
 						{ label: "Trạng thái", render: (row) => textNode("span", row.status_label || requestStatusLabel(row.status), `lunch-extension-status-badge is-${String(row.status || "").toLowerCase()}`) },
@@ -1192,10 +1180,9 @@
 			selectedRows.forEach((row) => {
 				const person = row.full_name || row.real_name || "Người dùng";
 				const meal = displayMealDate(row.meal_date) || "Ngày ăn chưa xác định";
-				const sessionName = row.session_name || "";
 				const entry = document.createElement("li");
 				entry.append(textNode("strong", `${person} · ${Number(row.quantity || 1)} suất`),
-					textNode("span", [meal, sessionName].filter(Boolean).join(" · ")));
+					textNode("span", meal));
 				if (row.reason) entry.appendChild(textNode("span", `Lý do: ${row.reason}`));
 				if (row.created_at) entry.appendChild(textNode("span", `Đăng ký: ${displayDateTime(row.created_at)}`));
 				selected.appendChild(entry);
@@ -1231,7 +1218,7 @@
 			updateHistory.focus();
 		};
 		const method = "food_order_app.lunch_extensions.undo";
-		const identity = { session, original_audit_ref: originalAudit };
+		const identity = { session, original_audit: originalAudit };
 		let preview;
 		try {
 			preview = await call(`${method}.preview_undo`, identity);
@@ -1246,7 +1233,6 @@
 		dialog.body.append(confirmationDetails([
 			["Người dùng", preview.target_name || "—"],
 			["Ngày ăn", displayMealDate(preview.meal_date)],
-			["Phiên", preview.session_name || "—"],
 			["Thao tác gốc", `${preview.source === "Admin Direct" ? "Trực tiếp" : requestStatusLabel(preview.original_status)} · ${requestTypeLabel(preview.request_type)}`],
 			["Người xử lý ban đầu", preview.processor_name || "—"],
 			["Xử lý lúc", displayDateTime(preview.processed_at)],
@@ -1274,7 +1260,7 @@
 				focusFirstInvalid([reason]);
 				return;
 			}
-			attempt ||= { ...identity, version_ref: preview.version_ref, reason: reason.value.trim(), idempotency_key: requestKey("undo") };
+			attempt ||= { ...identity, version: preview.version, reason: reason.value.trim(), idempotency_key: requestKey("undo") };
 			reason.disabled = true;
 			cancel.disabled = true;
 			setButtonLoading(confirm, true);
@@ -1327,7 +1313,6 @@
 					{ label: "STT", value: (_row, index) => (Number(result.request_pagination?.page || 1) - 1) * Number(result.request_pagination?.page_size || 10) + index + 1 },
 					{ label: "Ngày ăn", value: (row) => displayMealDate(row.meal_date) || "—" },
 					{ label: "Người dùng", value: (row) => row.full_name || row.real_name || "Không rõ" },
-					{ label: "Phiên", value: (row) => row.session_name || "—" },
 					{ label: "Loại", value: (row) => requestTypeLabel(row.request_type) },
 					{ label: "Số suất", numeric: true, value: (row) => row.quantity || 0 },
 					{ label: "Số tiền liên quan", value: historyFinancialSummary },
@@ -1344,7 +1329,7 @@
 						if (action?.state !== "available") return textNode("span", "—");
 						const button = managerButton("Hoàn tác", "lunch-extension-action lunch-extension-undo-action");
 						button.addEventListener("click", () => void openUndoConfirmation(
-							dialog, session, action.original_audit_ref, async (success = true) => {
+							dialog, session, action.original_audit, async (success = true) => {
 								await render("requests", success);
 								if (success) {
 									void refreshExtensionData();
@@ -1492,6 +1477,7 @@
 					const secondary = [
 						row.real_name && row.real_name !== name ? row.real_name : "",
 						row.department || "Chưa cập nhật đơn vị",
+						`Ví ${formatMoney(row.wallet_balance)}`,
 					].filter(Boolean).join(" · ");
 					option.append(textNode("strong", name), textNode("span", secondary));
 					option.addEventListener("click", () => {
@@ -1583,11 +1569,11 @@
 				call("food_order_app.lunch_extensions.admin.admin_get_session_menu_items", { session }),
 			]);
 			sessionContext = context || null;
-			sessionInfo.textContent = `Phiên: ${context?.session_name || "Buổi ăn"} · Ngày ăn ${displayMealDate(context?.meal_date) || "—"}`;
+			sessionInfo.textContent = `Ngày ăn ${displayMealDate(context?.meal_date) || "—"}`;
 			menuRows = menus || [];
 			(menuRows || []).forEach((item) => {
 				const option = document.createElement("option");
-				option.value = item.menu_ref;
+				option.value = item.name;
 				option.textContent = `${item.item_name} · ${formatMoney(item.price)}`;
 				menu.appendChild(option);
 			});
@@ -1596,7 +1582,7 @@
 			setFormMessage(form, "Không tải được thực đơn của buổi ăn.");
 		}
 		const updateEstimate = () => {
-			const item = menuRows.find((row) => row.menu_ref === menu.value);
+			const item = menuRows.find((row) => row.name === menu.value);
 			const count = Number(quantity.value || 0);
 			estimate.replaceChildren();
 			estimate.append(textNode("span", "Đơn giá"), textNode("strong", item ? formatMoney(item.price) : "—"),
@@ -1607,7 +1593,7 @@
 		updateEstimate();
 		const search = makeManagerSearch(session, (user) => {
 			selectedUser = user;
-			selected.textContent = [user.full_name || user.real_name || "Không rõ", user.department].filter(Boolean).join(" · ");
+			selected.textContent = [user.full_name || user.real_name || "Không rõ", user.department, `Ví ${formatMoney(user.wallet_balance)}`].filter(Boolean).join(" · ");
 			selectedRow.hidden = false;
 			searchField.hidden = true;
 			clearSelection.hidden = false;
@@ -1630,7 +1616,7 @@
 			search.reopen();
 		});
 		submit.addEventListener("click", () => {
-			const item = menuRows.find((row) => row.menu_ref === menu.value);
+			const item = menuRows.find((row) => row.name === menu.value);
 			const count = Number(quantity.value);
 			const invalid = [];
 			if (!selectedUser) {
@@ -1650,13 +1636,12 @@
 				return;
 			}
 			const args = {
-				session, user_ref: selectedUser.user_ref, menu_item: item.menu_ref, quantity: count,
+				session, zalo_user: selectedUser.name, menu_item: item.name, quantity: count,
 				reason: reason.value.trim(), idempotency_key: requestKey("manager-supplement"),
 			};
 			openExtensionConfirmation("Xác nhận bổ sung suất ăn", confirmationDetails([
 				["Người được bổ sung", selectedUser.full_name || selectedUser.real_name || "Người dùng đã chọn"],
 				["Ngày ăn", displayMealDate(sessionContext?.meal_date) || "Theo buổi ăn đang chọn"],
-				["Phiên", sessionContext?.session_name || "Phiên đang chọn"],
 				menuRows.length > 1 ? ["Món ăn", item.item_name || "Suất ăn"] : null,
 				["Số suất bổ sung", `${count} suất`],
 				["Đơn giá", formatMoney(item.price)],
@@ -1703,10 +1688,10 @@
 		const submit = managerButton("Tiếp tục", "lunch-extension-danger");
 		const reasonField = managerField("Lý do hủy *", reason);
 		const selectedRows = () => Array.from(orders.querySelectorAll("input[type='checkbox']:checked"))
-			.map((node) => currentRows.find((row) => row.order_ref === node.value)).filter(Boolean);
+			.map((node) => currentRows.find((row) => row.name === node.value)).filter(Boolean);
 		const syncSelection = () => {
 			const rows = selectedRows();
-			selectedUser = rows[0]?.user_ref || null;
+			selectedUser = rows[0]?.zalo_user || null;
 			// Pay is persisted as a signed negative Transaction amount by the
 			// legacy accounting model. This is presentation-only: a refund preview
 			// communicates the positive amount returning to the user's wallet.
@@ -1714,8 +1699,8 @@
 			selected.replaceChildren(textNode("span", "Số suất cần hủy"), textNode("strong", rows.length),
 				textNode("span", "Dự kiến hoàn ví"), textNode("strong", formatMoney(refund)));
 			orders.querySelectorAll("input[type='checkbox']").forEach((checkbox) => {
-				const row = currentRows.find((item) => item.order_ref === checkbox.value);
-				checkbox.disabled = Boolean(selectedUser && !checkbox.checked && row?.user_ref !== selectedUser);
+				const row = currentRows.find((item) => item.name === checkbox.value);
+				checkbox.disabled = Boolean(selectedUser && !checkbox.checked && row?.zalo_user !== selectedUser);
 			});
 		};
 		const renderOrders = (rows) => {
@@ -1732,7 +1717,7 @@
 				label.className = "lunch-extension-order-choice";
 				const checkbox = document.createElement("input");
 				checkbox.type = "checkbox";
-				checkbox.value = row.order_ref;
+				checkbox.value = row.name;
 				checkbox.dataset.testid = "manager-order";
 				const details = document.createElement("span");
 				details.className = "lunch-extension-order-choice-details";
@@ -1740,7 +1725,6 @@
 				details.appendChild(textNode("strong", `${name} · Suất ${(ordersPage - 1) * ordersPageSize + index + 1}`));
 				const meta = [
 					row.department || "",
-					row.session_name || "",
 					row.meal_date ? `Ngày ăn ${displayMealDate(row.meal_date)}` : "",
 					row.created_at ? `Đăng ký ${displayDateTime(row.created_at)}` : "",
 				].filter(Boolean).join(" · ");
@@ -1791,7 +1775,7 @@
 		reason.addEventListener("input", () => clearInlineValidation(reasonField, reason));
 		submit.addEventListener("click", () => {
 			const rows = selectedRows();
-			const selectedOrders = rows.map((row) => row.order_ref);
+			const selectedOrders = rows.map((row) => row.name);
 			const invalid = [];
 			if (!selectedUser || !selectedOrders.length) {
 				setInlineValidation(orders, null, "Vui lòng chọn ít nhất một suất ăn cần hủy.");
@@ -1808,13 +1792,12 @@
 			const refund = rows.reduce((total, row) => total + Math.abs(Number(row.pay_amount || 0)), 0);
 			const first = rows[0] || {};
 			const args = {
-				session, user_ref: selectedUser, lunch_orders: selectedOrders,
+				session, zalo_user: selectedUser, lunch_orders: selectedOrders,
 				reason: reason.value.trim(), idempotency_key: requestKey("manager-cancel"),
 			};
 			openExtensionConfirmation("Xác nhận hủy đăng ký", confirmationDetails([
 				["Người bị hủy đăng ký", first.full_name || first.real_name || "Người dùng đã chọn"],
 				["Ngày ăn", displayMealDate(first.meal_date || sessionContext?.meal_date) || "Theo buổi ăn đang chọn"],
-				["Phiên", first.session_name || sessionContext?.session_name || "Phiên đang chọn"],
 				["Số suất sẽ hủy", `${selectedOrders.length} suất`],
 				["Tổng tiền dự kiến hoàn vào ví", formatMoney(refund)],
 				["Lý do hủy", reason.value.trim()],
@@ -1832,7 +1815,7 @@
 		try {
 			const context = await call("food_order_app.lunch_extensions.admin.admin_get_session_context", { session });
 			sessionContext = context || null;
-			sessionInfo.textContent = `Phiên: ${context?.session_name || "Buổi ăn"} · Ngày ăn ${displayMealDate(context?.meal_date) || "—"}`;
+			sessionInfo.textContent = `Ngày ăn ${displayMealDate(context?.meal_date) || "—"}`;
 		} catch (error) {
 			sessionInfo.textContent = "Thông tin buổi ăn đang được xác minh.";
 		}
@@ -1846,7 +1829,7 @@
 		let pageSize = 20;
 		let currentRows = [];
 		const selectedNames = new Set();
-		const rowForName = (reference) => currentRows.find((row) => row.request_ref === reference);
+		const rowForName = (name) => currentRows.find((row) => row.name === name);
 		const showOutcome = (decision, succeeded, total) => {
 			if (succeeded === total) return false;
 			const outcome = openDialog("Kết quả xử lý yêu cầu", "is-medium");
@@ -1888,7 +1871,7 @@
 				selectAllLabel.className = "lunch-extension-pending-select-all";
 				selectAllLabel.append(selectAll, textNode("span", "Chọn tất cả trên trang này"));
 				selectionArea.prepend(selectAllLabel);
-				headRow.append(selectHead, ...["STT", "Người yêu cầu", "Ngày ăn", "Phiên", "Số suất", "Gửi lúc", "Lý do", "Trạng thái"].map((label) => {
+				headRow.append(selectHead, ...["STT", "Người yêu cầu", "Ngày ăn", "Số suất", "Gửi lúc", "Lý do", "Trạng thái"].map((label) => {
 					const cell = textNode("th", label);
 					cell.dataset.label = label;
 					return cell;
@@ -1910,11 +1893,11 @@
 					const tr = document.createElement("tr");
 					const checkbox = document.createElement("input");
 					checkbox.type = "checkbox";
-					checkbox.value = row.request_ref;
+					checkbox.value = row.name;
 					checkbox.dataset.testid = "pending-request-select";
 					checkbox.setAttribute("aria-label", `Chọn yêu cầu của ${row.full_name || row.real_name || "người dùng"}`);
 					checkbox.addEventListener("change", () => {
-						if (checkbox.checked) selectedNames.add(row.request_ref); else selectedNames.delete(row.request_ref);
+						if (checkbox.checked) selectedNames.add(row.name); else selectedNames.delete(row.name);
 						syncSelection();
 					});
 					checkboxes.push(checkbox);
@@ -1928,7 +1911,6 @@
 						["STT", (Number(pager.page || 1) - 1) * Number(pager.page_size || pageSize) + index + 1],
 						["Người yêu cầu", row.full_name || row.real_name || "Không rõ"],
 						["Ngày ăn", displayMealDate(row.meal_date) || "—"],
-						["Phiên", row.session_name || "—"],
 						["Số suất", row.quantity || 0, "is-number"],
 						["Gửi lúc", displayDateTime(row.requested_at) || "—"],
 						["Lý do", row.reason || "—"],
@@ -1959,7 +1941,7 @@
 					for (const item of items) {
 						try {
 							const result = await call(`${extensionMethod}.admin_decide_adjustment_request`, {
-								request: item.request_ref, decision, rejection_reason: reason || undefined,
+								request: item.name, decision, rejection_reason: reason || undefined,
 								decision_version: item.decision_version || undefined,
 							});
 							results.push(Boolean(result?.success && !result.replayed));

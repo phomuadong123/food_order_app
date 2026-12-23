@@ -184,7 +184,7 @@
         if (!adjustments.length) {
             const row = document.createElement("tr");
             const cell = document.createElement("td");
-            cell.colSpan = 10;
+            cell.colSpan = 9;
             cell.className = "lunch-extension-report-empty";
             cell.textContent = "Không có điều chỉnh sau hạn đã duyệt trong tháng này.";
             row.appendChild(cell);
@@ -192,7 +192,7 @@
         } else {
             const adjustmentPagination = data.adjustment_pagination || {};
             const adjustmentOffset = (Number(adjustmentPagination.page || 1) - 1) * Number(adjustmentPagination.page_size || 20);
-            const adjustmentLabels = ["STT", "Ngày ăn", "Người dùng", "Phiên", "Loại điều chỉnh", "Số suất", "Phương thức", "Người xử lý", "Xử lý lúc", "Lý do"];
+            const adjustmentLabels = ["STT", "Ngày ăn", "Người dùng", "Loại điều chỉnh", "Số suất", "Phương thức", "Người xử lý", "Xử lý lúc", "Lý do"];
             adjustments.forEach((item, index) => {
                 const row = document.createElement("tr");
                 const walletDelta = Number(item.wallet_delta || 0);
@@ -201,16 +201,16 @@
                     : "";
                 const reason = [item.reason, walletEffect].filter(Boolean).join(" · ");
                 [
-                    adjustmentOffset + index + 1, displayDate(item.meal_date), item.full_name || "Không rõ", item.session_name || "—", item.adjustment_type || "",
+                    adjustmentOffset + index + 1, displayDate(item.meal_date), item.full_name || "Không rõ", item.adjustment_type || "",
                     item.servings || 0, item.method === "Quản trị thực hiện trực tiếp" ? "Trực tiếp" : item.method || "", item.processor_name || "Không rõ",
                     displayDateTime(item.processed_at), reason,
                 ].forEach((value, index) => {
                     const cell = document.createElement("td");
-                    if (index === 5) cell.className = "is-number";
+                    if (index === 4) cell.className = "is-number";
                     cell.dataset.label = adjustmentLabels[index];
                     cell.textContent = value;
-                    if (index === 4) cell.replaceChildren(textNode("span", value, `lunch-extension-report-badge ${value === "Hủy" ? "is-cancel" : "is-add"}`));
-                    if (index === 8) {
+                    if (index === 3) cell.replaceChildren(textNode("span", value, `lunch-extension-report-badge ${value === "Hủy" ? "is-cancel" : "is-add"}`));
+                    if (index === 7) {
                         const dateTime = /^(\d{2}\/\d{2}\/\d{4}) (\d{2}:\d{2})$/.exec(value);
                         if (dateTime) cell.replaceChildren(textNode("span", dateTime[1], "lunch-extension-report-date-part"), " ", dateTime[2]);
                     }
@@ -307,6 +307,27 @@
         void load(1);
     }
 
-    if (window.frappe && frappe.ready) frappe.ready(init);
-    else document.addEventListener("DOMContentLoaded", init);
+    // Web templates can load this standalone extension asset before Frappe's
+    // web bundle installs and drains its ready queue.  Keep the normal Frappe
+    // path, with a DOM-ready fallback guarded so the report loads once only.
+    let initialized = false;
+    const start = () => {
+        if (initialized) return;
+        // On website routes the parser can reach this asset before the web
+        // bundle defines ``window.frappe``.  Do not consume the one-time
+        // initializer until that dependency exists.
+        if (!window.frappe) {
+            window.setTimeout(start, 25);
+            return;
+        }
+        initialized = true;
+        init();
+    };
+    if (window.frappe && frappe.ready) frappe.ready(start);
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start, { once: true });
+    else start();
+    // ``frappe.ready`` in this website bundle only queues callbacks.  Schedule
+    // one independent turn as well; ``initialized`` makes all entry paths
+    // idempotent when Frappe later drains its queue.
+    window.setTimeout(start, 0);
 })();

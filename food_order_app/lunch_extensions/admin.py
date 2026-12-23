@@ -14,11 +14,6 @@ from frappe.utils import cint, getdate
 from food_order_app.lunch_extensions.feature_flags import require_lunch_extensions_enabled
 from food_order_app.lunch_extensions.orders import session_is_closed_or_expired
 from food_order_app.lunch_extensions.permissions import require_lunch_manager
-from food_order_app.lunch_extensions.references import (
-    issue_reference,
-    resolve_reference,
-    resolve_session_reference,
-)
 
 
 PAGE_SIZES = (10, 20, 50, 100, 200, 500)
@@ -65,38 +60,26 @@ def _page_result(rows, page, page_size):
 @frappe.whitelist(allow_guest=True)
 def admin_get_sessions(order_date=None):
     require_lunch_extensions_enabled()
-    manager = require_lunch_manager()
+    require_lunch_manager()
     filters = {"status": ["in", ["Open", "Closed"]]}
     if order_date:
         filters["date"] = getdate(order_date)
-    rows = frappe.get_all(
+    return frappe.get_all(
         "Lunch Session",
         filters=filters,
         fields=["name", "session_name", "date", "status", "start_date", "end_date"],
         order_by="date desc, start_date asc, creation asc",
         limit_page_length=100,
     )
-    return [
-        {
-            "session_ref": issue_reference("session", row.name, manager),
-            "session_name": row.session_name or "Buổi ăn",
-            "date": str(row.date or ""),
-            "status": row.status or "",
-            "start_date": str(row.start_date or ""),
-            "end_date": str(row.end_date or ""),
-        }
-        for row in rows
-    ]
 
 
 @frappe.whitelist(allow_guest=True)
 def admin_get_session_menu_items(session):
     require_lunch_extensions_enabled()
-    manager = require_lunch_manager()
-    session = resolve_session_reference(session, manager)
-    if not frappe.db.exists("Lunch Session", session):
+    require_lunch_manager()
+    if not session or not frappe.db.exists("Lunch Session", session):
         frappe.throw("Không tìm thấy buổi ăn.")
-    rows = frappe.db.sql(
+    return frappe.db.sql(
         """
         SELECT mi.name, mi.item_name, mi.price
         FROM `tabLunch Session Menu` sm
@@ -107,14 +90,6 @@ def admin_get_session_menu_items(session):
         (session,),
         as_dict=True,
     )
-    return [
-        {
-            "menu_ref": issue_reference("menu", row.name, manager, session=session),
-            "item_name": row.item_name or "Suất ăn",
-            "price": row.price,
-        }
-        for row in rows
-    ]
 
 
 @frappe.whitelist(allow_guest=True)
@@ -122,10 +97,9 @@ def admin_get_session_context(session):
     """Return presentation-only context for a manager direct-action dialog."""
 
     require_lunch_extensions_enabled()
-    manager = require_lunch_manager()
+    require_lunch_manager()
     if not session:
         frappe.throw("Thiếu buổi ăn.")
-    session = resolve_session_reference(session, manager)
     row = frappe.db.get_value(
         "Lunch Session",
         session,
@@ -135,6 +109,7 @@ def admin_get_session_context(session):
     if not row:
         frappe.throw("Không tìm thấy buổi ăn.")
     return {
+        "name": row.name,
         "session_name": row.session_name or "Buổi ăn",
         "meal_date": str(row.date or ""),
         "status": row.status or "",
@@ -153,12 +128,14 @@ def admin_search_users(search_text=None, page=1, page_size=20):
     """
 
     require_lunch_extensions_enabled()
-    manager = require_lunch_manager()
+    require_lunch_manager()
     search_text = (search_text or "").strip()
     rows = frappe.db.sql(
         """
-        SELECT zum.name, zum.full_name, zum.real_name, zum.department
+        SELECT zum.name, zum.full_name, zum.real_name, zum.department, zum.is_active,
+               zum.zalo_id, COALESCE(wallet.balance, 0) AS wallet_balance
         FROM `tabZalo User Map` zum
+        LEFT JOIN `tabLunch Wallet` wallet ON wallet.zalo_user = zum.name
         WHERE zum.is_active = 1
         ORDER BY zum.full_name ASC, zum.real_name ASC, zum.name ASC
         """,
@@ -171,29 +148,19 @@ def admin_search_users(search_text=None, page=1, page_size=20):
             for row in rows
             if needle in _normalise_search(" ".join(
                 str(row.get(field) or "")
-                for field in ("full_name", "real_name", "department")
+                for field in ("full_name", "real_name", "zalo_id", "department")
             ))
         ]
-    return _page_result([
-        {
-            "user_ref": issue_reference("user", row.name, manager),
-            "full_name": row.full_name or "",
-            "real_name": row.real_name or "",
-            "department": row.department or "",
-        }
-        for row in rows
-    ], page, page_size)
+    return _page_result(rows, page, page_size)
 
 
 @frappe.whitelist(allow_guest=True)
-def admin_get_active_orders(session, user_ref):
+def admin_get_active_orders(session, zalo_user):
     require_lunch_extensions_enabled()
-    manager = require_lunch_manager()
-    session = resolve_session_reference(session, manager)
-    zalo_user = resolve_reference(user_ref, "user", manager)
-    if not frappe.db.exists("Zalo User Map", zalo_user):
+    require_lunch_manager()
+    if not session or not zalo_user:
         frappe.throw("Thiếu buổi ăn hoặc người dùng.")
-    rows = frappe.db.sql(
+    return frappe.db.sql(
         """
         SELECT lo.name, lo.menu_item, mi.item_name, lo.created_at,
                pay.name AS pay_transaction, pay.amount AS pay_amount
@@ -209,15 +176,6 @@ def admin_get_active_orders(session, user_ref):
         (session, zalo_user),
         as_dict=True,
     )
-    return [
-        {
-            "order_ref": issue_reference("order", row.name, manager, session=session),
-            "item_name": row.item_name or "Suất ăn",
-            "created_at": str(row.created_at or ""),
-            "pay_amount": row.pay_amount,
-        }
-        for row in rows
-    ]
 
 
 @frappe.whitelist(allow_guest=True)
@@ -231,16 +189,15 @@ def admin_list_active_orders(session, search_text=None, page=1, page_size=20):
     """
 
     require_lunch_extensions_enabled()
-    manager = require_lunch_manager()
-    session = resolve_session_reference(session, manager)
-    if not frappe.db.exists("Lunch Session", session):
+    require_lunch_manager()
+    if not session or not frappe.db.exists("Lunch Session", session):
         frappe.throw("Không tìm thấy buổi ăn.")
     rows = frappe.db.sql(
         """
         SELECT
-            lo.name, lo.zalo_user, mi.item_name, lo.created_at,
+            lo.name, lo.zalo_user, lo.menu_item, mi.item_name, lo.created_at,
             session.date AS meal_date, session.session_name,
-            zum.full_name, zum.real_name, zum.department,
+            zum.full_name, zum.real_name, zum.department, zum.zalo_id,
             pay.amount AS pay_amount
         FROM `tabLunch Order` lo
         INNER JOIN `tabLunch Session` session ON session.name = lo.session
@@ -265,21 +222,7 @@ def admin_list_active_orders(session, search_text=None, page=1, page_size=20):
             for row in rows
             if needle in _normalise_search(" ".join(
                 str(row.get(field) or "")
-                for field in ("full_name", "real_name", "department", "item_name", "session_name")
+                for field in ("full_name", "real_name", "zalo_id", "department", "item_name", "session_name")
             ))
         ]
-    return _page_result([
-        {
-            "order_ref": issue_reference("order", row.name, manager, session=session),
-            "user_ref": issue_reference("user", row.zalo_user, manager),
-            "full_name": row.full_name or "",
-            "real_name": row.real_name or "",
-            "department": row.department or "",
-            "item_name": row.item_name or "Suất ăn",
-            "created_at": str(row.created_at or ""),
-            "meal_date": str(row.meal_date or ""),
-            "session_name": row.session_name or "",
-            "pay_amount": row.pay_amount,
-        }
-        for row in rows
-    ], page, page_size)
+    return _page_result(rows, page, page_size)

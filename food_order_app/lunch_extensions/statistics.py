@@ -8,11 +8,7 @@ import frappe
 from frappe.utils import cint, getdate, now_datetime
 
 from food_order_app.lunch_extensions.feature_flags import require_lunch_extensions_enabled
-from food_order_app.lunch_extensions.permissions import (
-    get_current_requester_principal,
-    require_lunch_manager,
-)
-from food_order_app.lunch_extensions.references import resolve_session_reference
+from food_order_app.lunch_extensions.permissions import require_lunch_manager
 
 
 def _session_is_closed_or_expired(session_doc):
@@ -81,11 +77,28 @@ def _session_summary(session):
         (session,),
         as_dict=True,
     )
+    menu_totals = frappe.db.sql(
+        """
+        SELECT lo.menu_item, COUNT(*) AS servings
+        FROM `tabLunch Order` lo
+        WHERE lo.session = %s AND lo.is_active = 1
+        GROUP BY lo.menu_item
+        ORDER BY lo.menu_item ASC
+        """,
+        (session,),
+        as_dict=True,
+    )
     result = {
+        "session": session,
         "total_servings": sum(cint(row.servings) for row in per_user),
         "distinct_users": len(per_user),
         "one_serving_users": sum(1 for row in per_user if cint(row.servings) == 1),
         "two_or_more_serving_users": sum(1 for row in per_user if cint(row.servings) >= 2),
+        # These are stable document IDs, not display names.  No personal data is
+        # returned in this guest-safe aggregate endpoint.
+        "menu_groups": [
+            {"menu_item": row.menu_item, "servings": cint(row.servings)} for row in menu_totals
+        ],
     }
     adjustments = _after_cutoff_adjustments(session_doc)
     result["show_after_cutoff_adjustments"] = bool(adjustments is not None)
@@ -99,16 +112,13 @@ def get_session_summary(session):
     """Return only aggregate, active-order statistics for a single session."""
 
     require_lunch_extensions_enabled()
-    principal = get_current_requester_principal(required=True)
-    session = resolve_session_reference(session, principal)
     return {"success": True, "data": _session_summary(session)}
 
 
 @frappe.whitelist(allow_guest=True)
 def admin_get_session_summary(session):
     require_lunch_extensions_enabled()
-    manager = require_lunch_manager()
-    session = resolve_session_reference(session, manager)
+    require_lunch_manager()
     return {"success": True, "data": _session_summary(session)}
 
 
@@ -273,6 +283,17 @@ def _legacy_admin_get_monthly_statistics(month):
         "success": True,
         "month": month,
         "daily": daily,
+        "details": [
+            {
+                "meal_date": str(row.meal_date),
+                "zalo_user": row.zalo_user,
+                "full_name": row.full_name,
+                "real_name": row.real_name,
+                "servings": cint(row.servings),
+                "sessions": row.sessions.split(",") if row.sessions else [],
+            }
+            for row in details
+        ],
         "users": sorted(users_by_map.values(), key=lambda row: row["full_name"].casefold()),
         "monthly_total_servings": sum(cint(row["total_servings"]) for row in users_by_map.values()),
         "adjustments": adjustments,

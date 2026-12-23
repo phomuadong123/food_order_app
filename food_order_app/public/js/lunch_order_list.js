@@ -77,9 +77,10 @@
                         const activeLabel = Number(user.is_active) ? __("Đang hoạt động") : __("Chưa kích hoạt");
                         return `
                             <button type="button" class="btn btn-default btn-sm text-left w-100 mb-2" data-user-index="${index}">
-								<strong>${escapeHtml(user.full_name || user.real_name || __("Người dùng"))}</strong>
+                                <strong>${escapeHtml(user.full_name || user.real_name || user.zalo_id)}</strong>
                                 <div class="text-muted small">${__("Tên thật")}: ${escapeHtml(user.real_name || "-")} · ${__("Phòng ban")}: ${escapeHtml(user.department || "-")}</div>
-								<div class="small">${activeLabel}</div>
+                                <div class="text-muted small">Zalo ID: ${escapeHtml(user.zalo_id || "-")}</div>
+                                <div class="small">${__("Số dư ví")}: ${escapeHtml(formatAmount(user.wallet_balance))} · ${activeLabel}</div>
                             </button>
                         `;
                     }).join("")}
@@ -93,6 +94,8 @@
                         <strong>${escapeHtml(selectedUser.full_name || "-")}</strong><br>
                         ${__("Tên thật")}: ${escapeHtml(selectedUser.real_name || "-")}<br>
                         ${__("Phòng ban")}: ${escapeHtml(selectedUser.department || "-")}<br>
+                        Zalo ID: ${escapeHtml(selectedUser.zalo_id || "-")}<br>
+                        ${__("Số dư ví hiện tại")}: ${escapeHtml(formatAmount(selectedUser.wallet_balance))}<br>
                         ${__("Trạng thái")}: ${Number(selectedUser.is_active) ? __("Đang hoạt động") : __("Chưa kích hoạt")}
                     </div>
                 `);
@@ -113,7 +116,7 @@
             try {
                 const payload = await call("admin_get_sessions_by_date", { order_date: orderDate });
                 const labels = payload.data.map((session) => {
-					const label = `${session.session_name || __("Buổi ăn")} (${session.status})`;
+                    const label = `${session.session_name || __("Buổi ăn")} (${session.status}) [${session.name}]`;
                     sessionByLabel.set(label, session);
                     return label;
                 });
@@ -137,7 +140,7 @@
             try {
                 const payload = await call("admin_get_session_menu_items", { session: session.name });
                 const labels = payload.data.map((menuItem) => {
-					const label = `${menuItem.item_name || __("Món ăn")} — ${formatAmount(menuItem.price)}`;
+                    const label = `${menuItem.item_name || __("Món ăn")} — ${formatAmount(menuItem.price)} [${menuItem.name}]`;
                     menuByLabel.set(label, menuItem);
                     return label;
                 });
@@ -194,7 +197,7 @@
                     fieldname: "user_search",
                     label: __("Tìm người dùng"),
                     fieldtype: "Data",
-					description: __("Tìm theo tên hoặc phòng ban."),
+                    description: __("Tìm theo tên Zalo, tên thật, Zalo ID hoặc phòng ban."),
                 },
                 { fieldname: "user_results", fieldtype: "HTML" },
                 { fieldname: "selected_user_summary", fieldtype: "HTML" },
@@ -222,7 +225,7 @@
                         zalo_user: selectedUser.name,
                     });
                     frappe.show_alert({
-						message: `${escapeHtml(payload.message)} ${__("Số tiền")}: ${formatAmount(payload.amount)}.`,
+                        message: `${escapeHtml(payload.message)} ${__("Số tiền")}: ${formatAmount(payload.amount)}. ${__("Số dư còn lại")}: ${formatAmount(payload.wallet_balance)}.`,
                         indicator: "green",
                     }, 8);
                     dialog.hide();
@@ -270,6 +273,8 @@
                     ${__("Buổi ăn")}: ${escapeHtml(selectedOrder.session_name || "-")}<br>
                     ${__("Bữa ăn / Menu")}: ${escapeHtml(selectedOrder.menu_item_name || "-")}<br>
                     ${__("Đã thanh toán")}: ${escapeHtml(paymentText)}<br>
+                    ${__("Số dư hiện tại")}: ${escapeHtml(formatAmount(selectedOrder.wallet_balance))}<br>
+                    Lunch Order ID: ${escapeHtml(selectedOrder.lunch_order)}
                 </div>
             `);
         };
@@ -289,9 +294,10 @@
                             : __("Không xác định");
                         return `
                             <button type="button" class="btn btn-default btn-sm text-left w-100 mb-2" data-order-index="${index}">
-								<strong>${escapeHtml(order.full_name || order.real_name || __("Người dùng"))}</strong>
-								<div class="text-muted small">${escapeHtml(order.department || "-")}</div>
+                                <strong>${escapeHtml(order.full_name || order.real_name || order.zalo_id)}</strong>
+                                <div class="text-muted small">${escapeHtml(order.department || "-")} · Zalo ID: ${escapeHtml(order.zalo_id || "-")}</div>
                                 <div class="small">${escapeHtml(order.session_name || "-")} · ${escapeHtml(order.menu_item_name || "-")} · ${__("Đã trừ")}: ${escapeHtml(paidText)}</div>
+                                <div class="text-muted small">Lunch Order ID: ${escapeHtml(order.lunch_order)}</div>
                             </button>
                         `;
                     }).join("")}
@@ -351,13 +357,13 @@
                 }
 
                 frappe.confirm(
-					`${__("Bạn có chắc muốn hủy đăng ký của")} ${escapeHtml(selectedOrder.full_name || selectedOrder.real_name || __("Người dùng"))}? ${__("Hệ thống sẽ hoàn lại")} ${formatAmount(selectedOrder.paid_amount)}.`,
+                    `${__("Bạn có chắc muốn hủy đăng ký của")} ${escapeHtml(selectedOrder.full_name || selectedOrder.zalo_id)}? ${__("Hệ thống sẽ hoàn lại")} ${formatAmount(selectedOrder.paid_amount)}.`,
                     async () => {
                         setPrimaryButtonDisabled(dialog, true);
                         try {
                             const payload = await call("admin_cancel_lunch_order", { lunch_order: selectedOrder.lunch_order });
                             frappe.show_alert({
-								message: `${escapeHtml(payload.message)} ${__("Đã hoàn")}: ${formatAmount(payload.refund_amount)}.`,
+                                message: `${escapeHtml(payload.message)} ${__("Đã hoàn")}: ${formatAmount(payload.refund_amount)}. ${__("Số dư hiện tại")}: ${formatAmount(payload.wallet_balance)}.`,
                                 indicator: "green",
                             }, 8);
                             dialog.hide();

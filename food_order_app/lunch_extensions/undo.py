@@ -25,11 +25,6 @@ from food_order_app.lunch_extensions.permissions import (
     require_extension_mutation_security,
     require_lunch_manager,
 )
-from food_order_app.lunch_extensions.references import (
-    issue_reference,
-    resolve_reference,
-    resolve_session_reference,
-)
 
 
 UNDO = "Lunch Adjustment Undo"
@@ -267,11 +262,10 @@ def _verify_rejected_cancellation(orders):
         )
 
 
-def _preview(plan, actor):
+def _preview(plan):
     request = plan.request
     return {
-        "success": True,
-        "version_ref": issue_reference("undo_version", plan.version, actor, session=plan.meal.name),
+        "success": True, "version": plan.version,
         "meal_date": str(getdate(plan.meal.date)), "session_name": plan.meal.session_name,
         "target_name": frappe.db.get_value("Zalo User Map", request.target_zalo_user, "full_name"),
         "processor_name": frappe.db.get_value("Zalo User Map", request.processed_zalo_user, "full_name"),
@@ -285,18 +279,16 @@ def _preview(plan, actor):
 
 
 @frappe.whitelist(allow_guest=True)
-def preview_undo(session, original_audit_ref):
+def preview_undo(session, original_audit):
     require_lunch_extensions_enabled()
     actor = get_current_manager_principal()
     if not actor:
         frappe.throw("Không có quyền hoàn tác.", frappe.PermissionError)
-    session = resolve_session_reference(session, actor)
-    original_audit = resolve_reference(original_audit_ref, "audit", actor, session=session)
-    return _preview(_load_plan(actor, session, original_audit), actor)
+    return _preview(_load_plan(actor, session, original_audit))
 
 
 @frappe.whitelist(allow_guest=True)
-def undo_adjustment(session, original_audit_ref, version_ref, reason, idempotency_key):
+def undo_adjustment(session, original_audit, version, reason, idempotency_key):
     from food_order_app.lunch_extensions.requests import (
         _begin_read_committed_financial_mutation,
         _require_idempotency_key,
@@ -306,9 +298,6 @@ def undo_adjustment(session, original_audit_ref, version_ref, reason, idempotenc
     _begin_read_committed_financial_mutation()
     actor = require_lunch_manager()
     require_extension_mutation_security(actor)
-    session = resolve_session_reference(session, actor)
-    original_audit = resolve_reference(original_audit_ref, "audit", actor, session=session)
-    version = resolve_reference(version_ref, "undo_version", actor, session=session)
     _confirm_owner(actor, frappe.db.get_value(AUDIT, original_audit, ["session", "actor_zalo_user"], as_dict=True), session)
     key = _require_idempotency_key(idempotency_key)
     reason = (reason or "").strip()
@@ -317,7 +306,7 @@ def undo_adjustment(session, original_audit_ref, version_ref, reason, idempotenc
     if existing:
         _require(existing.original_audit == original_audit and existing.actor_zalo_user == actor.zalo_user,
                  "Khóa gửi lại đã được dùng cho một thao tác khác.")
-        return {"success": True, "replayed": True}
+        return {"success": True, "undo": existing.name, "replayed": True}
 
     savepoint = "lunch_adjustment_undo"
     frappe.db.savepoint(savepoint)
@@ -399,4 +388,4 @@ def _apply_undo(plan, actor, original_audit, key, reason):
             event="lunch_adjustment_pending_reopened", request=request.name, payload=payload,
             dedupe_prefix=undo.name,
         )
-    return {"success": True, "replayed": False, "message": "Đã hoàn tác thao tác."}
+    return {"success": True, "undo": undo.name, "replayed": False, "message": "Đã hoàn tác thao tác."}
