@@ -90,6 +90,12 @@
         const day = String(row.creation || "").slice(0,10);
         return (!appliedFrom || day >= appliedFrom) && (!appliedTo || day <= appliedTo);
     }
+    function knownDecision(data, request) {
+        if (!data?.approve || !request) return null;
+        const row = data.requests.find(item => item.name === request);
+        return row && (row.status === "Approved" || row.status === "Rejected") ? row.status : null;
+    }
+
     function renderWallet(data) {
 
         document.querySelector("#wallet-balance").textContent = data.approve ? data.person :
@@ -119,7 +125,11 @@
                                 await refresh();
                                 status.textContent = "Đã cập nhật yêu cầu.";
                             } catch {
-                                status.textContent = "Không cập nhật được yêu cầu.";
+                                const current = await refresh().catch(() => null);
+                                const decisionState = knownDecision(current, row.name);
+                                status.textContent = decisionState
+                                    ? "Yêu cầu đã được xử lý: " + names[decisionState] + "."
+                                    : "Không cập nhật được yêu cầu.";
                             } finally {
                                 button.disabled = false;
                             }
@@ -140,6 +150,7 @@
     async function refresh() {
         latest = await call("read_wallet");
         renderWallet(latest);
+        return latest;
     }
     document.querySelector("#transaction-filters").addEventListener("submit", event => {
         event.preventDefault();
