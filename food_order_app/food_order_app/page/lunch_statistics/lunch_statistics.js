@@ -39,7 +39,7 @@ frappe.pages["lunch-statistics"].on_page_load = function (wrapper) {
 			callback: ({ message }) => {
 				if (!message || !message.success) return;
 				const total = message.daily.reduce((sum, row) => sum + Number(row.total_servings || 0), 0);
-				const users = message.details.length;
+				const users = Number(message.registration_total_records || (message.users || []).length);
 				$content.find(".js-summary").html(
 					`<div class="alert alert-info">${__("Total active servings")}: <b>${total}</b> · ${__("Unique day/user records")}: <b>${users}</b></div>`
 				);
@@ -48,8 +48,8 @@ frappe.pages["lunch-statistics"].on_page_load = function (wrapper) {
 					message.daily.map((row) => [row.meal_date, row.total_servings, row.distinct_users, row.one_serving_users, row.two_or_more_serving_users])
 				));
 				$content.find(".js-details").html(renderTable(
-					[__("Meal date"), __("User"), __("Real name"), __("Servings"), __("Sessions")],
-					message.details.map((row) => [row.meal_date, row.full_name, row.real_name, row.servings, (row.sessions || []).join(", ")])
+					[__("User"), __("Servings")],
+					(message.users || []).map((row) => [row.full_name || __("Unknown"), row.total_servings || 0])
 				));
 			},
 		});
