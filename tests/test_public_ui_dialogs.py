@@ -92,6 +92,12 @@ class PublicUiDialogTests(unittest.TestCase):
         self.assertIn('wrap.setAttribute("aria-label", heading.textContent)', extension)
         self.assertIn("wrap.tabIndex = 0;", extension)
 
+    def test_cancellation_pickers_render_only_business_dish_names_in_mixed_selections(self):
+        extension = source("public/js/lunch_extensions_vote.js")
+        self.assertIn("const showDish = hasDistinctDishNames(rows);", extension)
+        self.assertIn("const showDish = hasDistinctDishNames(currentRows);", extension)
+        self.assertEqual(extension.count('if (showDish && row.item_name) details.appendChild(textNode("span", row.item_name));'), 2)
+
     def test_long_cancellation_picker_keeps_validation_at_the_visible_start(self):
         extension = source("public/js/lunch_extensions_vote.js")
         self.assertIn('anchor.matches?.(".lunch-extension-user-orders, .lunch-extension-orders")', extension)

@@ -920,6 +920,10 @@
 		}
 	}
 
+	function hasDistinctDishNames(rows) {
+		return new Set(rows.map((row) => row.item_name?.trim()).filter(Boolean)).size > 1;
+	}
+
 	async function renderCancellation({ body: root, close: closeDialog, setFooter }, session, refresh) {
 		const form = document.createElement("div");
 		form.className = "lunch-extension-form";
@@ -971,6 +975,7 @@
 			const rows = await call(`${extensionMethod}.get_my_cancellable_orders`, { session });
 			if (!rows || !rows.length) throw new Error("No cancellable order");
 			ordersAvailable = true;
+			const showDish = hasDistinctDishNames(rows);
 			form.insertBefore(fieldCaption("Chọn suất cần hủy", true), orders);
 			rows.forEach((row) => {
 				const label = document.createElement("label");
@@ -984,6 +989,7 @@
 				const ordinal = orders.querySelectorAll("input[type='checkbox']").length + 1;
 				const title = row.session_name || "Phiên đăng ký";
 				details.appendChild(textNode("strong", `Suất ${ordinal} · ${title}`));
+				if (showDish && row.item_name) details.appendChild(textNode("span", row.item_name));
 				const meta = [
 					row.meal_date ? `Ngày ăn ${displayMealDate(row.meal_date)}` : "",
 					row.created_at ? `Đăng ký ${displayDateTime(row.created_at)}` : "",
@@ -1730,6 +1736,7 @@
 				syncSelection();
 				return;
 			}
+			const showDish = hasDistinctDishNames(currentRows);
 			currentRows.forEach((row, index) => {
 				const label = document.createElement("label");
 				label.className = "lunch-extension-order-choice";
@@ -1741,6 +1748,7 @@
 				details.className = "lunch-extension-order-choice-details";
 				const name = row.full_name || row.real_name || "Người dùng";
 				details.appendChild(textNode("strong", `${name} · Suất ${(ordersPage - 1) * ordersPageSize + index + 1}`));
+				if (showDish && row.item_name) details.appendChild(textNode("span", row.item_name));
 				const meta = [
 					row.department || "",
 					row.session_name || "",
