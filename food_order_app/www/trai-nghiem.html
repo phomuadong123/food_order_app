@@ -1,0 +1,25 @@
+{% extends "templates/web.html" %}
+{% set title = 'Hệ thống quản lý Bếp ăn | ' ~ brand.unit %}
+{% block navbar %}{% endblock %}
+{% block footer %}{% endblock %}
+{% block content %}
+<link rel="stylesheet" href="/assets/food_order_app/css/conference.css">
+<link rel="stylesheet" href="/assets/food_order_app/css/vptutq_dashboard.css?v=1">
+<div class="vpt-shell">
+  {% include "templates/includes/vptutq_header.html" %}
+  <main class="vpt-main vpt-wrap vpt-dashboard">
+    <div class="vpt-dashboard-head">
+      <div>
+        <p class="vpt-dashboard-kicker">TRANG CHỨC NĂNG</p>
+        <h1>Hệ thống quản lý Bếp ăn</h1>
+      </div>
+      <p class="vpt-dashboard-role" id="presentation-role" hidden></p>
+    </div>
+    <p id="presentation-status" role="status">Đang mở trang chức năng…</p>
+    <p id="presentation-help" class="vpt-dashboard-help" hidden>Chọn một mục để mở trong thẻ mới. Quay lại thẻ này để chọn chức năng khác.</p>
+    <div class="vpt-dashboard-grid" id="presentation-links" hidden></div>
+  </main>
+  <footer class="vpt-footer"><div class="vpt-wrap">{% for line in brand.copyright_lines %}<p class="copyright">{{ line }}</p>{% endfor %}</div></footer>
+</div>
+<script defer src="/assets/food_order_app/js/demo_access.js?v=dashboard-1"></script>
+{% endblock %}

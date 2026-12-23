@@ -7,6 +7,20 @@ from food_order_app.lunch_extensions.audit import write_audit
 from food_order_app.lunch_extensions.feature_flags import lunch_extensions_enabled
 
 
+def _can_manage_zalo_user_map():
+    """Keep the pre-extension Desk authority for Lunch Management.
+
+    The extension still resolves the resulting business role from the current
+    map on every request.  This check only restores the established Desk
+    operation; it never trusts a role sent by the browser.
+    """
+
+    if frappe.session.user == "Guest":
+        return False
+    roles = set(frappe.get_roles(frappe.session.user))
+    return bool(roles.intersection({"System Manager", "Lunch Management"}))
+
+
 class ZaloUserMap(Document):
     def validate(self):
         previous = self.get_doc_before_save()
@@ -20,11 +34,16 @@ class ZaloUserMap(Document):
             "previous_role": previous_role,
             "previous_active": previous_active,
         }
-        # Lunch Management owned this full Desk operation before Req38--42.
-        # The extension reads the current map server-side for each request;
-        # enabling it must not remove the established business authority.
+        if changed and not _can_manage_zalo_user_map():
+            frappe.throw(
+                "Chỉ System Manager hoặc Lunch Management được thay đổi Quyền hoặc trạng thái kích hoạt.",
+                frappe.PermissionError,
+            )
 
     def on_update(self):
+        # The append-only audit DocType is part of the extension.  When the
+        # feature is off, retain the legacy Desk operation without requiring
+        # extension tables or hooks.
         if not lunch_extensions_enabled():
             return
         change = getattr(self.flags, "lunch_extension_role_change", None) or {}

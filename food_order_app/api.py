@@ -4,7 +4,9 @@ import frappe
 import os
 import requests
 import traceback
-from frappe.utils import now, now_datetime, add_days, getdate
+
+from food_order_app.release_policy import production_origin, strict_web_enabled
+from frappe.utils import now, now_datetime, add_days, getdate, get_datetime, get_url
 from datetime import datetime, timedelta
 
 logger = frappe.logger("lunch_api")
@@ -19,8 +21,6 @@ REDIRECT_URI = os.getenv("ZALO_REDIRECT_URI")
 ZALO_OA_ACCESS_TOKEN = os.getenv("ZALO_OA_ACCESS_TOKEN")
 GROUP_ID_ZALO = os.getenv("GROUP_ID_ZALO")
 BASE_URL = os.getenv("BASE_URL")
-NGROK_URL = "https://mia-hotels-packard-circular.trycloudflare.com"
-SERVER_URL = "http://bep-an.vnpt-tuyenquang.vn:5544"
 
 
 # =========================
@@ -29,6 +29,16 @@ SERVER_URL = "http://bep-an.vnpt-tuyenquang.vn:5544"
 
 @frappe.whitelist(allow_guest=True)
 def start_vote(session = None):
+    from food_order_app.conference.demo import demo_site, demo_vote
+
+    if demo_site():
+        return demo_vote(session)
+
+    # Preserve the legacy endpoint for existing Zalo links, but never permit
+    # it to fall back to a caller-supplied identity on a non-demo site.
+    if not strict_web_enabled():
+        return {"error": "vote_oauth_unavailable"}
+
     if not ZALO_APP_ID:
         frappe.log_error("ZALO_APP_ID is not configured", "start_vote")
         return {"error": "start_vote_failed", "detail": "ZALO_APP_ID not configured"}
@@ -44,42 +54,27 @@ def start_vote(session = None):
             return {"error": "start_vote_failed", "detail": "No active session available"}
 
     try:
-        base = NGROK_URL # BASE_URL or frappe.utils.get_url()
+        base = BASE_URL or get_url()
         redirect_uri = f"{base}{REDIRECT_URI}"
 
         from urllib.parse import quote_plus, urlencode
 
-        from food_order_app.lunch_extensions.feature_flags import (
-            lunch_extensions_enabled,
-            lunch_extensions_http_auth_origin,
-        )
         from food_order_app.lunch_extensions.vote_auth import (
-            begin_http_vote_oauth,
             begin_vote_oauth,
             is_vote_oauth_origin,
-            vote_oauth_origin,
         )
 
         oauth_state = session
-        origin = vote_oauth_origin(BASE_URL) if lunch_extensions_enabled() else None
-        if origin and REDIRECT_URI.startswith("/") and not REDIRECT_URI.startswith("//"):
-            if not is_vote_oauth_origin(origin):
-                args = urlencode({"session": session})
-                frappe.local.response["type"] = "redirect"
-                frappe.local.response["location"] = f"{origin}/api/method/food_order_app.api.start_vote?{args}"
-                return
-            redirect_uri = f"{origin}{REDIRECT_URI}"
-            oauth_state = begin_vote_oauth(session)
-        elif lunch_extensions_enabled() and lunch_extensions_http_auth_origin():
-            # The registered Zalo callback remains the legacy callback.  The
-            # explicit HTTP mode only creates a server-side state/binding for
-            # the extension after that callback verifies the Zalo profile.
-            try:
-                oauth_state = begin_http_vote_oauth(session)
-            except frappe.PermissionError:
-                # A request at an unconfigured host cannot receive extension
-                # authority, but must retain the unchanged legacy Vote flow.
-                pass
+        origin = production_origin()
+        if not origin or not REDIRECT_URI.startswith("/") or REDIRECT_URI.startswith("//"):
+            return {"error": "vote_oauth_unavailable"}
+        if not is_vote_oauth_origin(origin):
+            args = urlencode({"session": session})
+            frappe.local.response["type"] = "redirect"
+            frappe.local.response["location"] = f"{origin}/api/method/food_order_app.api.start_vote?{args}"
+            return
+        redirect_uri = f"{origin}{REDIRECT_URI}"
+        oauth_state = begin_vote_oauth(session)
         encoded_redirect_uri = quote_plus(redirect_uri)
 
         oauth_url = (
@@ -102,17 +97,40 @@ def start_vote(session = None):
     
 @frappe.whitelist(allow_guest=True)
 def payment_request(session = None):
+    from food_order_app.conference.demo import demo_site
+
+    if demo_site():
+        email = frappe.session.user
+        identity = 'vptutq-demo-' + email.partition('@')[0]
+        frappe.local.response.update(type='redirect', location=f'/payment?zalo_id={identity}' if email.endswith('@vptutq.example') else '/login')
+        return
+    if not strict_web_enabled():
+        return {"error": "payment_oauth_unavailable"}
+    if not ZALO_APP_ID or not REDIRECT_URI:
+        frappe.throw('Chưa cấu hình tài khoản Zalo.')
+
     try:
-        base = NGROK_URL # BASE_URL or frappe.utils.get_url()
+        base = BASE_URL or get_url()
         redirect_uri = f"{base}{REDIRECT_URI}"
 
         from urllib.parse import quote_plus
+        from food_order_app.lunch_extensions.vote_auth import begin_vote_oauth, is_vote_oauth_origin
+
+        oauth_state = "payment_request"
+        origin = production_origin()
+        if not origin or not REDIRECT_URI.startswith("/") or REDIRECT_URI.startswith("//"):
+            return {"error": "payment_oauth_unavailable"}
+        if not is_vote_oauth_origin(origin):
+            frappe.local.response.update(type="redirect", location=origin + "/api/method/food_order_app.api.payment_request")
+            return
+        redirect_uri = origin + REDIRECT_URI
+        oauth_state = begin_vote_oauth(oauth_state)
         encoded_redirect_uri = quote_plus(redirect_uri)
         oauth_url = (
             f"https://oauth.zaloapp.com/v4/permission?"
             f"app_id={ZALO_APP_ID}"
             f"&redirect_uri={encoded_redirect_uri}"
-            f"&state=payment_request"
+            f"&state={quote_plus(oauth_state)}"
         )
 
         frappe.local.response["type"] = "redirect"
@@ -132,6 +150,33 @@ def payment_request(session = None):
 # ZALO CALLBACK
 # =========================
 
+@frappe.whitelist(allow_guest=True, methods=["GET"])
+def start_conference_vote(conference=None, view=None):
+    from urllib.parse import urlencode
+
+    from food_order_app.conference import access
+    from food_order_app.conference.demo import demo_site
+    from food_order_app.lunch_extensions.vote_auth import begin_vote_oauth, is_vote_oauth_origin
+
+    if conference and not frappe.db.exists("Meal Conference", conference):
+        frappe.throw("Không tìm thấy hội nghị.")
+    destination = access.target(conference, view)
+    if access.principal():
+        return access.redirect(destination)
+    if demo_site():
+        return access.redirect(destination)
+    if not strict_web_enabled():
+        frappe.throw("Chưa cấu hình xác thực Vote bảo mật cho hội nghị.", frappe.PermissionError)
+    origin = production_origin()
+    if not (origin and ZALO_APP_ID and REDIRECT_URI and REDIRECT_URI.startswith("/") and not REDIRECT_URI.startswith("//")):
+        frappe.throw("Chưa cấu hình xác thực Zalo cho hội nghị.")
+    if not is_vote_oauth_origin(origin):
+        return access.redirect(f"{origin}{access.auth_path(conference, view)}")
+    state = begin_vote_oauth("conference:" + destination)
+    query = urlencode(dict(app_id=ZALO_APP_ID, redirect_uri=origin + REDIRECT_URI, state=state))
+    return access.redirect(f"https://oauth.zaloapp.com/v4/permission?{query}")
+
+
 @frappe.whitelist(allow_guest=True)
 def zalo_callback(code=None, state=None):
 
@@ -149,27 +194,20 @@ def zalo_callback(code=None, state=None):
             log("ERROR | Missing OAuth code")
             return {"error": "missing_code"}
 
-        from food_order_app.lunch_extensions.feature_flags import lunch_extensions_enabled
         from food_order_app.lunch_extensions.vote_auth import (
             OAUTH_STATE_PREFIX,
-            inspect_http_vote_oauth_state,
-            is_http_vote_oauth_state,
             consume_vote_oauth,
             establish_from_legacy_callback,
-            prepare_http_vote_handoff,
-            vote_oauth_origin,
         )
 
-        vote_origin = None
-        http_vote_state = None
-        if is_http_vote_oauth_state(state):
-            http_vote_state = state
-            state = inspect_http_vote_oauth_state(state)
-            if not state:
-                return {"error": "invalid_vote_state"}
-        elif (state or "").startswith(OAUTH_STATE_PREFIX):
-            vote_origin = vote_oauth_origin(BASE_URL) if lunch_extensions_enabled() else None
-            state = consume_vote_oauth(state, vote_origin)
+        verified = strict_web_enabled()
+        if not verified:
+            return {"error": "vote_oauth_unavailable"}
+        if not (state or "").startswith(OAUTH_STATE_PREFIX):
+            return {"error": "invalid_vote_state"}
+        conference_state = (state or "").startswith(OAUTH_STATE_PREFIX + "conference:")
+        if (state or "").startswith(OAUTH_STATE_PREFIX):
+            state = consume_vote_oauth(state, production_origin())
             if not state:
                 return {"error": "invalid_vote_state"}
         
@@ -190,9 +228,6 @@ def zalo_callback(code=None, state=None):
                 timeout=15
             )
             token_json = token_res.json()
-            # Never write OAuth token responses to logs.  The old log exposed
-            # bearer material while adding no operational value.
-            log("STEP 1 TOKEN RESPONSE RECEIVED")
 
         except Exception as e:
             log(f"STEP 1 FAILED | {str(e)}")
@@ -237,7 +272,7 @@ def zalo_callback(code=None, state=None):
             data = profile_res.json()
 
             if data.get("error", 0) != 0:
-                raise Exception(data)
+                raise ValueError("Zalo profile was rejected")
 
             profile = data
 
@@ -274,6 +309,15 @@ def zalo_callback(code=None, state=None):
             log(f"STEP 3 FAILED | {str(e)}")
             frappe.log_error(frappe.get_traceback(), f"[{trace_id}] USER LOOKUP TRACE")
             return {"error": "user_lookup_failed"}
+
+        if conference_state:
+            from food_order_app.conference import access
+            from food_order_app.conference.demo import demo_site
+
+            if demo_site() or not access.eligible(access.profile(user)):
+                return {"error": "conference_identity_unavailable"}
+            establish_from_legacy_callback(None, user, conference=True)
+            return access.redirect(state.removeprefix("conference:"))
 
         # STEP 4: CREATE USER
         if not user:
@@ -318,45 +362,16 @@ def zalo_callback(code=None, state=None):
 
         # STEP 6: REDIRECT
 
-        PRODUCTION_DOMAIN = SERVER_URL
+        from urllib.parse import urlencode
+        from food_order_app.conference import access
+
         if state == "payment_request":
-            final_url = f"{PRODUCTION_DOMAIN}/payment?zalo_id={zalo_id}"
-        else:
-            if http_vote_state:
-                # A handoff is possible only after this callback obtained the
-                # trusted Zalo profile and resolved its server-side map row.
-                # The one-time secret is placed in a URL fragment below, never
-                # in the query string or a log message.
-                from food_order_app.lunch_extensions.feature_flags import lunch_extensions_http_auth_origin
-                from urllib.parse import quote, urlencode
-
-                http_origin = lunch_extensions_http_auth_origin()
-                handoff = None
-                if http_origin:
-                    try:
-                        handoff = prepare_http_vote_handoff(http_vote_state, user)
-                    except Exception:
-                        frappe.db.rollback()
-                        frappe.log_error(frappe.get_traceback(), "Vote extension HTTP handoff")
-                target_origin = http_origin or PRODUCTION_DOMAIN
-                query = urlencode({"session": state or "", "zalo_id": zalo_id})
-                final_url = f"{target_origin}/vote?{query}"
-                if handoff:
-                    final_url += f"#lunch_vote_handoff={quote(handoff['handoff'], safe='')}"
-            elif vote_origin:
-                try:
-                    establish_from_legacy_callback(state, user)
-                except Exception:
-                    frappe.db.rollback()
-                    frappe.log_error(frappe.get_traceback(), "Vote extension session after legacy callback")
-                final_url = f"{vote_origin}/vote?session={state or ''}&zalo_id={zalo_id}"
-            else:
-                final_url = f"{PRODUCTION_DOMAIN}/vote?session={state or ''}&zalo_id={zalo_id}"
-
-        frappe.local.response["type"] = "redirect"
-        frappe.local.response["location"] = final_url
-
-        return
+            establish_from_legacy_callback(None, user, payment=True)
+            return access.redirect("/payment")
+        if not frappe.db.exists("Lunch Session", state):
+            return {"error": "invalid_vote_session"}
+        establish_from_legacy_callback(state, user)
+        return access.redirect("/vote?" + urlencode({"session": state}))
 
     except Exception as e:
         log(f"FATAL ERROR | {str(e)}")
@@ -498,8 +513,36 @@ def get_menu(session):
             "message": "Failed to get menu"
         }
 
+MAX_DAILY_VOTE_QUANTITY = 10
+
+
+def _daily_vote_quantity(value):
+    if isinstance(value, str):
+        value = value.strip()
+        if not value.isascii() or not value.isdecimal():
+            return None
+        value = value.lstrip("0")
+        if not value or len(value) > len(str(MAX_DAILY_VOTE_QUANTITY)):
+            return None
+        value = int(value)
+    return value if type(value) is int and 1 <= value <= MAX_DAILY_VOTE_QUANTITY else None
+
+
+def _daily_vote_window(session_doc, current_time):
+    if session_doc.status != "Open":
+        return "closed"
+    if session_doc.start_date and current_time < get_datetime(session_doc.start_date):
+        return "not_started"
+    if session_doc.end_date and current_time > get_datetime(session_doc.end_date):
+        return "expired"
+    return None
+
+
 @frappe.whitelist(allow_guest=True)
-def vote(session, menu_item, zalo_id, quantity=1):
+def vote(session, menu_item, zalo_id=None, quantity=1):
+    from food_order_app.verified_web import derive_id
+
+    zalo_id = derive_id("daily", session, zalo_id, mutation=True)
     try:
         if not session or not menu_item or not zalo_id:
             return {"success": False, "message": "Thiếu thông tin cần thiết"}
@@ -511,15 +554,19 @@ def vote(session, menu_item, zalo_id, quantity=1):
             logger.error(f"[VOTE] Session not found: {session}")
             return {"success": False, "message": "Không tìm thấy phiên đăng ký bữa ăn"}
 
-        if session_doc.status != "Open":
+        window = _daily_vote_window(session_doc, now_datetime())
+        if window == "closed":
             return {"success": False, "message": "Phiên bữa ăn đã đóng, không thể đăng ký"}
-        if session_doc.end_date:
-            current_time = now_datetime()
-            if current_time > session_doc.end_date:
-                return {
-                    "success": False, 
-                    "message": f"Đã quá hạn đăng ký (Hạn cuối: {frappe.utils.format_datetime(session_doc.end_date, 'HH:mm dd/MM/yyyy')})"
-                }
+        if window == "not_started":
+            return {"success": False, "message": "Phiên bữa ăn chưa mở đăng ký"}
+        if window == "expired":
+            return {
+                "success": False,
+                "message": f"Đã quá hạn đăng ký (Hạn cuối: {frappe.utils.format_datetime(session_doc.end_date, 'HH:mm dd/MM/yyyy')})"
+            }
+        quantity = _daily_vote_quantity(quantity)
+        if quantity is None:
+            return {"success": False, "message": f"Vui lòng chọn số lượng từ 1 đến {MAX_DAILY_VOTE_QUANTITY}."}
         # 3. GET USER
         user = frappe.db.get_value("Zalo User Map", {"zalo_id": zalo_id}, "name")
         if not user:
@@ -558,7 +605,6 @@ def vote(session, menu_item, zalo_id, quantity=1):
 
         # 7. INSERT ORDER
         try:
-            quantity = int(quantity or 1)
             for i in range(quantity):
                 order_doc = frappe.get_doc({
                     "doctype": "Lunch Order",
@@ -598,7 +644,10 @@ def vote(session, menu_item, zalo_id, quantity=1):
         return {"success": False, "message": "Lỗi khi đăng ký bữa ăn"}
 
 @frappe.whitelist(allow_guest=True)
-def cancel_vote(session, zalo_id):
+def cancel_vote(session, zalo_id=None):
+    from food_order_app.verified_web import derive_id
+
+    zalo_id = derive_id("daily", session, zalo_id, mutation=True)
     try:
         if not session or not zalo_id:
             return {"success": False, "message": "Thiếu tham số đầu vào"}
@@ -608,7 +657,10 @@ def cancel_vote(session, zalo_id):
             logger.error(f"[VOTE] Session not found: {session}")
             return {"success": False, "message": "Không tìm thấy phiên đăng ký bữa ăn"}
 
-        if session_doc.status != "Open" or (session_doc.end_date and now_datetime() > session_doc.end_date):
+        window = _daily_vote_window(session_doc, now_datetime())
+        if window == "not_started":
+            return {"success": False, "message": "Phiên bữa ăn chưa mở đăng ký"}
+        if window in {"closed", "expired"}:
             return {"success": False, "message": "Phiên bữa ăn đã đóng, không thể đăng ký"}
 
         user = frappe.db.get_value("Zalo User Map", {"zalo_id": zalo_id}, "name")
@@ -681,7 +733,10 @@ def cancel_vote(session, zalo_id):
         return {"success": False, "message": f"Có lỗi xảy ra: {str(e)}"}
 
 @frappe.whitelist(allow_guest=True)
-def get_order_status(session, zalo_id):
+def get_order_status(session, zalo_id=None):
+    from food_order_app.verified_web import derive_id
+
+    zalo_id = derive_id("daily", session, zalo_id)
     try:
         if not session or not zalo_id:
             return {"success": False, "message": "Missing parameters"}
@@ -720,7 +775,10 @@ def get_order_status(session, zalo_id):
         return {"success": False, "message": "An error occurred. Please check logs."}
 
 @frappe.whitelist(allow_guest=True)
-def get_user_activation_status(zalo_id):
+def get_user_activation_status(zalo_id=None, session=None):
+    from food_order_app.verified_web import derive_id
+
+    zalo_id = derive_id("daily", session, zalo_id, allow_inactive=True)
     try:
         if not zalo_id:
             return {"success": False, "message": "Missing zalo_id"}
@@ -766,6 +824,29 @@ def get_support_group_info():
 
 @frappe.whitelist(allow_guest=True)
 def get_session_votes(session):
+    owner = None
+    roster_filter, roster_args = "", ()
+    if strict_web_enabled():
+        from food_order_app.lunch_extensions.permissions import MANAGER_ROLES
+        from food_order_app.verified_web import require_profile
+
+        profile = require_profile("daily", session)
+        if profile.roles not in MANAGER_ROLES:
+            owner = profile.name
+    elif getattr(frappe.flags, "vptutq_presentation", None):
+        from food_order_app.demo_access import get_registry
+        from food_order_app.demo_vote import _identity
+        from food_order_app.lunch_extensions.permissions import MANAGER_ROLES
+
+        profile = _identity(session)
+        if profile.roles not in MANAGER_ROLES:
+            owner = profile.name
+        else:
+            # A QA manager's roster is limited to participants provisioned for this session.
+            grants = (get_registry() or {}).get("grants", {}).values()
+            members = {row["user"] for row in grants if row.get("scope") == "daily"
+                       and row.get("session") == session and row.get("user")}
+            roster_filter, roster_args = " AND lo.zalo_user IN %s ", (tuple(sorted(members | {profile.name})),)
     try:
         if not session:
             return {"success": False, "message": "Missing session"}
@@ -855,6 +936,8 @@ def get_session_votes(session):
             ) deposit_summary ON deposit_summary.zalo_user = lo.zalo_user
             WHERE lo.session = %s
                 AND lo.is_active = 1
+                AND (%s IS NULL OR lo.zalo_user = %s)
+            """ + roster_filter + """
             ORDER BY lo.created_at DESC, lo.creation DESC
         """, (
             start_of_month,         # order_summary
@@ -862,6 +945,7 @@ def get_session_votes(session):
             start_of_month,         # deposit_summary
             end_of_month,           # deposit_summary
             session,                # lo.session
+            owner, owner, *roster_args,
         ), as_dict=True)
 
         return {"success": True, "data": rows}
@@ -871,7 +955,10 @@ def get_session_votes(session):
         return {"success": False, "message": "Internal error"}
 
 @frappe.whitelist(allow_guest=True)
-def get_my_session_transactions(zalo_id, session=None, from_date=None, to_date=None, page=1, page_size=10):
+def get_my_session_transactions(zalo_id=None, session=None, from_date=None, to_date=None, page=1, page_size=10):
+    from food_order_app.verified_web import derive_id
+
+    zalo_id = derive_id("daily", session, zalo_id)
     try:
         if not zalo_id:
             return {"success": False, "message": "Thiếu thông tin tham số"}
@@ -906,7 +993,7 @@ def get_my_session_transactions(zalo_id, session=None, from_date=None, to_date=N
         
         # Xử lý phân trang
         page = max(1, int(page or 1))
-        page_size = max(1, int(page_size or 10))
+        page_size = min(100, max(1, int(page_size or 10)))
         offset = (page - 1) * page_size
 
         # 1. Lấy tổng số bản ghi
@@ -1403,7 +1490,7 @@ def check_and_renew_sessions():
 
         # tạo session mới
         new_name = frappe.generate_hash(10)
-        link = f"{SERVER_URL}/api/method/food_order_app.api.start_vote?session={new_name}"
+        link = f"{BASE_URL or get_url()}/api/method/food_order_app.api.start_vote?session={new_name}"
         start_time = datetime.combine(getdate(), last_session["start_date"].time())
         end_time = datetime.combine(today_date, last_session["end_date"].time())
 

@@ -1,30 +1,36 @@
 {% extends "templates/web.html" %}
+{% set brand = vptutq_brand() %}
+{% set title = 'Đặt cơm hằng ngày | ' ~ brand.unit %}
 {% block navbar %}
 <header class="vnpt-header-main">
-        <script src="https://cdn.tailwindcss.com"></script>
-        <div class="vnpt-logo-container">
-            <a href="https://tuyenquang.vnpt.vn" class="site-logo">
-                <img src="https://tuyenquang.vnpt.vn/static/images/logo.png" alt="VNPT Tuyên Quang Logo">
-            </a>
-            <div class="vnpt-text-group">
-                <div class="text-line1">VNPT TUYÊN QUANG</div>
-                <div class="text-line2">HỆ THỐNG QUẢN LÝ BẾP ĂN</div>
-            </div>
+    <div class="vnpt-logo-container">
+        {% if brand.logo %}<img class="site-logo" src="{{ brand.logo | e }}" alt="">{% endif %}
+        <div class="vnpt-text-group">
+            <div class="text-line1">{{ brand.unit }}</div>
+            <div class="text-line2">{% if presentation %}Hệ thống quản lý Bếp ăn{% else %}{{ brand.title }}{% endif %}</div>
         </div>
+    </div>
+    <p class="vpt-brand-person" id="vpt-vote-person" hidden></p>
 </header>
+<script src="https://cdn.tailwindcss.com"></script>
 <link rel="stylesheet" href="/css/vote.css?v={{ frappe.utils.generate_hash(8) }}">
 {% if lunch_extensions_enabled %}
 <link rel="stylesheet" href="/assets/food_order_app/css/lunch_extensions_vote.css?v={{ frappe.utils.generate_hash(8) }}">
 {% endif %}
+<link rel="stylesheet" href="/assets/food_order_app/css/vptutq_theme.css?v=6">
+<meta id="food-order-website-session" data-verified="{{ 1 if verified_web else 0 }}">
+<script src="/assets/food_order_app/js/verified_web.js?v=1"></script>
 {% endblock %}
 
 {% block page_content %}
+<div class="vpt-vote-layout">
+<div class="vpt-vote-content">
     <div class="vote-page-header">
         <div style="
         display: flex;
         align-items: center;
         justify-content: space-between;
-    "><h3 id="header-bep-an">Bếp ăn VNPT Tuyên Quang</h3> <span id="session-status">trang thai</span></div>
+    "><h3 id="header-bep-an">{% if presentation %}Đặt cơm hằng ngày{% else %}{{ brand.short }}{% endif %}</h3> <span id="session-status">trang thai</span></div>
 
     <div class="vote-header-top">
         <div class="vote-header-status">
@@ -58,7 +64,7 @@
 </div>
 
 {% if lunch_extensions_enabled %}
-<aside id="lunch-extension-root" aria-live="polite"></aside>
+<aside id="lunch-extension-root" aria-live="polite"{% if conference_role %} data-conference-role="{{ conference_role | e }}"{% endif %}></aside>
 {% endif %}
 
 <div id="menu">Loading...</div>
@@ -66,6 +72,9 @@
 <div class="vote-history">
     <h2>Danh sách đã đăng ký</h2>
     <div id="vote-history-content" class="empty-text">Đang tải danh sách...</div>
+</div>
+
+</div>
 </div>
 
 <div id="inactive-lock-modal" class="lock-modal" aria-hidden="true">
@@ -125,9 +134,10 @@
         </div>
     </div>
 </div>
-<script src="/js/vote.js"></script>
+<script src="/assets/food_order_app/js/vptutq_confirm.js?v={{ frappe.utils.generate_hash(8) }}"></script>
+<script src="/js/vote.js"{% if presentation %} data-presentation="1"{% endif %}></script>
 {% if lunch_extensions_enabled %}
-<script src="/assets/food_order_app/js/lunch_extensions_vote.js?v={{ frappe.utils.generate_hash(8) }}"></script>
+<script src="/assets/food_order_app/js/lunch_extensions_vote.js?v={{ frappe.utils.generate_hash(8) }}"{% if presentation %} data-presentation="1"{% endif %}></script>
 {% endif %}
 <script>
 
@@ -136,7 +146,43 @@
         const urlParams = new URLSearchParams(window.location.search)
 
         const session = urlParams.get("session")
-        const zalo_id = urlParams.get("zalo_id")
+        {% if presentation %}
+        const isPresentation = true;
+        const hasVoteIdentity = true;
+        const demoMethods = {
+            get_user_activation_status: "activation", get_order_status: "status",
+            get_my_session_transactions: "transactions", vote: "register", cancel_vote: "cancel"
+        };
+        async function scopedVoteCall(method, values = {}) {
+            const params = new URLSearchParams({ ...values, session });
+            const endpoint = method === "get_session_votes" ? "/api/method/food_order_app.api.get_session_votes"
+                : "/api/method/food_order_app.demo_vote." + demoMethods[method];
+            const mutation = method === "vote" || method === "cancel_vote";
+            const options = { cache: "no-store", credentials: "same-origin", referrerPolicy: "no-referrer" };
+            if (mutation) {
+                const prefix = "lunch_vote_csrf=";
+                const csrf = document.cookie.split(";").map((value) => value.trim())
+                    .find((value) => value.startsWith(prefix))?.slice(prefix.length);
+                options.method = "POST";
+                options.body = params;
+                options.headers = csrf ? { "X-Lunch-Vote-CSRF": decodeURIComponent(csrf) } : {};
+            }
+            const result = await fetch(mutation ? endpoint : endpoint + "?" + params, options);
+            if (!result.ok) throw new Error("Không thể thực hiện yêu cầu.");
+            return result.json();
+        }
+        {% else %}
+        const isPresentation = false;
+        const verifiedWeb = {{ 1 if verified_web else 0 }} === 1;
+        const zalo_id = verifiedWeb ? null : urlParams.get("zalo_id");
+        const hasVoteIdentity = verifiedWeb || Boolean(zalo_id);
+        function scopedVoteCall(method, values = {}) {
+            return window.foodOrderWebsiteCall({
+                method: "food_order_app.api." + method,
+                args: { ...values, zalo_id }
+            });
+        }
+        {% endif %}
         let userIsActive = true
         let supportGroupLoaded = false
 
@@ -151,16 +197,17 @@
         let myHistoryToDate = ""
 
         window.openDepositModal = async function() {
-            if (zalo_id) {
-                window.location.href = `/payment?zalo_id=${zalo_id}`;
-            } else {
-                console.error("Không tìm thấy zalo_id");
-            }
+            {% if presentation %}
+            window.location.href = "/nap-tien-trai-nghiem";
+            {% else %}
+            if (verifiedWeb) window.location.href = "/api/method/food_order_app.api.payment_request";
+            else if (hasVoteIdentity) window.location.href = `/payment?zalo_id=${zalo_id}`;
+            {% endif %}
         };
 
 
         async function updateInactiveSupportText() {
-            if (supportGroupLoaded) return;
+            if (supportGroupLoaded || isPresentation) return;
             supportGroupLoaded = true;
 
             const messageEl = document.getElementById("inactive-lock-message");
@@ -182,7 +229,7 @@
                     messageEl.innerHTML = `${defaultText}: <a href="${escapeHtml(groupLink)}" target="_blank" rel="noopener noreferrer">${escapeHtml(groupLink)}</a>`;
                 }
             } catch (error) {
-                console.error("updateInactiveSupportText error:", error);
+                if (!isPresentation) console.error("updateInactiveSupportText error:", error);
             }
         }
 
@@ -209,11 +256,8 @@
 
         async function checkUserActivation() {
             try {
-                const res = await frappe.call({
-                    method: "food_order_app.api.get_user_activation_status",
-                    args: { zalo_id: zalo_id }
-                });
-                console.log('check active', res);
+                const res = await scopedVoteCall("get_user_activation_status");
+                if (!isPresentation) console.log('check active', res);
 
                 const payload = res && res.message ? res.message : null;
                 if (!payload || !payload.success) {
@@ -227,7 +271,7 @@
                     await showInactiveLockModal();
                 }
             } catch (error) {
-                console.error("checkUserActivation error:", error);
+                if (!isPresentation) console.error("checkUserActivation error:", error);
                 userIsActive = false;
                 await showInactiveLockModal();
             }
@@ -235,7 +279,7 @@
 
         async function loadMenu() {
 
-            console.log("loadMenu start", { session })
+            if (!isPresentation) console.log("loadMenu start", { session })
 
             try {
 
@@ -246,7 +290,7 @@
                     }
                 })
 
-                console.log("API response:", res)
+                if (!isPresentation) console.log("API response:", res)
 
                 if (!res || !res.message) {
                     throw new Error("Invalid API response")
@@ -254,7 +298,7 @@
 
                 const payload = res.message
 
-                console.log("Payload:", payload)
+                if (!isPresentation) console.log("Payload:", payload)
 
                 if (!payload.success) {
                     throw new Error(payload.message || "API returned error")
@@ -266,13 +310,13 @@
                     throw new Error("Menu data is not an array")
                 }
 
-                console.log("Menu items:", items)
+                if (!isPresentation) console.log("Menu items:", items)
 
                 let html = ""
 
                 items.forEach(i => {
 
-                    console.log("Render item:", i)
+                    if (!isPresentation) console.log("Render item:", i)
 
                     html += `
                     <div class="menu-card">
@@ -299,14 +343,14 @@
                 container.innerHTML = html
                 applyVotePermission();
 
-                console.log("Menu render success")
+                if (!isPresentation) console.log("Menu render success")
 
                 await updateOrderStatus();
                 await loadSessionVotes();
 
             } catch (error) {
 
-                console.error("loadMenu error:", error)
+                if (!isPresentation) console.error("loadMenu error:", error)
 
                 const container = document.getElementById("menu")
 
@@ -336,7 +380,7 @@
                 return;
             }
 
-            console.log("Vote clicked:", menu_item);
+            if (!isPresentation) console.log("Vote clicked:", menu_item);
 
             try {
                 
@@ -346,17 +390,9 @@
                     indicator: "blue"
                 });
 
-                const res = await frappe.call({
-                    method: "food_order_app.api.vote",
-                    args: {
-                        session: session,
-                        menu_item: menu_item,
-                        zalo_id: zalo_id,
-                        quantity: number
-                    }
-                });
+                const res = await scopedVoteCall("vote", { session, menu_item, quantity: number });
 
-                console.log("Vote API response:", res.message);
+                if (!isPresentation) console.log("Vote API response:", res.message);
                 const payload = res.message;
                 if (!payload) {
                     frappe.msgprint({
@@ -387,7 +423,7 @@
 
             } catch (err) {
 
-                console.error("Vote error:", err);
+                if (!isPresentation) console.error("Vote error:", err);
                 frappe.msgprint({
                     title: "Đăng ký lỗi",
                     message: "Không gửi được đăng ký. Vui lòng thử lại.",
@@ -400,10 +436,7 @@
             try {
                 frappe.show_alert({ message: "Đang xử lý hủy...", indicator: "blue" });
 
-                const res = await frappe.call({
-                    method: "food_order_app.api.cancel_vote",
-                    args: { session: session, zalo_id: zalo_id }
-                });
+                const res = await scopedVoteCall("cancel_vote", { session });
 
                 const payload = res.message;
                 if (!payload || !payload.success) {
@@ -426,7 +459,7 @@
                 await loadSessionVotes();
 
             } catch (err) {
-                console.error("Cancel error:", err);
+                if (!isPresentation) console.error("Cancel error:", err);
                 frappe.msgprint({
                     title: "Lỗi hủy",
                     message: "Không gửi được yêu cầu hủy. Vui lòng thử lại.",
@@ -437,10 +470,7 @@
 
         async function updateOrderStatus() {
             try {
-                const statusRes = await frappe.call({
-                    method: "food_order_app.api.get_order_status",
-                    args: { session: session, zalo_id: zalo_id }
-                });
+                const statusRes = await scopedVoteCall("get_order_status", { session });
 
                 if (statusRes.message && statusRes.message.success) {
                     const statusDiv = document.getElementById("order-status");
@@ -537,19 +567,23 @@
                         (Thời gian đăng ký: Từ <span>${formatDateTime(start_date)}</span> - <span>${formatDateTime(end_date)}</span>)
                     </p>`;
 
+                    const greeting = document.getElementById("vpt-vote-person");
+                    const displayName = {% if presentation %}{{ (presentation_name or "") | tojson }} || {% endif %}full_name;
+                    greeting.textContent = displayName ? "Xin chào, " + displayName : "";
+                    greeting.hidden = !displayName;
                     if (has_order) {
-                        statusDiv.innerHTML = `<p style="color:#0584fe;font-weight:600;font-size: 18px;">Chào mừng ${full_name}! Bạn đã đăng ký ăn vào ngày ${formatDate(date)}</p>`;
+                        statusDiv.innerHTML = `<p class="vpt-vote-state">Bạn đã đăng ký ăn vào ngày ${formatDate(date)}</p>`;
                         document.querySelectorAll('.vote-order').forEach(btn => {
                             btn.textContent = 'Đăng ký ăn thêm';
                         });
                     } else {
-                        statusDiv.innerHTML = `<p style="color:#0584fe;font-size: 18px;">Chào mừng ${full_name}! Bạn chưa đăng ký ăn vào ngày ${formatDate(date)}</p>`;
+                        statusDiv.innerHTML = `<p class="vpt-vote-state">Bạn chưa đăng ký ăn vào ngày ${formatDate(date)}</p>`;
                     }
                 } else {
-                    console.error("Failed to get order status:", statusRes.message ? statusRes.message.message : "Unknown error");
+                    if (!isPresentation) console.error("Failed to get order status:", statusRes.message ? statusRes.message.message : "Unknown error");
                 }
             } catch (statusError) {
-                console.error("Error getting order status:", statusError);
+                if (!isPresentation) console.error("Error getting order status:", statusError);
             }
         }
 
@@ -620,28 +654,20 @@
         }
 
         async function refreshWalletBalance() {
-            if (!session || !zalo_id) {
+            if (!session || !hasVoteIdentity) {
                 renderWalletBalance(0);
                 return;
             }
 
             try {
-                const res = await frappe.call({
-                    method: "food_order_app.api.get_my_session_transactions",
-                    args: {
-                        zalo_id: zalo_id,
-                        session: session,
-                        page: 1,
-                        page_size: 1
-                    }
-                });
+                const res = await scopedVoteCall("get_my_session_transactions", { session, page: 1, page_size: 1 });
 
                 const payload = res && res.message ? res.message : null;
                 if (payload && payload.success) {
                     renderWalletBalance(payload.wallet_balance || 0);
                 }
             } catch (error) {
-                console.error("refreshWalletBalance error:", error);
+                if (!isPresentation) console.error("refreshWalletBalance error:", error);
             }
         }
 
@@ -660,10 +686,7 @@
             if (!container) return;
 
             try {
-                const res = await frappe.call({
-                    method: "food_order_app.api.get_session_votes",
-                    args: { session: session }
-                });
+                const res = await scopedVoteCall("get_session_votes", { session });
 
                 const payload = res && res.message ? res.message : null;
                 if (!payload || !payload.success) {
@@ -745,8 +768,8 @@
 
                 container.innerHTML = tableHtml;
             } catch (error) {
-                console.error("loadSessionVotes error:", error);
-                container.innerHTML = `<div class="empty-text" style="color:#d0002f;">Không tải được danh sách vote.</div>`;
+                if (!isPresentation) console.error("loadSessionVotes error:", error);
+                container.innerHTML = `<div class="empty-text" style="color:#d0002f;">Chưa tải được danh sách đăng ký. Vui lòng tải lại trang.</div>`;
             }
         }
 
@@ -755,8 +778,8 @@
             const paginationContainer = document.getElementById("my-history-pagination");
             if (!container) return;
 
-            if (!session || !zalo_id) {
-                container.innerHTML = `<div class="empty-text" style="color:#d0002f;">Thiếu session hoặc zalo_id.</div>`;
+            if (!session || !hasVoteIdentity) {
+                container.innerHTML = `<div class="empty-text" style="color:#d0002f;">Không tải được lịch sử của phiên này.</div>`;
                 if (paginationContainer) paginationContainer.innerHTML = "";
                 return;
             }
@@ -769,7 +792,6 @@
 
             try {
                 const args = {
-                    zalo_id: zalo_id,
                     session: session,
                     page: myHistoryPage,
                     page_size: myHistoryPageSize
@@ -778,11 +800,8 @@
                 if (myHistoryFromDate) args.from_date = myHistoryFromDate;
                 if (myHistoryToDate) args.to_date = myHistoryToDate;
 
-                const res = await frappe.call({
-                    method: "food_order_app.api.get_my_session_transactions",
-                    args: args
-                });
-                console.log("get_my_session_transactions response:", res);
+                const res = await scopedVoteCall("get_my_session_transactions", args);
+                if (!isPresentation) console.log("get_my_session_transactions response:", res);
 
                 const payload = res && res.message ? res.message : null;
                 if (!payload || !payload.success) {
@@ -856,7 +875,7 @@
                 container.innerHTML = tableHtml;
                 renderMyHistoryPagination(total, page, pageSize);
             } catch (error) {
-                console.error("loadMyTransactionHistoryContent error:", error);
+                if (!isPresentation) console.error("loadMyTransactionHistoryContent error:", error);
                 container.innerHTML = `<div class="empty-text" style="color:#d0002f;">Không tải được lịch sử giao dịch.</div>`;
                 if (paginationContainer) paginationContainer.innerHTML = "";
             }
@@ -939,15 +958,6 @@
 
 {% block footer %}
  <footer class="vnpt-footer-wrapper">
-        <div class="container footer">
-            <div >
-                <p class="copyright">Sản phẩm được Đoàn thanh niên Viễn thông Tuyên Quang phối hợp với Phòng Nhân sự - Tổng hợp triển khai</p>
-                     <p>
-                Ban quản trị: <strong>Nguyễn Trường Sơn - Quản lý</strong> |
-                <strong>Bùi Ánh Tuyết - Kế toán</strong> | 
-                <strong>Hà Văn Tín - Kỹ thuật</strong>
-            </p>
-            </div>
-        </div>
-    </footer>
+    <div class="container footer">{% for line in brand.copyright_lines %}<p class="copyright">{{ line }}</p>{% endfor %}</div>
+</footer>
 {% endblock %}

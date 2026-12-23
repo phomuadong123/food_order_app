@@ -19,8 +19,9 @@ def _transport_mode():
     missing/unknown value remains safely mocked.
     """
 
-    site = (getattr(frappe.local, "site", "") or "").lower()
-    if site.endswith(".localhost"):
+    from food_order_app.release_policy import isolated_demo, production_origin, strict_web_enabled
+
+    if isolated_demo() or (strict_web_enabled() and not production_origin()):
         return "mock"
     mode = str(frappe.conf.get("lunch_extensions_notification_transport") or "mock").strip().lower()
     return "zalo" if mode == "zalo" else "mock"
@@ -239,7 +240,7 @@ def _recipient_is_deliverable(notification):
     if not rows or not rows[0].zalo_id:
         return None
     if notification.event.startswith("lunch_adjustment_pending"):
-        if notification.recipient_zalo_user not in _active_manager_recipients():
+        if notification.recipient_zalo_user not in active_manager_recipients():
             return None
     return rows[0].zalo_id
 
@@ -272,7 +273,7 @@ def deliver_outbox_notification(notification):
         return {"delivered": False, "reason": "transport error"}
 
 
-def _active_manager_recipients():
+def active_manager_recipients():
     """Return active Admin/Kitchen recipients from the authoritative map role."""
 
     rows = frappe.db.sql(
@@ -304,5 +305,5 @@ def enqueue_kitchen_manager_notification(*, event, request, payload, dedupe_pref
             payload=payload,
             dedupe_key=f"{dedupe_prefix or request}:{event}:Zalo User:{recipient}",
         )
-        for recipient in _active_manager_recipients()
+        for recipient in active_manager_recipients()
     ]

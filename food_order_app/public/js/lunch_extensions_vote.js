@@ -11,9 +11,10 @@
 	let activeManagerRequestsController = null;
 	let extensionPollTimer = null;
 	let extensionPollInFlight = false;
-	let statisticsDockState = "closed";
 	const initialVoteParams = new URLSearchParams(window.location.search);
-	const initialVoteZaloId = initialVoteParams.get("zalo_id");
+	const productionIdentity = document.getElementById("food-order-website-session")?.dataset.verified === "1";
+	const initialVoteZaloId = productionIdentity || document.currentScript?.dataset.presentation === "1"
+		? null : initialVoteParams.get("zalo_id");
 
 	function requestKey(prefix) {
 		if (window.crypto && window.crypto.randomUUID) return `${prefix}-${window.crypto.randomUUID()}`;
@@ -25,11 +26,6 @@
 		return document.cookie.split(";").map((part) => part.trim()).find((part) => part.startsWith(prefix))?.slice(prefix.length) || null;
 	}
 
-	function httpBootstrapCsrfToken() {
-		const prefix = "lunch_vote_bootstrap_csrf=";
-		return document.cookie.split(";").map((part) => part.trim()).find((part) => part.startsWith(prefix))?.slice(prefix.length) || null;
-	}
-
 	function frappeCsrfToken() {
 		const token = window.frappe?.csrf_token;
 		const value = typeof token === "string" ? token.trim() : "";
@@ -37,51 +33,11 @@
 	}
 
 	function extensionHeaders(headers) {
-		// Frappe validates every same-origin POST made with its session cookie.
-		// Read this immediately before each request, after frappe.ready has run;
-		// Guest sessions can legitimately have no Frappe token to publish.
+		// Frappe validates same-origin POSTs made from an authenticated Desk/web
+		// session. The Zalo-only Guest flow legitimately has no Frappe token, so
+		// never publish the ``None`` sentinel or an empty header.
 		const csrf = frappeCsrfToken();
 		return csrf ? { ...headers, "X-Frappe-CSRF-Token": csrf } : headers;
-	}
-
-	async function completeHttpVoteHandoff() {
-		const fragment = new URLSearchParams(window.location.hash.slice(1));
-		const handoff = fragment.get("lunch_vote_handoff");
-		if (!handoff) return false;
-
-		// A fragment is never sent in the initial HTTP request. Remove it before
-		// the POST so it cannot survive in browser history after receipt.
-		window.history.replaceState(window.history.state, "", `${window.location.pathname}${window.location.search}`);
-		const csrf = httpBootstrapCsrfToken();
-		if (!csrf) return false;
-		const headers = extensionHeaders({ "X-Lunch-Vote-Bootstrap-CSRF": decodeURIComponent(csrf) });
-		let response;
-		if (window.$ && $.ajax) {
-			response = await new Promise((resolve, reject) => {
-				$.ajax({
-					url: "/api/method/food_order_app.lunch_extensions.vote_auth.complete_http_vote_handoff",
-					type: "POST",
-					data: { handoff },
-					headers,
-					dataType: "json",
-				}).done(resolve).fail(reject);
-			});
-		} else {
-			const request = await fetch(
-				"/api/method/food_order_app.lunch_extensions.vote_auth.complete_http_vote_handoff",
-				{
-					method: "POST",
-					credentials: "same-origin",
-					headers: { ...headers, "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" },
-					body: new URLSearchParams({ handoff }),
-				}
-			);
-			if (!request.ok) throw new Error("HTTP Vote handoff rejected");
-			response = await request.json();
-		}
-		if (!response?.message?.success) return false;
-		window.location.replace(`${window.location.pathname}${window.location.search}`);
-		return true;
 	}
 
 	function call(method, args) {
@@ -390,6 +346,9 @@
 	}
 
 	function renderStatisticsDock(root, summary, capability, session) {
+		const dockStateKey = `lunch-extension-statistics-open:${session}`;
+		let savedState;
+		try { savedState = window.sessionStorage.getItem(dockStateKey); } catch (error) { /* optional UI state */ }
 		clearStatisticsDock();
 		const dock = document.createElement("section");
 		dock.className = "lunch-extension-stats-dock";
@@ -467,10 +426,9 @@
 			detail.addEventListener("click", () => { openMonthlyStatistics(session); });
 			card.appendChild(detail);
 		}
-		let state = statisticsDockState;
+		let state = "summary";
 		const setState = (next) => {
 			state = next;
-			statisticsDockState = next;
 			const open = state === "expanded";
 			const closed = state === "closed";
 			dock.classList.toggle("is-open", open);
@@ -478,22 +436,30 @@
 			header.hidden = toggle.hidden = closed;
 			reopen.hidden = !closed;
 			toggle.setAttribute("aria-expanded", String(open));
+
 			toggle.setAttribute("aria-label", open ? "Thu gọn thống kê buổi ăn" : "Mở rộng thống kê buổi ăn");
 			toggleControlLabel.textContent = open ? "Thu gọn" : "Mở rộng";
 			toggleArrow.textContent = open ? "⌃" : "⌄";
 		};
+		const remember = (value) => {
+			try { window.sessionStorage.setItem(dockStateKey, value); } catch (error) { /* optional UI state */ }
+		};
 		toggle.addEventListener("click", () => {
-			setState(state === "expanded" ? "compact" : "expanded");
+			setState(state === "expanded" ? "summary" : "expanded");
+			remember(state === "expanded" ? "true" : "false");
 		});
 		closeButton.addEventListener("click", () => {
 			setState("closed");
+			remember("closed");
 			reopen.focus();
 		});
 		reopen.addEventListener("click", () => {
-			setState("compact");
+			setState("summary");
+			remember("false");
 			toggle.focus();
 		});
 		dock.append(header, card, toggle, reopen);
+		let compact;
 		let frame = 0;
 		const placeViewportDock = () => {
 			const brandBottom = document.querySelector(".vnpt-header-main")?.getBoundingClientRect().bottom || 0;
@@ -503,10 +469,14 @@
 			const footerTop = footer && getComputedStyle(footer).position === "fixed"
 				? footer.getBoundingClientRect().top : viewportHeight;
 			const bottom = Math.min(viewportHeight, footerTop > 0 ? footerTop : viewportHeight) - 8;
+			const nextCompact = viewportWidth <= 768 || viewportHeight < 460;
+			if (nextCompact && (compact === false || (compact === undefined && savedState == null))) setState("closed");
+			compact = nextCompact;
 			const top = Math.max(8, Math.min(Math.round(brandBottom + 8), bottom - (state === "closed" ? 44 : 108)));
 			dock.style.setProperty("--lunch-extension-dock-top", `${top}px`);
 			const room = bottom - top;
 			dock.style.setProperty("--lunch-extension-dock-height", `${Math.max(44, room)}px`);
+			if (!nextCompact && room < 200 && state === "expanded") setState("summary");
 		};
 		const schedulePlacement = () => {
 			if (frame) return;
@@ -515,8 +485,8 @@
 				placeViewportDock();
 			});
 		};
-		document.body.appendChild(dock); // viewport portal, not a transformed/overflowing Frappe container
-		setState(statisticsDockState);
+		document.body.appendChild(dock);
+		setState(savedState === "closed" ? "closed" : savedState === "true" ? "expanded" : "summary");
 		placeViewportDock();
 		window.addEventListener("resize", schedulePlacement, { passive: true });
 		window.addEventListener("scroll", schedulePlacement, { passive: true, capture: true });
@@ -663,7 +633,11 @@
 		if (!error) {
 			error = textNode("span", "", "lunch-extension-inline-error");
 			error.setAttribute("role", "alert");
-			anchor.appendChild(error);
+			// A long order picker has its own scroll area.  Showing its validation
+			// before the choices keeps the explanation visible when focus returns
+			// to the first checkbox on a phone.
+			if (anchor.matches?.(".lunch-extension-user-orders, .lunch-extension-orders")) anchor.prepend(error);
+			else anchor.appendChild(error);
 		}
 		anchor.classList.add("is-invalid");
 		if (control) {
@@ -907,8 +881,25 @@
 				// The user requests a quantity for the session, not a menu choice.
 			}
 			else if (menu.length > 1) {
-				menuInfo.textContent = "Phiên có nhiều món ăn; chưa thể xác định món bổ sung duy nhất.";
-				return;
+				menuInfo.textContent = "Chọn món ăn cần bổ sung trong phiên.";
+				const menuSelect = document.createElement("select");
+				menuSelect.dataset.testid = "user-supplement-menu";
+				menuSelect.appendChild(new Option("Chọn món ăn", ""));
+				menu.forEach((item) => {
+					menuSelect.appendChild(new Option(
+						`${item.item_name || "Suất ăn"} · ${formatMoney(item.price)}`,
+						item.name,
+					));
+				});
+				const menuField = document.createElement("label");
+				menuField.className = "lunch-extension-dialog-field";
+				menuField.append(fieldCaption("Món ăn cần bổ sung", true), menuSelect);
+				menuSelect.setAttribute("aria-required", "true");
+				menuSelect.addEventListener("change", () => {
+					menuItem = menuSelect.value || null;
+					clearInlineValidation(menuField, menuSelect);
+				});
+				form.insertBefore(menuField, quantityField);
 			} else {
 				menuInfo.textContent = "Không có món ăn hợp lệ cho phiên này.";
 			}
@@ -1464,7 +1455,7 @@
 		wrap.className = "lunch-extension-user-search";
 		const input = document.createElement("input");
 		input.type = "search";
-		input.placeholder = "Tìm theo tên hoặc phòng ban";
+		input.placeholder = "Tìm tên hoặc phòng ban";
 		input.autocomplete = "off";
 		input.dataset.testid = "manager-user-search";
 		const results = document.createElement("div");
@@ -1486,6 +1477,7 @@
 					option.type = "button";
 					option.className = "lunch-extension-user-search-result";
 					option.dataset.testid = "manager-user-result";
+					option.disabled = !Number(row.is_active);
 					const name = row.full_name || row.real_name || "Không rõ";
 					const secondary = [
 						row.real_name && row.real_name !== name ? row.real_name : "",
@@ -1606,7 +1598,7 @@
 		updateEstimate();
 		const search = makeManagerSearch(session, (user) => {
 			selectedUser = user;
-			selected.textContent = [user.full_name || user.real_name || "Không rõ", user.department, `Ví ${formatMoney(user.wallet_balance)}`].filter(Boolean).join(" · ");
+			selected.textContent = [user.full_name || user.real_name || "Không rõ", user.full_name && user.real_name !== user.full_name ? user.real_name : "", user.department, `Ví ${formatMoney(user.wallet_balance)}`].filter(Boolean).join(" · ");
 			selectedRow.hidden = false;
 			searchField.hidden = true;
 			clearSelection.hidden = false;
@@ -1690,7 +1682,7 @@
 		const sessionInfo = textNode("p", "Đang tải thông tin buổi ăn…", "lunch-extension-session-info");
 		const search = document.createElement("input");
 		search.type = "search";
-		search.placeholder = "Tìm theo tên, phòng ban hoặc món ăn";
+		search.placeholder = "Tìm tên, phòng ban hoặc món ăn";
 		search.autocomplete = "off";
 		search.dataset.testid = "manager-order-search";
 		const orders = document.createElement("div");
@@ -2038,6 +2030,14 @@
 		const supplement = managerButton("Bổ sung trực tiếp");
 		const cancellation = managerButton("Hủy trực tiếp", "lunch-extension-danger");
 		const history = managerButton("Lịch sử xử lý", "lunch-extension-teal");
+		const conferenceRole = document.getElementById("lunch-extension-root")?.dataset.conferenceRole;
+		for (const [label, href] of (conferenceRole === "Admin" ? [
+			["Quản lý cơm hội nghị", "/com-hoi-nghi"], ["Tổng hợp phục vụ", "/com-hoi-nghi?view=service"],
+		] : conferenceRole === "Quản trị bếp" ? [["Tổng hợp phục vụ", "/com-hoi-nghi?view=service"]] : [])) {
+			const link = textNode("a", label, "lunch-extension-outline");
+			link.href = href;
+			toolbar.appendChild(link);
+		}
 		// These mutation controls are not placeholders.  The extension shows each
 		// one only after the server confirms that its own business rule permits it.
 		supplement.hidden = true;
@@ -2161,9 +2161,6 @@
 			if (capability && capability.can_manage) {
 				await renderManagerActionsV2(workspace, session, refresh);
 			}
-			// Extension controls are absent rather than disabled placeholders unless
-			// their server-authoritative capability and business eligibility match.
-			// Neither state is inferred from the URL's legacy zalo_id value.
 			renderUserActions(root, session, refresh, Boolean(capability && capability.can_request));
 			// Request status is appended only after it has content. Keeping it out
 			// of the Manager workspace prevents an empty framed gap between the
@@ -2199,17 +2196,6 @@
 		}
 	}
 
-	async function bootstrapMount() {
-		try {
-			if (await completeHttpVoteHandoff()) return;
-		} catch (error) {
-			// The handoff is intentionally silent: no secret is written to the
-			// console and legacy Vote remains usable when an expired handoff is
-			// rejected. The user can restart the unchanged Zalo entry flow.
-		}
-		await mount();
-	}
-
-	if (window.frappe && frappe.ready) frappe.ready(() => { void bootstrapMount(); });
-	else document.addEventListener("DOMContentLoaded", () => { void bootstrapMount(); });
+	if (window.frappe && frappe.ready) frappe.ready(mount);
+	else document.addEventListener("DOMContentLoaded", mount);
 })();

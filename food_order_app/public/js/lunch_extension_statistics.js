@@ -32,23 +32,12 @@
         return document.cookie.split(";").map((part) => part.trim()).find((part) => part.startsWith(prefix))?.slice(prefix.length) || null;
     }
 
-    function frappeCsrfToken() {
-        const token = window.frappe?.csrf_token;
-        const value = typeof token === "string" ? token.trim() : "";
-        return value && value !== "None" ? value : null;
-    }
-
-    function extensionHeaders(headers) {
-        // A Frappe session CSRF token is required when the website has one.
-        // Zalo-only Vote sessions are Frappe Guests and have no such token;
-        // their separate Lunch Vote CSRF proof remains mandatory below.
-        const csrf = frappeCsrfToken();
-        return csrf ? { ...headers, "X-Frappe-CSRF-Token": csrf } : headers;
-    }
-
     function call(args) {
         const csrf = voteCsrfToken();
-        const headers = extensionHeaders(csrf ? { "X-Lunch-Vote-CSRF": decodeURIComponent(csrf) } : {});
+        const headers = csrf ? { "X-Lunch-Vote-CSRF": decodeURIComponent(csrf) } : {};
+        const nativeToken = window.frappe?.csrf_token;
+        const native = typeof nativeToken === "string" ? nativeToken.trim() : "";
+        if (native && native !== "None") headers["X-Frappe-CSRF-Token"] = native;
         if (window.$ && $.ajax) {
             return new Promise((resolve, reject) => {
                 $.ajax({
@@ -225,8 +214,7 @@
 
     function init() {
         const root = document.getElementById("lunch-extension-statistics-page");
-        if (!root || !window.frappe) return;
-        document.title = "Thống kê suất ăn theo tháng | VNPT Tuyên Quang";
+        if (!root) return;
         const current = new Date();
         const monthSelect = document.getElementById("monthly-statistics-month");
         const yearSelect = document.getElementById("monthly-statistics-year");
@@ -307,27 +295,14 @@
         void load(1);
     }
 
-    // Web templates can load this standalone extension asset before Frappe's
-    // web bundle installs and drains its ready queue.  Keep the normal Frappe
-    // path, with a DOM-ready fallback guarded so the report loads once only.
+    // The website bundle may have drained its ready queue before this asset loads.
     let initialized = false;
-    const start = () => {
-        if (initialized) return;
-        // On website routes the parser can reach this asset before the web
-        // bundle defines ``window.frappe``.  Do not consume the one-time
-        // initializer until that dependency exists.
-        if (!window.frappe) {
-            window.setTimeout(start, 25);
-            return;
-        }
+    function start() {
+        if (initialized || !document.getElementById("lunch-extension-statistics-page")) return;
         initialized = true;
         init();
-    };
+    }
     if (window.frappe && frappe.ready) frappe.ready(start);
     if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start, { once: true });
     else start();
-    // ``frappe.ready`` in this website bundle only queues callbacks.  Schedule
-    // one independent turn as well; ``initialized`` makes all entry paths
-    // idempotent when Frappe later drains its queue.
-    window.setTimeout(start, 0);
 })();

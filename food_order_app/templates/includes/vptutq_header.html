@@ -1,0 +1,8 @@
+<link rel="stylesheet" href="/assets/food_order_app/css/vptutq_theme.css?v=6">
+<header class="vpt-brand">
+  <div class="vpt-wrap">
+    {% if brand.logo %}<img src="{{ brand.logo | e }}" alt="">{% endif %}
+    <div><span>{{ brand.unit }}</span><strong>Hệ thống quản lý Bếp ăn</strong></div>
+    {% if show_conference_person %}<p class="vpt-brand-person" id="vpt-person">{% if person %}Xin chào, {{ person | e }}{% endif %}</p>{% endif %}
+  </div>
+</header>

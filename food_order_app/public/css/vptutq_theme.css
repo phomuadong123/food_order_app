@@ -1,0 +1,176 @@
+/* Presentation palette for the Văn phòng Tỉnh uỷ app only. */
+:root {
+    --vpt-brand-red: #c90013;
+    --vpt-brand-deep: #a50010;
+    --vpt-brand-gold: #ffd100;
+    --vpt-gold-ink: #473600;
+    --vpt-paper: #fffdfa;
+    --vpt-warm: #fff7df;
+    --vpt-line: #e5e0d7;
+    --vpt-ink: #292923;
+    --vpt-muted: #535650;
+    --vpt-slate: #36464e;
+    --vpt-slate-soft: #edf1f2;
+    --vpt-success: #246147;
+    --vpt-success-soft: #e8f3ec;
+    --vpt-danger: #8b2634;
+    --vpt-danger-soft: #fdf1f2;
+    --vpt-pending: #70501c;
+    --vpt-pending-soft: #fbf1d9;
+}
+
+body:has(.vpt-brand, .vnpt-header-main) { background: var(--vpt-paper); color: var(--vpt-ink); }
+.vpt-brand, .vnpt-header-main {
+    background: var(--vpt-brand-red);
+    color: #fff;
+    border-top: 3px solid var(--vpt-brand-red);
+    border-bottom: 3px solid var(--vpt-brand-gold);
+}
+.vnpt-header-main :is(.vnpt-text-group, .text-line1, .text-line2, .vpt-brand-person),
+.vpt-brand :is(strong, span, .vpt-brand-person) { color: #fff; }
+.vnpt-header-main { flex-wrap: wrap; gap: 8px 20px; }
+.vnpt-header-main .vnpt-logo-container { min-width: 0; }
+.vnpt-header-main .vpt-brand-person { margin: 0 0 0 auto; font-weight: 600; }
+.vpt-vote-state { font-size: 18px; color: var(--vpt-slate); }
+.vnpt-footer-wrapper, .vpt-footer {
+    background: #fff6df;
+    color: #334155;
+    border-top: 2px solid #e9c852;
+    text-align: center;
+    padding: 8px 16px;
+}
+.vnpt-footer-wrapper .footer, .vpt-footer .vpt-wrap {
+    display: grid; justify-items: center; gap: 2px; padding: 0;
+}
+.vnpt-footer-wrapper .copyright, .vpt-footer .copyright {
+    margin: 0; border: 0; color: inherit; font-size: 14px;
+    font-weight: 600; line-height: 1.45; opacity: 1;
+}
+.vnpt-footer-wrapper .copyright + .copyright, .vpt-footer .copyright + .copyright {
+    color: #465468; font-size: 13px; font-weight: 400;
+}
+
+/* Conference, role entry and simulated wallet share the same controls. */
+.vpt-main :is(h1, h2) { color: var(--vpt-ink); }
+.vpt-main a:not(.vpt-primary) { color: var(--vpt-slate); }
+.vpt-main :is(button, .vpt-link-button, .vpt-menu summary), .vpt-tabs a {
+    color: var(--vpt-slate);
+    border-color: var(--vpt-line);
+}
+.vpt-main button:hover:not(:disabled), .vpt-tabs a:hover { background: var(--vpt-slate-soft); }
+.vpt-main button.vpt-primary, .vpt-main .vpt-primary { background: var(--vpt-brand-red); color: #fff; border-color: var(--vpt-brand-red); }
+.vpt-main .vpt-primary:hover:not(:disabled) { background: var(--vpt-brand-deep); }
+.vpt-tabs button:is([aria-current="page"], [data-active]), .vpt-main .vpt-meal-choice:has(input:checked) {
+    background: var(--vpt-warm); color: var(--vpt-brand-deep); border-color: var(--vpt-brand-gold);
+}
+.vpt-main :is(input[type="radio"], input[type="checkbox"]) { accent-color: var(--vpt-brand-red); }
+.vpt-main :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea) {
+    border-color: #adb7ba; color: var(--vpt-ink);
+}
+.vpt-table, .vpt-tabs, .vpt-summary, .vpt-registration-result { border-color: var(--vpt-line); }
+.vpt-table th, .vpt-callout { background: var(--vpt-warm); color: var(--vpt-ink); }
+.vpt-state { background: var(--vpt-slate-soft); color: var(--vpt-slate); }
+.vpt-state[data-state="Approved"] { background: var(--vpt-success-soft); color: var(--vpt-success); }
+.vpt-state[data-state="Pending"] { background: var(--vpt-pending-soft); color: var(--vpt-pending); }
+.vpt-state[data-state="Rejected"] { background: var(--vpt-danger-soft); color: var(--vpt-danger); }
+.vpt-main button[data-decision="Approved"] { color: var(--vpt-success); border-color: var(--vpt-success); }
+.vpt-main button[data-decision="Rejected"] { color: var(--vpt-danger); border-color: var(--vpt-danger); }
+.vpt-main button[data-decision="Approved"]:hover:not(:disabled) { background: var(--vpt-success-soft); }
+.vpt-main button[data-decision="Rejected"]:hover:not(:disabled) { background: var(--vpt-danger-soft); }
+.vpt-main .vpt-error { color: #a12626; }
+.vpt-main dialog::backdrop { background: #252c34a6; }
+
+/* Daily Vote inherits its stable controls, wallet, table grid and typography from /css/vote.css.
+ * Keep Payment's separate secondary action; its workflow and appearance are unchanged. */
+body:not(:has(.vpt-vote-layout)) .vote-btn.vote-btn-secondary:not(:disabled):not([aria-disabled="true"]) {
+    background: #fff; color: var(--vpt-slate); border: 1px solid #9ba8ac;
+}
+body:not(:has(.vpt-vote-layout)) .vote-btn.vote-btn-secondary:not(:disabled):not([aria-disabled="true"]):hover {
+    background: var(--vpt-warm);
+}
+/* The approved Office variant keeps the VNPT layout and payment/registration CTA
+ * in Office red. History and cancellation retain their original distinct meanings. */
+.vpt-vote-content :is(.vote-order, .vote-header-deposit-btn):not(:disabled) {
+    background: #c90013; color: #fff;
+}
+.vpt-vote-content :is(.vote-order, .vote-header-deposit-btn):not(:disabled):hover {
+    background: #a50010;
+}
+.vpt-vote-content #cancel-btn:not(:disabled) {
+    background: #fff5f5 !important; color: #a12626; box-shadow: inset 0 0 0 1px #c5444c;
+}
+.vpt-vote-content #cancel-btn:not(:disabled):hover { background: #fde3e3 !important; }
+.lunch-extension-stats-reopen { background: #fff9df; color: #8c0010; box-shadow: inset 3px 0 #ffd100; }
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+    #lunch-extension-root .lunch-extension-manager-toolbar > :is(button, a):hover {
+        transform: translateY(-2px);
+    }
+    #lunch-extension-root .lunch-extension-manager-toolbar > :is(button, a):active {
+        transform: translateY(0);
+    }
+}
+/* Darken the inherited blue just enough for small labels and column numbers. */
+.vpt-vote-content .vote-table th { background: #2866c4; color: #fff; }
+.vpt-vote-content .vote-table th :is(.sub, .formula) { color: #fff; opacity: 1; }
+
+/* Monthly table stays white and keeps its own horizontal scroll on phones. */
+.lunch-extension-statistics-page {
+    --report-blue: var(--vpt-brand-red);
+    --report-ink: var(--vpt-ink);
+    --report-line: var(--vpt-line);
+    --report-muted: var(--vpt-muted);
+}
+.lunch-extension-report-head h1, .lunch-extension-report-panel h2 { color: var(--vpt-ink); }
+.lunch-extension-report-back, .lunch-extension-report-back:hover { color: var(--vpt-slate); }
+.lunch-extension-report-table thead th { background: var(--vpt-slate-soft); color: var(--vpt-slate); }
+.vpt-dashboard-head h1 { color: var(--vpt-brand-red); }
+.vpt-dashboard-tile { border-top-color: var(--vpt-line); }
+.vpt-dashboard-tile:first-child { border-top-color: var(--vpt-brand-gold); }
+.vpt-dashboard-tile:nth-child(even) .vpt-dashboard-icon {
+    background: var(--vpt-slate-soft); color: var(--vpt-slate);
+}
+.lunch-extension-report-panel, .lunch-extension-report-back { border-color: var(--vpt-line); }
+.lunch-extension-report-button:hover { background: var(--vpt-brand-deep); }
+.lunch-extension-report-back:hover,
+.lunch-extension-report-metric, .lunch-extension-report-metric.is-main,
+.lunch-extension-report-table tfoot th, .lunch-extension-report-table .is-total,
+.lunch-extension-report-badge.is-add {
+    background: var(--vpt-warm); color: var(--vpt-gold-ink);
+}
+.lunch-extension-report-table:not(.lunch-extension-adjustments-table) tbody tr:nth-child(even) > *,
+.lunch-extension-report-table:not(.lunch-extension-adjustments-table) tbody tr:hover > * { background: #fffaf0; }
+
+/* Visible focus is not indicated by a change of button fill alone. */
+.vpt-main :is(a, button, input, select, textarea, summary):focus-visible,
+.lunch-extension-statistics-page :is(a, button, select, input, [tabindex]):focus-visible,
+:is(#lunch-extension-root, #lunch-extension-action-host, .lunch-extension-modal, .lunch-extension-stats-dock)
+    :is(button, input, select, textarea, [tabindex]):focus-visible,
+:is(.vote-btn, .wallet-summary-action, .quantity-wrapper input):focus-visible {
+    outline: 2px solid var(--vpt-brand-deep); outline-offset: 3px;
+}
+
+/* Shared public-web confirmation: it never targets Frappe Desk dialogs. */
+.vpt-confirm-dialog {
+    width: min(calc(100vw - 32px), 500px); max-height: calc(100dvh - 32px);
+    margin: auto; padding: 0; border: 1px solid var(--vpt-line); border-radius: 12px;
+    color: var(--vpt-ink); background: #fff; box-shadow: 0 18px 48px #17130c4d;
+}
+.vpt-confirm-dialog::backdrop { background: #202832a6; }
+.vpt-confirm-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 16px; border-bottom: 1px solid var(--vpt-line); }
+.vpt-confirm-head h2 { margin: 0; color: var(--vpt-ink); font-size: 19px; line-height: 1.35; }
+.vpt-confirm-close { width: 40px; min-height: 40px; border: 1px solid var(--vpt-line); border-radius: 8px; background: #fff; color: var(--vpt-slate); cursor: pointer; font: inherit; font-size: 24px; line-height: 1; }
+.vpt-confirm-message { margin: 0; padding: 18px 16px; color: var(--vpt-muted); font-size: 15px; line-height: 1.55; overflow-wrap: anywhere; }
+.vpt-confirm-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--vpt-line); }
+.vpt-confirm-actions button { min-height: 42px; border: 1px solid var(--vpt-line); border-radius: 8px; padding: 8px 13px; cursor: pointer; font: inherit; font-weight: 700; }
+.vpt-confirm-cancel { background: #fff; color: var(--vpt-slate); }
+.vpt-confirm-approve { background: var(--vpt-brand-red); border-color: var(--vpt-brand-red) !important; color: #fff; }
+.vpt-confirm-approve.is-success { background: var(--vpt-success); border-color: var(--vpt-success) !important; }
+.vpt-confirm-close:hover, .vpt-confirm-cancel:hover { background: var(--vpt-slate-soft); }
+.vpt-confirm-approve:hover { background: var(--vpt-brand-deep); }
+.vpt-confirm-approve.is-success:hover { background: #1c533c; }
+.vpt-confirm-dialog button:focus-visible { outline: 2px solid var(--vpt-brand-deep); outline-offset: 3px; }
+@media (max-width: 480px) {
+    .vpt-confirm-dialog { width: calc(100vw - 16px); max-height: calc(100dvh - 16px); }
+    .vpt-confirm-head, .vpt-confirm-message, .vpt-confirm-actions { padding-inline: 12px; }
+    .vpt-confirm-actions > button { flex: 1 1 130px; }
+}

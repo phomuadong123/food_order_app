@@ -1,0 +1,154 @@
+"""Wallet operations limited to the synthetic accounts."""
+
+import re
+
+import frappe
+from frappe.utils import flt, now_datetime
+
+from food_order_app.conference import access
+from food_order_app.demo_access import _deny
+from food_order_app.demo_fixtures import PEOPLE
+from food_order_app.lunch_extensions.vote_auth import require_vote_csrf
+
+MARKER = "Giao dịch trải nghiệm"
+
+
+RUN_PREFIX = MARKER + " | run:"
+RUN_KEY = re.compile(r"[a-f0-9]{16,64}")
+
+
+def _run_marker(value):
+    if isinstance(value, str) and RUN_KEY.fullmatch(value):
+        return value
+    return None
+
+
+def _bank_info(test_run=None):
+    return RUN_PREFIX + test_run if test_run else MARKER
+
+
+def _remove_test_requests(requests):
+    restored = 0
+    for request in requests:
+        if request.transaction_id and frappe.db.exists("Transaction", request.transaction_id):
+            transaction = frappe.get_doc("Transaction", request.transaction_id, for_update=True)
+            if transaction.zalo_user != request.user:
+                _deny()
+            wallet = frappe.get_doc("Lunch Wallet", {"zalo_user": request.user}, for_update=True)
+            wallet.balance = flt(wallet.balance) - flt(transaction.amount)
+            wallet.updated_at = now_datetime()
+            wallet.save(ignore_permissions=True)
+            frappe.delete_doc("Transaction", transaction.name, ignore_permissions=True)
+            restored += 1
+        frappe.delete_doc("Payment Request", request.name, ignore_permissions=True)
+    return {"removed": len(requests), "restored_transactions": restored}
+
+
+def _account():
+    entry = frappe.flags.vptutq_presentation
+    if not entry or entry["scope"] not in ("daily", "payment"):
+        _deny()
+    return entry
+
+
+def _wallet_users(entry):
+    if entry.get("qa_only"):
+        user = access.profile(entry.get("qa_wallet_user"))
+        if (access.eligible(user) and access.role(user) == "User"
+                and re.fullmatch(r"vptutq-qa-wallet-[a-f0-9]{8}", user.zalo_id)):
+            return [user.name]
+        return []
+    profiles = frappe.get_all(access.MAP, filters={"zalo_id": ["in", [f"vptutq-tn-com-{key}" for key, *_ in PEOPLE]]},
+                              pluck="name")
+    return profiles
+
+
+@frappe.whitelist(allow_guest=True, methods=["GET"])
+def read_wallet():
+    entry = _account()
+    if entry.get("approve"):
+        users = _wallet_users(entry)
+    else:
+        if entry.get("qa_only") and entry["user"] not in _wallet_users(entry):
+            _deny()
+        users = [entry["user"]]
+    rows = frappe.get_all("Payment Request", filters={"user": ["in", users], "bank_info": ["like", MARKER + "%"]},
+                         fields=["name", "full_name", "amount", "status", "creation"],
+                         order_by="creation desc", limit=60)
+    return dict(person=entry["account"], approve=bool(entry.get("approve")), requests=rows,
+                balance=frappe.db.get_value("Lunch Wallet", {"zalo_user": entry["user"]}, "balance"),
+                transactions=frappe.get_all("Transaction", filters={"zalo_user": entry["user"]},
+                                            fields=["amount", "type", "description", "creation"],
+                                            order_by="creation desc", limit=30))
+
+
+@frappe.whitelist(allow_guest=True, methods=["POST"])
+def request_credit(amount, test_run=None):
+    entry = _account()
+    require_vote_csrf()
+    if not str(amount).isdigit() or not 1000 <= int(amount) <= 1000000:
+        frappe.throw("Nhập số tiền từ 1.000 đến 1.000.000 đồng.")
+    if entry["user"] not in _wallet_users(entry):
+        _deny()
+    test_run = _run_marker(test_run)
+    return frappe.get_doc(dict(doctype="Payment Request", user=entry["user"], full_name=entry["account"],
+                              amount=int(amount), status="Pending", bank_info=_bank_info(test_run))).insert(
+                                  ignore_permissions=True).name
+
+
+@frappe.whitelist(allow_guest=True, methods=["POST"])
+def decide(request, decision):
+    entry = _account()
+    require_vote_csrf()
+    if not entry.get("approve") or decision not in ("Approved", "Rejected"):
+        _deny()
+    payment = frappe.get_doc("Payment Request", request, for_update=True)
+    if (payment.user not in _wallet_users(entry) or not str(payment.bank_info).startswith(MARKER)
+            or payment.status != "Pending"):
+        _deny()
+    if decision == "Approved":
+        transaction = frappe.get_doc(dict(doctype="Transaction", zalo_user=payment.user, type="Deposit",
+                                          amount=payment.amount, description="Nạp tiền được duyệt")).insert(
+                                              ignore_permissions=True)
+        payment.transaction_id = transaction.name
+    payment.update(dict(status=decision, approved_by=entry["user"], approved_at=now_datetime()))
+    payment.save(ignore_permissions=True)
+
+
+@frappe.whitelist(allow_guest=True, methods=["POST"])
+def cleanup_test_run(test_run):
+    """Remove only one browser-test's mock requests and restore its mock wallet."""
+    entry = _account()
+    require_vote_csrf()
+    test_run = _run_marker(test_run)
+    if not test_run or not entry.get("approve"):
+        _deny()
+    requests = frappe.get_all("Payment Request", filters={
+        "user": ["in", _wallet_users(entry)], "bank_info": _bank_info(test_run),
+    }, fields=["name", "user", "transaction_id"])
+    return _remove_test_requests(requests)
+
+
+def cleanup_test_runs():
+    """Bench-only recovery for interrupted local browser tests; never exposed as web API."""
+    from food_order_app.demo_access import enabled
+
+    if not enabled() or frappe.session.user != "Administrator" or getattr(frappe.local, "request", None):
+        _deny()
+    users = frappe.get_all(access.MAP, filters={
+        "zalo_id": ["in", [f"vptutq-tn-com-{key}" for key, *_ in PEOPLE]],
+    }, pluck="name")
+    requests = frappe.get_all("Payment Request", filters={
+        "user": ["in", users], "bank_info": ["like", RUN_PREFIX + "%"],
+    }, fields=["name", "user", "transaction_id"])
+    return _remove_test_requests(requests)
+
+
+def payment_grants(entries):
+    for audience in ("daily", "daily-second"):
+        grant = next(item for item in entries if item["audience"] == audience)
+        yield dict(grant, scope="payment", session=None, target="/nap-tien-trai-nghiem",
+                   title="Số dư, yêu cầu nạp tiền và giao dịch", group="C. Tài khoản và giao dịch")
+    office = next(item for item in entries if item["audience"] == "office")
+    yield dict(office, scope="payment", approve=True, target="/nap-tien-trai-nghiem",
+               title="Duyệt yêu cầu nạp tiền", group="C. Tài khoản và giao dịch")

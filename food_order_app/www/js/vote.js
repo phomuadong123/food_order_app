@@ -1,24 +1,13 @@
-function confirmCancel() {
-    frappe.confirm(
-        'Bạn có chắc chắn muốn hủy đăng ký này không? (thao tác này sẽ hủy tất cả các đăng ký của bạn trong ngày hôm nay)',
-        () => {
-            cancelOrder();
-        },
-        () => {
-            console.log("Người dùng đã suy nghĩ lại.");
-        }
-    );
+async function confirmCancel() {
+    const accepted = await window.vptutqConfirm({
+        title: "Xác nhận hủy đăng ký",
+        message: "Bạn có chắc muốn hủy toàn bộ đăng ký cơm của hôm nay?",
+        confirmLabel: "Hủy đăng ký",
+        cancelLabel: "Quay lại",
+        intent: "danger",
+    });
+    if (accepted) cancelOrder();
 }
-
-window.addEventListener('load', function() {
-    console.log("Tất cả tài nguyên đã tải xong!");
-    setTimeout(function() {
-        const newUrl = '/api/method/food_order_app.api.start_vote';
-        window.history.replaceState({ path: newUrl }, '', newUrl);
-        
-        console.log("URL đã được làm sạch thành: " + newUrl);
-    }, 1000); 
-});
 
 document.addEventListener("DOMContentLoaded", function() {
     const fromInput = document.getElementById('my-history-from-date');

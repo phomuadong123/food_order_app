@@ -43,6 +43,11 @@ def _page_arguments(page, page_size, total_records):
 
 
 def _page_result(rows, page, page_size):
+    from food_order_app.release_policy import strict_web_enabled
+
+    if strict_web_enabled():
+        for row in rows:
+            row.pop("zalo_id", None)
     current, size, total_pages, start = _page_arguments(page, page_size, len(rows))
     return {
         "data": rows[start:start + size],
@@ -118,6 +123,15 @@ def admin_get_session_context(session):
     }
 
 
+def _demo_participant_filter(column):
+    if not getattr(frappe.flags, "vptutq_presentation", None):
+        return "", ()
+    from food_order_app.demo_fixtures import synthetic_daily_participant_ids
+
+    ids = synthetic_daily_participant_ids()
+    return f" AND {column} IN ({', '.join(['%s'] * len(ids))})", ids
+
+
 @frappe.whitelist(allow_guest=True)
 def admin_search_users(search_text=None, page=1, page_size=20):
     """List eligible users, including the empty-search default manager list.
@@ -130,15 +144,17 @@ def admin_search_users(search_text=None, page=1, page_size=20):
     require_lunch_extensions_enabled()
     require_lunch_manager()
     search_text = (search_text or "").strip()
+    demo_filter, demo_values = _demo_participant_filter("zum.zalo_id")
     rows = frappe.db.sql(
         """
         SELECT zum.name, zum.full_name, zum.real_name, zum.department, zum.is_active,
                zum.zalo_id, COALESCE(wallet.balance, 0) AS wallet_balance
         FROM `tabZalo User Map` zum
         LEFT JOIN `tabLunch Wallet` wallet ON wallet.zalo_user = zum.name
-        WHERE zum.is_active = 1
+        WHERE zum.is_active = 1""" + demo_filter + """
         ORDER BY zum.full_name ASC, zum.real_name ASC, zum.name ASC
         """,
+        demo_values,
         as_dict=True,
     )
     needle = _normalise_search(search_text)
@@ -151,6 +167,9 @@ def admin_search_users(search_text=None, page=1, page_size=20):
                 for field in ("full_name", "real_name", "zalo_id", "department")
             ))
         ]
+    if demo_filter:
+        for row in rows:
+            row.pop("zalo_id", None)
     return _page_result(rows, page, page_size)
 
 
@@ -192,6 +211,7 @@ def admin_list_active_orders(session, search_text=None, page=1, page_size=20):
     require_lunch_manager()
     if not session or not frappe.db.exists("Lunch Session", session):
         frappe.throw("Không tìm thấy buổi ăn.")
+    demo_filter, demo_values = _demo_participant_filter("zum.zalo_id")
     rows = frappe.db.sql(
         """
         SELECT
@@ -209,10 +229,10 @@ def admin_list_active_orders(session, search_text=None, page=1, page_size=20):
             WHERE type = 'Pay'
             GROUP BY reference, zalo_user
         ) pay ON pay.reference = lo.name AND pay.zalo_user = lo.zalo_user
-        WHERE lo.session = %s AND lo.is_active = 1
+        WHERE lo.session = %s AND lo.is_active = 1""" + demo_filter + """
         ORDER BY lo.created_at ASC, lo.name ASC
         """,
-        (session,),
+        (session, *demo_values),
         as_dict=True,
     )
     needle = _normalise_search(search_text)
@@ -225,4 +245,7 @@ def admin_list_active_orders(session, search_text=None, page=1, page_size=20):
                 for field in ("full_name", "real_name", "zalo_id", "department", "item_name", "session_name")
             ))
         ]
+    if demo_filter:
+        for row in rows:
+            row.pop("zalo_id", None)
     return _page_result(rows, page, page_size)

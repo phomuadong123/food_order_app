@@ -1,6 +1,8 @@
 // Get URL parameters
 let params = new URLSearchParams(window.location.search);
-let zalo_id = params.get('zalo_id');
+const verifiedPayment = document.getElementById("food-order-payment-script")?.dataset.verified === "1";
+let zalo_id = verifiedPayment ? null : params.get('zalo_id');
+const paymentCall = options => window.foodOrderWebsiteCall(options, "payment");
 let isAdmin = false;
 let currentApprovalData = {};
 let approvalDialog = null;
@@ -8,12 +10,12 @@ let approvalDialog = null;
 frappe.ready(function() {
     
 
-    if (!zalo_id) {
+    if (!verifiedPayment && !zalo_id) {
         console.error("Không tìm thấy Zalo ID");
         return;
     }
 
-    frappe.call({
+    paymentCall({
         method: "food_order_app.payment.check_zalo_admin",
         args: {
             "zalo_id": zalo_id
@@ -55,7 +57,7 @@ function generateQR() {
         return;
     }
     
-    frappe.call({
+    paymentCall({
         method: 'food_order_app.payment.create_payment_request',
         args: { amount: amount, zalo_id: zalo_id },
         callback: function(r) {
@@ -66,8 +68,9 @@ function generateQR() {
                 const generateBtn = document.getElementById('generate-qr-btn');
                 const confirmBtn = document.getElementById('confirm-payment-btn');
                 
-                qrImg.src = "/image/qr.jpg";
-                bankInfo.innerHTML = r.message.bank_info.replace(/\n/g, '<br>');
+                qrImg.src = r.message.qr_code;
+                bankInfo.textContent = r.message.bank_info;
+                bankInfo.style.whiteSpace = "pre-line";
                 qrContainer.style.display = 'block';
                 generateBtn.style.display = 'none';
                 confirmBtn.style.display = 'inline-block';
@@ -111,7 +114,7 @@ function loadPaymentRequests(page = 0, is_admin = false) {
 
     const offset = currentPage * pageSize;
 
-    frappe.call({
+    paymentCall({
         method: 'food_order_app.payment.get_payment_requests',
         args: {
             zalo_id: zalo_id,
@@ -138,14 +141,14 @@ function renderTable(requests, userInfo) {
         return;
     }
 
-    const isAdmin = userInfo && userInfo.roles && userInfo.roles.includes("Admin");
+    const isAdmin = userInfo?.roles === "Admin";
     console.log(userInfo);
 
     let html = `
         <table class="payment-request-table">
             <thead>
                 <tr>
-                    <th>ID Người dùng</th>
+                    ${verifiedPayment ? "" : "<th>ID Người dùng</th>"}
                     <th>Tên Người dùng</th>
                     <th>Số tiền</th>
                     <th>Trạng thái</th>
@@ -164,15 +167,15 @@ function renderTable(requests, userInfo) {
         
         html += `
             <tr>
-                <td>${req.user}</td>
-                <td>${req.full_name}</td>
+                ${verifiedPayment ? "" : "<td>" + frappe.utils.escape_html(req.user || "") + "</td>"}
+                <td>${frappe.utils.escape_html(req.full_name || "")}</td>
                 <td style="color: #28a745; font-weight:600">${amount}</td>
-                <td><button style="background-color: ${statusInfo.color}; color: white; border: none; padding: 5px 10px; border-radius: 3px;">${statusInfo.text}</button></td>
-                <td>${req.notes || '-'}</td>
+                <td><button style="background-color: ${statusInfo.color}; color: white; border: none; padding: 5px 10px; border-radius: 3px;">${frappe.utils.escape_html(statusInfo.text || "")}</button></td>
+                <td>${frappe.utils.escape_html(req.notes || "-")}</td>
                 <td>${createDate}</td>
                 ${isAdmin ? `
                     <td>
-                        <button class="btn-approve ${statusInfo.disabled ? 'disabled' : ''}" ${statusInfo.disabled ? 'disabled' : ''} onclick="openApprovalModal('${req.name}', '${amount}', '${req.user}', '${req.full_name}')">
+                        <button class="btn-approve ${statusInfo.disabled ? 'disabled' : ''}" ${statusInfo.disabled ? 'disabled' : ''} data-payment-row="${requests.indexOf(req)}">
                             Duyệt
                         </button>
                     </td>
@@ -183,6 +186,13 @@ function renderTable(requests, userInfo) {
 
     html += '</tbody></table><div id="pagination-controls" class="pagination"></div>';
     container.innerHTML = html;
+    container.querySelectorAll("[data-payment-row]").forEach(button => {
+        const req = requests[Number(button.dataset.paymentRow)];
+        button.addEventListener("click", () => {
+            const amount = new Intl.NumberFormat("vi-VN", { style: "currency", currency: "VND" }).format(req.amount);
+            openApprovalModal(req.name, amount, req.user, req.full_name);
+        });
+    });
 }
 
 function formatStatus(status) {
@@ -264,7 +274,7 @@ function submitApproval(action, notes) {
     notes = notes || '';
     let price = document.getElementById('pure-price').value;
 
-    frappe.call({
+    paymentCall({
         method: 'food_order_app.payment.approve_payment_request',
         args: {
             payment_request_id: currentApprovalData.requestId,
@@ -304,4 +314,3 @@ function getTransactionTypeLabel(type) {
 function goBack() {
     window.history.back();
 }
-

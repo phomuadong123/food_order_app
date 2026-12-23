@@ -1,0 +1,144 @@
+{
+ "doctype": "DocType",
+ "name": "Meal Conference",
+ "module": "Food Order App",
+ "engine": "InnoDB",
+ "field_order": [
+  "conference_code",
+  "conference_name",
+  "organizer",
+  "description",
+  "starts_on",
+  "ends_on",
+  "venue",
+  "registration_starts_on",
+  "deadline",
+  "coordinator",
+  "contact",
+  "message",
+  "notes",
+  "meals",
+  "status",
+  "closure",
+  "closed_by",
+  "closed_by_zalo",
+  "closed_on",
+  "service"
+ ],
+ "fields": [
+  {"fieldname":"closed_by_zalo","fieldtype":"Link","label":"Người chốt qua Zalo","options":"Zalo User Map","read_only":1},
+  {"fieldname":"registration_starts_on","fieldtype":"Datetime","label":"Bắt đầu đăng ký"},
+  {
+   "fieldname": "conference_code",
+   "label": "Mã hội nghị",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "conference_name",
+   "label": "Tên hội nghị",
+   "fieldtype": "Data",
+   "reqd": 1
+  },
+  {
+   "fieldname": "organizer",
+   "label": "Đơn vị tổ chức",
+   "fieldtype": "Link",
+   "options": "Conference Agency",
+   "reqd": 1
+  },
+  {
+   "fieldname": "description",
+   "label": "Nội dung",
+   "fieldtype": "Small Text"
+  },
+  {
+   "fieldname": "starts_on",
+   "label": "Bắt đầu",
+   "fieldtype": "Datetime",
+   "reqd": 1
+  },
+  {
+   "fieldname": "ends_on",
+   "label": "Kết thúc",
+   "fieldtype": "Datetime",
+   "reqd": 1
+  },
+  {
+   "fieldname": "venue",
+   "label": "Địa điểm hội nghị",
+   "fieldtype": "Data",
+   "reqd": 1
+  },
+  {
+   "fieldname": "deadline",
+   "label": "Hạn xác nhận",
+   "fieldtype": "Datetime",
+   "reqd": 1
+  },
+  {
+   "fieldname": "coordinator",
+   "label": "Người phụ trách",
+   "fieldtype": "Data"
+  },
+  {
+   "fieldname": "contact",
+   "label": "Thông tin liên hệ",
+   "fieldtype": "Data"
+  },
+  {
+   "fieldname": "message",
+   "label": "Nội dung gửi",
+   "fieldtype": "Small Text"
+  },
+  {
+   "fieldname": "notes",
+   "label": "Ghi chú",
+   "fieldtype": "Small Text"
+  },
+  {
+   "fieldname": "meals",
+   "label": "Các bữa ăn",
+   "fieldtype": "Table",
+   "options": "Conference Meal",
+   "reqd": 1
+  },
+  {
+   "fieldname": "status",
+   "label": "Trạng thái",
+   "fieldtype": "Select",
+   "options": "Bản nháp\nĐang lấy ý kiến\nHết hạn lấy ý kiến\nĐã chốt\nHoàn thành\nĐã huỷ",
+   "reqd": 1,
+   "default": "Bản nháp"
+  },
+  {
+   "fieldname": "closure",
+   "label": "Danh sách đã chốt",
+   "fieldtype": "Long Text"
+  },
+  {
+   "fieldname": "closed_by",
+   "label": "Người chốt",
+   "fieldtype": "Link",
+   "options": "User"
+  },
+  {
+   "fieldname": "closed_on",
+   "label": "Ngày chốt",
+   "fieldtype": "Datetime"
+  },
+  {
+   "fieldname": "service",
+   "label": "Tiến độ phục vụ",
+   "fieldtype": "Long Text"
+  }
+ ],
+ "autoname": "hash",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1
+  }
+ ]
+}

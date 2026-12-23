@@ -35,18 +35,32 @@ def get_context(context):
     if not lunch_extensions_enabled():
         return _deny(context, "Chức năng thống kê mở rộng hiện chưa được bật.", 403)
     try:
-        require_lunch_manager()
+        manager = require_lunch_manager()
     except frappe.PermissionError:
         return _deny(context, "Tài khoản này không có quyền xem báo cáo quản trị.", 403)
 
+    from food_order_app.verified_web import site_page
+
+    context.verified_web = site_page("daily", "/lunch_extension_statistics", session)
+    presentation = bool(getattr(frappe.flags, "vptutq_presentation", None))
+    if presentation:
+        from food_order_app.demo_access import canonicalize_page
+
+        canonicalize_page()
     back_args = {"session": session}
     # This is retained solely to return to the exact legacy Vote URL.  It is
     # never accepted as identity or authorization by this page or its API.
-    zalo_id = (frappe.form_dict.get("zalo_id") or "").strip()
-    if zalo_id:
-        back_args["zalo_id"] = zalo_id
+    if not presentation and not context.verified_web:
+        zalo_id = (frappe.form_dict.get("zalo_id") or "").strip()
+        if zalo_id:
+            back_args["zalo_id"] = zalo_id
 
+    from food_order_app.conference import access
+
+    profile = access.profile(manager.zalo_user)
+    context.person = access.name_of(profile) if profile else None
     context.no_cache = 1
     context.session_name = session
+    context.presentation = presentation
     context.back_vote_url = "/vote?" + urlencode(back_args)
     return context

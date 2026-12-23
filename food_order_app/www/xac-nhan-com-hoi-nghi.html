@@ -1,0 +1,24 @@
+{% extends "templates/web.html" %}
+{% set title = 'Đăng ký cơm hội nghị | ' ~ brand.unit %}
+{% block navbar %}{% endblock %}
+{% block content %}
+<link rel="stylesheet" href="/assets/food_order_app/css/conference.css">
+<meta name="referrer" content="no-referrer">
+<meta name="vpt-csrf" content="{{ csrf_token | e }}">
+<div class="vpt-shell">
+{% include "templates/includes/vptutq_header.html" %}
+<main class="vpt-wrap vpt-main">
+  <p id="vpt-status" role="status" aria-live="polite">Đang mở thông tin hội nghị…</p>
+  <section id="vpt-guest" data-conference="{{ (conference or '') | e }}"
+           data-auth-url="{{ auth_url | e }}" data-demo="{{ 1 if local_demo else 0 }}"
+           data-qa-signed-in="{{ 1 if qa_signed_in else 0 }}"></section>
+  <nav id="vpt-guest-tabs" class="vpt-tabs" aria-label="Đăng ký và quản lý" hidden></nav>
+  <section id="vpt-registration" hidden></section>
+  <section id="vpt-content" hidden></section>
+  <dialog id="vpt-dialog"></dialog>
+</main>
+<footer class="vpt-footer"><div class="vpt-wrap">{% for line in brand.copyright_lines %}<p class="copyright">{{ line }}</p>{% endfor %}</div></footer>
+</div>
+<script defer src="/assets/food_order_app/js/conference.js?v=3"></script>
+{% endblock %}
+{% block footer %}{% endblock %}

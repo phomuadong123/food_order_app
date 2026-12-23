@@ -1,19 +1,21 @@
 {% extends "templates/web.html" %}
 
+{% set brand = vptutq_brand() %}
+{% if presentation %}{% set title = 'Thống kê suất ăn theo tháng | ' ~ brand.unit %}{% endif %}
 {% block navbar %}
 <header class="vnpt-header-main">
     <div class="vnpt-logo-container">
-        <a href="https://tuyenquang.vnpt.vn" class="site-logo">
-            <img src="https://tuyenquang.vnpt.vn/static/images/logo.png" alt="VNPT Tuyên Quang">
-        </a>
+        {% if brand.logo %}<img class="site-logo" src="{{ brand.logo | e }}" alt="">{% endif %}
         <div class="vnpt-text-group">
-            <div class="text-line1">VNPT TUYÊN QUANG</div>
-            <div class="text-line2">HỆ THỐNG QUẢN LÝ BẾP ĂN</div>
+            <div class="text-line1">{{ brand.unit }}</div>
+            <div class="text-line2">{% if presentation %}Hệ thống quản lý Bếp ăn{% else %}{{ brand.title }}{% endif %}</div>
         </div>
     </div>
+    {% if person %}<p class="vpt-brand-person">Xin chào, {{ person | e }}</p>{% endif %}
 </header>
 <link rel="stylesheet" href="/css/vote.css?v={{ frappe.utils.generate_hash(8) }}">
 <link rel="stylesheet" href="/assets/food_order_app/css/lunch_extension_statistics.css?v={{ frappe.utils.generate_hash(8) }}">
+<link rel="stylesheet" href="/assets/food_order_app/css/vptutq_theme.css?v=6">
 {% endblock %}
 
 {% block page_content %}
@@ -28,13 +30,14 @@
 <main
     id="lunch-extension-statistics-page"
     class="lunch-extension-statistics-page"
+    data-session="{{ session_name }}"
     data-testid="monthly-statistics-page"
 >
     <div class="lunch-extension-report-head">
         <a class="lunch-extension-report-back" href="{{ back_vote_url }}" data-testid="monthly-statistics-back">← Quay lại</a>
         <div>
             <h1>Thống kê suất ăn theo tháng</h1>
-            <p class="lunch-extension-report-description">Tổng suất ăn được tính theo ngày ăn, chỉ gồm đăng ký còn hiệu lực.</p>
+            <p class="lunch-extension-report-description">Tổng suất ăn được tính theo ngày ăn, chỉ gồm đăng ký còn hiệu lực.{% if presentation %} Bản trải nghiệm chỉ thống kê phiên đang xem.{% endif %}</p>
         </div>
     </div>
 
@@ -106,8 +109,6 @@
 
 {% block footer %}
 <footer class="vnpt-footer-wrapper lunch-extension-report-footer">
-    <div class="container footer">
-        <p class="copyright">Sản phẩm được Đoàn thanh niên Viễn thông Tuyên Quang phối hợp với Phòng Nhân sự - Tổng hợp triển khai</p>
-    </div>
+    <div class="container footer">{% for line in brand.copyright_lines %}<p class="copyright">{{ line }}</p>{% endfor %}</div>
 </footer>
 {% endblock %}

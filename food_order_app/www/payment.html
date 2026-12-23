@@ -1,18 +1,19 @@
 {% extends "templates/web.html" %}
+{% set brand = vptutq_brand() %}
+{% set title = 'Tài khoản và giao dịch | ' ~ brand.unit %}
 {% block navbar %}
 <header class="vnpt-header-main">
-        <div class="vnpt-logo-container">
-            <a href="https://tuyenquang.vnpt.vn" class="site-logo">
-                <img src="https://tuyenquang.vnpt.vn/static/images/logo.png" alt="VNPT Tuyên Quang Logo">
-            </a>
-            <div class="vnpt-text-group">
-                <div class="text-line1">VNPT TUYÊN QUANG</div>
-                <div class="text-line2">HỆ THỐNG QUẢN LÝ BẾP ĂN</div>
-            </div>
+    <div class="vnpt-logo-container">
+        {% if brand.logo %}<img class="site-logo" src="{{ brand.logo | e }}" alt="">{% endif %}
+        <div class="vnpt-text-group">
+            <div class="text-line1">{{ brand.unit }}</div>
+            <div class="text-line2">{{ brand.title }}</div>
         </div>
+    </div>
 </header>
 <link rel="stylesheet" href="/css/vote.css?v={{ frappe.utils.generate_hash(8) }}">
 <link rel="stylesheet" href="/css/payment.css?v={{ frappe.utils.generate_hash(8) }}">
+<link rel="stylesheet" href="/assets/food_order_app/css/vptutq_theme.css?v=6">
 {% endblock %}
 
 {% block page_content %}
@@ -111,20 +112,12 @@
         </div>
     </div>
 
-<script src="/js/payment.js"></script>
+<script src="/assets/food_order_app/js/verified_web.js?v=1"></script>
+<script id="food-order-payment-script" data-verified="{{ 1 if verified_web else 0 }}" src="/js/payment.js?v=2"></script>
 {% endblock %}
 
 {% block footer %}
 <footer class="vnpt-footer-wrapper">
-    <div class="container footer">
-        <div>
-            <p class="copyright">Sản phẩm được Đoàn thanh niên Viễn thông Tuyên Quang phối hợp với Phòng Nhân sự - Tổng hợp triển khai</p>
-            <p>
-                Ban quản trị: <strong>Nguyễn Trường Sơn - Quản lý</strong> |
-                <strong>Bùi Ánh Tuyết - Kế toán</strong> | 
-                <strong>Hà Văn Tín - Kỹ thuật</strong>
-            </p>
-        </div>
-    </div>
+    <div class="container footer">{% for line in brand.copyright_lines %}<p class="copyright">{{ line }}</p>{% endfor %}</div>
 </footer>
 {% endblock %}

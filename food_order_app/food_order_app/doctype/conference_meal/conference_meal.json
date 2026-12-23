@@ -1,0 +1,33 @@
+{
+ "doctype": "DocType",
+ "name": "Conference Meal",
+ "module": "Food Order App",
+ "engine": "InnoDB",
+ "field_order": [
+  "meal_date",
+  "meal_period",
+  "venue"
+ ],
+ "fields": [
+  {
+   "fieldname": "meal_date",
+   "label": "Ngày ăn",
+   "fieldtype": "Date",
+   "reqd": 1
+  },
+  {
+   "fieldname": "meal_period",
+   "label": "Bữa",
+   "fieldtype": "Select",
+   "options": "Sáng\nTrưa\nTối",
+   "reqd": 1
+  },
+  {
+   "fieldname": "venue",
+   "label": "Địa điểm ăn",
+   "fieldtype": "Data",
+   "reqd": 1
+  }
+ ],
+ "istable": 1
+}

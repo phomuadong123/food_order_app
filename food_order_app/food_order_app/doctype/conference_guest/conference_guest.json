@@ -1,0 +1,89 @@
+{
+ "doctype": "DocType",
+ "name": "Conference Guest",
+ "module": "Food Order App",
+ "engine": "InnoDB",
+ "field_order": [
+  "guest_code",
+  "full_name",
+  "position",
+  "agency",
+  "phone",
+  "zalo_id",
+  "zalo_user",
+  "zalo_verified",
+  "oa_follow",
+  "active",
+  "notes"
+ ],
+ "fields": [
+  {"fieldname":"zalo_user","fieldtype":"Link","label":"Hồ sơ Zalo","options":"Zalo User Map","read_only":1},
+  {
+   "fieldname": "guest_code",
+   "label": "Mã khách mời",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "full_name",
+   "label": "Họ và tên",
+   "fieldtype": "Data",
+   "reqd": 1
+  },
+  {
+   "fieldname": "position",
+   "label": "Chức vụ",
+   "fieldtype": "Data"
+  },
+  {
+   "fieldname": "agency",
+   "label": "Cơ quan, đơn vị",
+   "fieldtype": "Link",
+   "options": "Conference Agency",
+   "reqd": 1
+  },
+  {
+   "fieldname": "phone",
+   "label": "Điện thoại",
+   "fieldtype": "Data",
+   "unique": 1
+  },
+  {
+   "fieldname": "zalo_id",
+   "label": "Zalo User ID",
+   "fieldtype": "Data",
+   "unique": 1
+  },
+  {
+   "fieldname": "zalo_verified",
+   "label": "Đã xác minh liên kết",
+   "fieldtype": "Check"
+  },
+  {
+   "fieldname": "oa_follow",
+   "label": "Quan tâm OA",
+   "fieldtype": "Select",
+   "options": "Chưa xác minh\nCó\nKhông",
+   "default": "Chưa xác minh"
+  },
+  {
+   "fieldname": "active",
+   "label": "Hoạt động",
+   "fieldtype": "Check",
+   "default": "1"
+  },
+  {
+   "fieldname": "notes",
+   "label": "Ghi chú",
+   "fieldtype": "Small Text"
+  }
+ ],
+ "autoname": "hash",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1
+  }
+ ]
+}
