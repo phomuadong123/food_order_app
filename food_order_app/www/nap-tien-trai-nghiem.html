@@ -15,7 +15,7 @@
 {% block page_content %}
 <div id="wallet-account" class="container vpt-qa-payment">
   <header class="header">
-    {% if daily_entry %}<a href="/vote" class="back-button">← Quay lại</a>{% endif %}
+    {% if back_vote_url %}<a href="{{ back_vote_url | e }}" class="back-button">← Quay lại</a>{% endif %}
     <div class="admin-badge"><span>{{ 'Duyệt yêu cầu nạp tiền' if approve else 'Thêm tiền vào số dư ví của bạn' }}</span></div>
   </header>
   <p id="wallet-status" role="status" aria-live="polite"></p>

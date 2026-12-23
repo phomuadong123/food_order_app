@@ -1,7 +1,11 @@
 """Regression checks for the public-web confirmation and wallet UI contract."""
 
+from importlib import util
 from pathlib import Path
+import sys
+from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 
 ROOT = Path(__file__).resolve().parents[1] / "food_order_app"
@@ -39,6 +43,31 @@ class PublicUiDialogTests(unittest.TestCase):
                 self.assertIn(f'href="/assets/food_order_app/css/legacy_wallet/{name}"', template)
                 self.assertEqual((ROOT / "public/css/legacy_wallet" / name).read_bytes(),
                                  (ROOT / "www/css" / name).read_bytes())
+
+    def test_wallet_returns_only_to_the_server_selected_daily_session(self):
+        from urllib.parse import parse_qs, urlsplit
+
+        service = SimpleNamespace(flags=SimpleNamespace(), form_dict={"session": "not-the-granted-session"})
+        dependencies = {
+            "frappe": service,
+            "food_order_app.branding": SimpleNamespace(brand=lambda: {}),
+            "food_order_app.demo_access": SimpleNamespace(canonicalize_page=lambda: None),
+        }
+        with patch.dict(sys.modules, dependencies):
+            spec = util.spec_from_file_location("scoped_qa_wallet", ROOT / "www/nap_tien_trai_nghiem.py")
+            wallet = util.module_from_spec(spec)
+            spec.loader.exec_module(wallet)
+            for scope, session in (("daily", "Meal A&1"), ("daily", None), ("payment", "unused")):
+                with self.subTest(scope=scope, session=session):
+                    service.flags.vptutq_presentation = {"scope": scope, "session": session}
+                    context = SimpleNamespace()
+                    wallet.get_context(context)
+                    if scope == "daily" and session:
+                        target = urlsplit(context.back_vote_url)
+                        self.assertEqual((target.scheme, target.netloc, target.path), ("", "", "/vote"))
+                        self.assertEqual(parse_qs(target.query), {"session": [session]})
+                    else:
+                        self.assertIsNone(context.back_vote_url)
 
     def test_wallet_hides_internal_audit_identifiers_from_display(self):
         payment = source("public/js/demo_payment.js")

@@ -1,3 +1,5 @@
+from urllib.parse import urlencode
+
 import frappe
 
 from food_order_app.branding import brand
@@ -10,7 +12,9 @@ def get_context(context):
 
     canonicalize_page()
     grant = frappe.flags.vptutq_presentation
-    context.daily_entry = grant.get("scope") == "daily"
+    session = grant.get("session")
+    context.back_vote_url = ("/vote?" + urlencode({"session": session})
+                             if grant.get("scope") == "daily" and session else None)
     context.approve = bool(grant.get("approve"))
     context.person = grant.get("account") or "Người dùng"
     context.no_cache = 1
