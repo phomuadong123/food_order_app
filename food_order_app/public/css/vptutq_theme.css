@@ -33,12 +33,16 @@ body:has(.vpt-brand, .vnpt-header-main) { background: var(--vpt-paper); color: v
 .vnpt-header-main .vpt-brand-person { margin: 0 0 0 auto; font-weight: 600; }
 .vpt-vote-state { font-size: 18px; color: var(--vpt-slate); }
 .vnpt-footer-wrapper, .vpt-footer {
+    position: static; inset: auto; z-index: auto; flex: none;
     background: #fff6df;
     color: #334155;
     border-top: 2px solid #e9c852;
     text-align: center;
     padding: 8px 16px;
 }
+/* The footer follows the last card; the legacy fixed-footer spacer is not needed. */
+.vpt-vote-layout .vote-history,
+body:has(.vnpt-footer-wrapper) .history-card { margin-bottom: 16px; }
 .vnpt-footer-wrapper .footer, .vpt-footer .vpt-wrap {
     display: grid; justify-items: center; gap: 2px; padding: 0;
 }
