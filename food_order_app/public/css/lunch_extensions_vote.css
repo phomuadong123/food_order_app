@@ -303,8 +303,8 @@ body.lunch-extension-modal-open .lunch-extension-stats-dock { visibility: hidden
     .lunch-extension-pending-table tbody td[data-label="Người yêu cầu"] { grid-column: 2 / -1; grid-row: 1; }
     .lunch-extension-pending-table tbody td[data-label="Trạng thái"] { grid-column: 2 / -1; grid-row: 2; }
     .lunch-extension-pending-table tbody td[data-label="Phiên"] { grid-column: 2 / -1; grid-row: 3; }
-    .lunch-extension-pending-table tbody td[data-label="Ngày ăn"] { grid-column: 2; grid-row: 3; }
-    .lunch-extension-pending-table tbody td[data-label="Số suất"] { grid-column: 3; grid-row: 3; }
+    .lunch-extension-pending-table tbody td[data-label="Ngày ăn"] { grid-column: 2; grid-row: 4; }
+    .lunch-extension-pending-table tbody td[data-label="Số suất"] { grid-column: 3; grid-row: 4; }
     .lunch-extension-pending-table tbody td[data-label="Gửi lúc"], .lunch-extension-pending-table tbody td[data-label="Lý do"] { grid-column: 2 / -1; }
     .lunch-extension-confirmation-details dl { grid-template-columns: minmax(88px,.75fr) minmax(0,1fr); }
 }

@@ -147,6 +147,14 @@
 		})[value] || "Không rõ";
 	}
 
+	function sessionStatusLabel(value) {
+		return ({
+			Open: "Đang mở",
+			Closed: "Đã đóng",
+			Draft: "Nháp",
+		})[value] || value || "—";
+	}
+
 	function auditActionLabel(value) {
 		return ({
 			"Supplement Requested": "Đã gửi yêu cầu bổ sung",
@@ -887,7 +895,7 @@
 			const menu = menuPayload.data;
 			const sessionInfo = textNode(
 				"p",
-				`Ngày ăn ${displayMealDate(menuPayload.meal_date) || "—"}`,
+				`Phiên: ${menuPayload.session_name || "Buổi ăn"} · Ngày ăn ${displayMealDate(menuPayload.meal_date) || "—"}`,
 				"lunch-extension-session-info"
 			);
 			form.insertBefore(sessionInfo, quantityField);
@@ -899,13 +907,13 @@
 				// The user requests a quantity for the session, not a menu choice.
 			}
 			else if (menu.length > 1) {
-				menuInfo.textContent = "Buổi ăn có nhiều món; chưa thể xác định món bổ sung duy nhất.";
+				menuInfo.textContent = "Phiên có nhiều món ăn; chưa thể xác định món bổ sung duy nhất.";
 				return;
 			} else {
-				menuInfo.textContent = "Không có món ăn hợp lệ cho buổi ăn này.";
+				menuInfo.textContent = "Không có món ăn hợp lệ cho phiên này.";
 			}
 		} catch (error) {
-			menuInfo = textNode("p", "Không xác định được món ăn của buổi ăn. Chức năng đăng ký cũ không bị ảnh hưởng.", "lunch-extension-session-info");
+			menuInfo = textNode("p", "Không xác định được món ăn của phiên. Chức năng đăng ký cũ không bị ảnh hưởng.", "lunch-extension-session-info");
 			form.insertBefore(menuInfo, quantityField);
 		}
 	}
@@ -972,7 +980,8 @@
 				const details = document.createElement("span");
 				details.className = "lunch-extension-order-choice-details";
 				const ordinal = orders.querySelectorAll("input[type='checkbox']").length + 1;
-				details.appendChild(textNode("strong", `Suất ${ordinal}`));
+				const title = row.session_name || "Phiên đăng ký";
+				details.appendChild(textNode("strong", `Suất ${ordinal} · ${title}`));
 				const meta = [
 					row.meal_date ? `Ngày ăn ${displayMealDate(row.meal_date)}` : "",
 					row.created_at ? `Đăng ký ${displayDateTime(row.created_at)}` : "",
@@ -1010,6 +1019,7 @@
 					appendDetailTable(dialog.body, [
 						{ label: "STT", value: (_row, index) => (Number(pager.page || 1) - 1) * Number(pager.page_size || pageSize) + index + 1 },
 						{ label: "Ngày ăn", value: (row) => displayMealDate(row.meal_date) || "—" },
+						{ label: "Phiên", value: (row) => row.session_name || "—" },
 						{ label: "Số suất", numeric: true, value: (row) => row.quantity || 0 },
 						{ label: "Gửi lúc", value: (row) => displayDateTime(row.requested_at) || "—" },
 						{ label: "Trạng thái", render: (row) => textNode("span", row.status_label || requestStatusLabel(row.status), `lunch-extension-status-badge is-${String(row.status || "").toLowerCase()}`) },
@@ -1180,9 +1190,10 @@
 			selectedRows.forEach((row) => {
 				const person = row.full_name || row.real_name || "Người dùng";
 				const meal = displayMealDate(row.meal_date) || "Ngày ăn chưa xác định";
+				const sessionName = row.session_name || "";
 				const entry = document.createElement("li");
 				entry.append(textNode("strong", `${person} · ${Number(row.quantity || 1)} suất`),
-					textNode("span", meal));
+					textNode("span", [meal, sessionName].filter(Boolean).join(" · ")));
 				if (row.reason) entry.appendChild(textNode("span", `Lý do: ${row.reason}`));
 				if (row.created_at) entry.appendChild(textNode("span", `Đăng ký: ${displayDateTime(row.created_at)}`));
 				selected.appendChild(entry);
@@ -1233,6 +1244,7 @@
 		dialog.body.append(confirmationDetails([
 			["Người dùng", preview.target_name || "—"],
 			["Ngày ăn", displayMealDate(preview.meal_date)],
+			["Phiên", preview.session_name || "—"],
 			["Thao tác gốc", `${preview.source === "Admin Direct" ? "Trực tiếp" : requestStatusLabel(preview.original_status)} · ${requestTypeLabel(preview.request_type)}`],
 			["Người xử lý ban đầu", preview.processor_name || "—"],
 			["Xử lý lúc", displayDateTime(preview.processed_at)],
@@ -1313,6 +1325,7 @@
 					{ label: "STT", value: (_row, index) => (Number(result.request_pagination?.page || 1) - 1) * Number(result.request_pagination?.page_size || 10) + index + 1 },
 					{ label: "Ngày ăn", value: (row) => displayMealDate(row.meal_date) || "—" },
 					{ label: "Người dùng", value: (row) => row.full_name || row.real_name || "Không rõ" },
+					{ label: "Phiên", value: (row) => row.session_name || "—" },
 					{ label: "Loại", value: (row) => requestTypeLabel(row.request_type) },
 					{ label: "Số suất", numeric: true, value: (row) => row.quantity || 0 },
 					{ label: "Số tiền liên quan", value: historyFinancialSummary },
@@ -1569,7 +1582,7 @@
 				call("food_order_app.lunch_extensions.admin.admin_get_session_menu_items", { session }),
 			]);
 			sessionContext = context || null;
-			sessionInfo.textContent = `Ngày ăn ${displayMealDate(context?.meal_date) || "—"}`;
+			sessionInfo.textContent = `Phiên: ${context?.session_name || "Buổi ăn"} · Ngày ăn ${displayMealDate(context?.meal_date) || "—"} · Trạng thái ${sessionStatusLabel(context?.status)}`;
 			menuRows = menus || [];
 			(menuRows || []).forEach((item) => {
 				const option = document.createElement("option");
@@ -1642,6 +1655,8 @@
 			openExtensionConfirmation("Xác nhận bổ sung suất ăn", confirmationDetails([
 				["Người được bổ sung", selectedUser.full_name || selectedUser.real_name || "Người dùng đã chọn"],
 				["Ngày ăn", displayMealDate(sessionContext?.meal_date) || "Theo buổi ăn đang chọn"],
+				["Phiên", sessionContext?.session_name || "Phiên đang chọn"],
+				["Trạng thái buổi ăn", sessionStatusLabel(sessionContext?.status)],
 				menuRows.length > 1 ? ["Món ăn", item.item_name || "Suất ăn"] : null,
 				["Số suất bổ sung", `${count} suất`],
 				["Đơn giá", formatMoney(item.price)],
@@ -1725,6 +1740,7 @@
 				details.appendChild(textNode("strong", `${name} · Suất ${(ordersPage - 1) * ordersPageSize + index + 1}`));
 				const meta = [
 					row.department || "",
+					row.session_name || "",
 					row.meal_date ? `Ngày ăn ${displayMealDate(row.meal_date)}` : "",
 					row.created_at ? `Đăng ký ${displayDateTime(row.created_at)}` : "",
 				].filter(Boolean).join(" · ");
@@ -1798,6 +1814,8 @@
 			openExtensionConfirmation("Xác nhận hủy đăng ký", confirmationDetails([
 				["Người bị hủy đăng ký", first.full_name || first.real_name || "Người dùng đã chọn"],
 				["Ngày ăn", displayMealDate(first.meal_date || sessionContext?.meal_date) || "Theo buổi ăn đang chọn"],
+				["Phiên", first.session_name || sessionContext?.session_name || "Phiên đang chọn"],
+				["Trạng thái buổi ăn", sessionStatusLabel(sessionContext?.status)],
 				["Số suất sẽ hủy", `${selectedOrders.length} suất`],
 				["Tổng tiền dự kiến hoàn vào ví", formatMoney(refund)],
 				["Lý do hủy", reason.value.trim()],
@@ -1815,7 +1833,7 @@
 		try {
 			const context = await call("food_order_app.lunch_extensions.admin.admin_get_session_context", { session });
 			sessionContext = context || null;
-			sessionInfo.textContent = `Ngày ăn ${displayMealDate(context?.meal_date) || "—"}`;
+			sessionInfo.textContent = `Phiên: ${context?.session_name || "Buổi ăn"} · Ngày ăn ${displayMealDate(context?.meal_date) || "—"} · Trạng thái ${sessionStatusLabel(context?.status)}`;
 		} catch (error) {
 			sessionInfo.textContent = "Thông tin buổi ăn đang được xác minh.";
 		}
@@ -1871,7 +1889,7 @@
 				selectAllLabel.className = "lunch-extension-pending-select-all";
 				selectAllLabel.append(selectAll, textNode("span", "Chọn tất cả trên trang này"));
 				selectionArea.prepend(selectAllLabel);
-				headRow.append(selectHead, ...["STT", "Người yêu cầu", "Ngày ăn", "Số suất", "Gửi lúc", "Lý do", "Trạng thái"].map((label) => {
+				headRow.append(selectHead, ...["STT", "Người yêu cầu", "Ngày ăn", "Phiên", "Số suất", "Gửi lúc", "Lý do", "Trạng thái"].map((label) => {
 					const cell = textNode("th", label);
 					cell.dataset.label = label;
 					return cell;
@@ -1911,6 +1929,7 @@
 						["STT", (Number(pager.page || 1) - 1) * Number(pager.page_size || pageSize) + index + 1],
 						["Người yêu cầu", row.full_name || row.real_name || "Không rõ"],
 						["Ngày ăn", displayMealDate(row.meal_date) || "—"],
+						["Phiên", row.session_name || "—"],
 						["Số suất", row.quantity || 0, "is-number"],
 						["Gửi lúc", displayDateTime(row.requested_at) || "—"],
 						["Lý do", row.reason || "—"],

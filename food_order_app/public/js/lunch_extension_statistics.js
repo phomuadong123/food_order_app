@@ -184,7 +184,7 @@
         if (!adjustments.length) {
             const row = document.createElement("tr");
             const cell = document.createElement("td");
-            cell.colSpan = 9;
+            cell.colSpan = 10;
             cell.className = "lunch-extension-report-empty";
             cell.textContent = "Không có điều chỉnh sau hạn đã duyệt trong tháng này.";
             row.appendChild(cell);
@@ -192,7 +192,7 @@
         } else {
             const adjustmentPagination = data.adjustment_pagination || {};
             const adjustmentOffset = (Number(adjustmentPagination.page || 1) - 1) * Number(adjustmentPagination.page_size || 20);
-            const adjustmentLabels = ["STT", "Ngày ăn", "Người dùng", "Loại điều chỉnh", "Số suất", "Phương thức", "Người xử lý", "Xử lý lúc", "Lý do"];
+            const adjustmentLabels = ["STT", "Ngày ăn", "Người dùng", "Phiên", "Loại điều chỉnh", "Số suất", "Phương thức", "Người xử lý", "Xử lý lúc", "Lý do"];
             adjustments.forEach((item, index) => {
                 const row = document.createElement("tr");
                 const walletDelta = Number(item.wallet_delta || 0);
@@ -201,16 +201,16 @@
                     : "";
                 const reason = [item.reason, walletEffect].filter(Boolean).join(" · ");
                 [
-                    adjustmentOffset + index + 1, displayDate(item.meal_date), item.full_name || "Không rõ", item.adjustment_type || "",
+                    adjustmentOffset + index + 1, displayDate(item.meal_date), item.full_name || "Không rõ", item.session_name || "—", item.adjustment_type || "",
                     item.servings || 0, item.method === "Quản trị thực hiện trực tiếp" ? "Trực tiếp" : item.method || "", item.processor_name || "Không rõ",
                     displayDateTime(item.processed_at), reason,
                 ].forEach((value, index) => {
                     const cell = document.createElement("td");
-                    if (index === 4) cell.className = "is-number";
+                    if (index === 5) cell.className = "is-number";
                     cell.dataset.label = adjustmentLabels[index];
                     cell.textContent = value;
-                    if (index === 3) cell.replaceChildren(textNode("span", value, `lunch-extension-report-badge ${value === "Hủy" ? "is-cancel" : "is-add"}`));
-                    if (index === 7) {
+                    if (index === 4) cell.replaceChildren(textNode("span", value, `lunch-extension-report-badge ${value === "Hủy" ? "is-cancel" : "is-add"}`));
+                    if (index === 8) {
                         const dateTime = /^(\d{2}\/\d{2}\/\d{4}) (\d{2}:\d{2})$/.exec(value);
                         if (dateTime) cell.replaceChildren(textNode("span", dateTime[1], "lunch-extension-report-date-part"), " ", dateTime[2]);
                     }
