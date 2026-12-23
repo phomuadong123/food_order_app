@@ -31,6 +31,15 @@ class PublicUiDialogTests(unittest.TestCase):
         self.assertIn("const pageSize = 10;", payment)
         self.assertNotIn("window.confirm", payment)
 
+    def test_scoped_wallet_serves_unchanged_legacy_styles_as_static_assets(self):
+        template = source("www/nap-tien-trai-nghiem.html")
+        for name in ("vote.css", "payment.css"):
+            with self.subTest(name=name):
+                self.assertNotIn(f'href="/css/{name}', template)
+                self.assertIn(f'href="/assets/food_order_app/css/legacy_wallet/{name}"', template)
+                self.assertEqual((ROOT / "public/css/legacy_wallet" / name).read_bytes(),
+                                 (ROOT / "www/css" / name).read_bytes())
+
     def test_wallet_hides_internal_audit_identifiers_from_display(self):
         payment = source("public/js/demo_payment.js")
         self.assertIn("function transactionDescription", payment)
