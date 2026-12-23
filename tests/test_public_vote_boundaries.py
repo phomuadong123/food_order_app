@@ -2,6 +2,7 @@
 
 import ast
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -34,6 +35,26 @@ class PublicVoteBoundaryTests(unittest.TestCase):
                          {"office": True, "kitchen": True})
         self.assertEqual(capabilities(SimpleNamespace(roles="Quản trị bếp")),
                          {"office": False, "kitchen": True})
+
+    def test_office_catalog_tools_follow_signed_scope_not_hostname(self):
+        demo_modules = {
+            "food_order_app.demo_access": SimpleNamespace(canonicalize_page=lambda: None),
+            "food_order_app.conference.demo": SimpleNamespace(DEMO_ACCOUNTS={}, conference_demo_request=lambda: False),
+        }
+        for office, presentation, expected in [
+            (True, None, True), (True, {"scope": "conference"}, False), (False, None, False),
+            (False, {"scope": "conference"}, False),
+        ]:
+            with self.subTest(office=office, presentation=bool(presentation)), patch.dict("sys.modules", demo_modules):
+                ctx = SimpleNamespace()
+                frappe = SimpleNamespace(flags=SimpleNamespace(vptutq_presentation=presentation),
+                                         form_dict={}, sessions=SimpleNamespace(get_csrf_token=lambda: None))
+                access = SimpleNamespace(principal=lambda: object(), capabilities=lambda _: {"office": office, "kitchen": True},
+                                         name_of=lambda _: "Test", no_store=lambda: None, auth_path=lambda **_: None)
+                get_context = function("www/com_hoi_nghi.py", "get_context",
+                                       {"frappe": frappe, "brand": lambda: {}, "access": access})
+                get_context(ctx)
+                self.assertIs(ctx.full_agency_tools, expected)
 
     def test_non_demo_site_never_uses_a_supplied_url_identity(self):
         denied = []

@@ -290,8 +290,7 @@
     }
 
     async function catalog(kind) {
-        const agencyDemo = kind === "agency" && location.protocol === "http:" && location.port === "8085"
-            && /^show-[a-f0-9]{16}\.localhost$/.test(location.hostname);
+        const limitedAgency = kind === "agency" && content.dataset.fullAgencyTools !== "1";
         const title = kind === "guest" ? "Danh mục khách mời" : "Danh mục cơ quan, đơn vị";
         const definitions = kind === "guest" ? guestFields : agencyFields;
         const [records, agencies] = await Promise.all([api("catalog", { kind }), kind === "guest" ? api("catalog", { kind: "agency" }) : []]);
@@ -316,20 +315,20 @@
                 && [...Object.values(row), agencyNames.get(row.agency)].join(" ").toLocaleLowerCase("vi").includes(query));
             const headers = kind === "guest" ? ["Mã", "Họ và tên", "Chức vụ", "Cơ quan", "Điện thoại", "Zalo", "Trạng thái"]
                 : ["Mã", "Tên cơ quan", "Tên viết tắt", "Trạng thái"];
-            if (!agencyDemo) headers.push("Thao tác");
+            if (!limitedAgency) headers.push("Thao tác");
             results.replaceChildren(paginate(shown, page => table(headers, page.map(row => [
                 ...(kind === "guest" ? [row.guest_code, row.full_name, row.position, agencyNames.get(row.agency),
                     row.phone, row.zalo_verified ? "Đã xác minh" : "Chưa xác minh"]
                     : [row.agency_code, row.agency_name, row.abbreviation]),
                 row.active ? "Đang hoạt động" : "Ngừng sử dụng",
-                ...(!agencyDemo ? [button("Sửa", () => edit(row))] : []),
+                ...(!limitedAgency ? [button("Sửa", () => edit(row))] : []),
             ]))));
         }
         for (const element of [search, agencyFilter, active]) element.addEventListener("input", draw);
         draw();
         content.replaceChildren(heading(title, button("Thêm mới", () => edit(), { class: "vpt-primary" }),
-            menu("Excel", agencyDemo ? null : upload(kind, () => catalog(kind)),
-                agencyDemo ? null : excel("Tải mẫu", kind + "_template"), excel("Xuất Excel", kind))),
+            menu("Excel", limitedAgency ? null : upload(kind, () => catalog(kind)),
+                limitedAgency ? null : excel("Tải mẫu", kind + "_template"), excel("Xuất Excel", kind))),
             el("div", { class: "vpt-filters" }, search, kind === "guest" ? agencyFilter : null, active), results);
     }
 

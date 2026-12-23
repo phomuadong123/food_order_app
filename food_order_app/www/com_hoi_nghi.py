@@ -6,7 +6,8 @@ from urllib.parse import urlencode
 
 
 def get_context(context):
-    if getattr(frappe.flags, "vptutq_presentation", None):
+    presentation = bool(getattr(frappe.flags, "vptutq_presentation", None))
+    if presentation:
         from food_order_app.demo_access import canonicalize_page
 
         canonicalize_page()
@@ -17,6 +18,7 @@ def get_context(context):
     user = access.principal()
     permissions = access.capabilities(user)
     context.office = permissions["office"]
+    context.full_agency_tools = context.office and not presentation
     context.kitchen = permissions["kitchen"]
     context.person = access.name_of(user) if user else None
     context.show_conference_person = True
