@@ -5,7 +5,6 @@
     if(!U||U.page!=="events")return;
     const {el,clear,button,actions,title,card,field,input,select,check,badge,info,empty,table,pager,date,deflist}=U;
     const places={Kitchen:"Tại bếp",External:"Ngoài bếp"};
-    const noticeNames={Planned:"Chờ đến lịch","Needs review":"Cần kiểm tra",Sending:"Đang gửi",Sent:"Đã gửi",Failed:"Không gửi được",Cancelled:"Đã hủy lịch gửi"};
     const basicLabels={conference_name:"Tên bữa cơm",coordinator:"Người điều phối",contact:"Đầu mối liên hệ",notes:"Ghi chú"};
     const SIZE=25;
     function list(d,token,createAction,assignedOnly=false){
@@ -28,7 +27,7 @@
                     v.invited_count===null?"—":v.invited_count,el("div",{},badge(v.state||"—"),v.ended&&v.ended_on?el("small",{},"Kết thúc: "+date(v.ended_on)):v.ended?el("small",{},"Đã qua thời điểm kết thúc"):null),
                     actions(button(v.can_manage?"Quản lý bữa cơm":v.can_service?"Xem phục vụ":"Xem đăng ký",()=>U.enterConference(v.conference_id)),
                     v.can_edit_basic===true&&v.basic&&Object.keys(v.basic).length?button("Cập nhật thông tin",()=>editBasic(v,()=>load(page))):null,
-                    U.admin?button("Thông báo",()=>notices(v)):null)])),
+                    (U.admin||U.kitchen)&&v.can_view_notices===true?button("Thông báo",()=>notices(v)):null)])),
                     pager(r,n=>load(n)));
             }catch(e){if(U.alive(token)&&id===seq&&root.isConnected){clear(area);area.append(info(e.message),button("Thử lại",()=>load(page)));}}
             finally{if(id===seq)area.removeAttribute("aria-busy");}
@@ -51,34 +50,13 @@
         },m.errors),true);
         const m=U.modal("Cập nhật thông tin bữa cơm",body,actions(button("Hủy",U.closeModal),save),{dirty:()=>allowed.some(k=>fields[k].value!==(meal.basic[k]||""))});
     }
-    function notices(meal,initialPage=1){
-        if(!U.admin)return;
-        const holder=el("div",{});let page=initialPage,seq=0;
-        const m=U.modal("Thông báo bữa cơm: "+meal.title,el("div",{},info("Trạng thái gửi được ghi nhận riêng với đăng ký và phục vụ."),holder),button("Đóng",U.closeModal));
-        async function load(){
-            const id=++seq;holder.setAttribute("aria-busy","true");
-            try{
-                const r=await U.call("event_meal_notices",{event_meal_id:meal.id,page,page_size:SIZE});
-                if(id!==seq||!holder.isConnected)return;
-                clear(holder);holder.append(table("Thông báo bữa cơm",["Người nhận","Thời điểm dự kiến","Trạng thái","Lần gửi","Hoàn tất","Thao tác"],r.items.map(v=>[v.recipient_name||"—",date(v.due_on),
-                    badge(noticeNames[v.state]||"Chưa xác định",v.state==="Sent"?"ok":v.state==="Failed"?"bad":"pending"),v.attempt_count??"—",date(v.completed_on),
-                    v.can_retry===true&&v.state==="Failed"?button("Yêu cầu gửi lại",()=>retryMealNotice(meal,v,page)):"—"])),pager(r,n=>{page=n;load()}));
-            }catch(e){if(id===seq)U.localStatus(m.errors,e.message,true);}
-            finally{if(id===seq)holder.removeAttribute("aria-busy");}
-        }
-        load();
-    }
-    function retryMealNotice(meal,row,page){
-        if(!U.admin||row.can_retry!==true||row.state!=="Failed")return;
-        const reason=el("textarea",{maxlength:500,required:true});
-        const save=button("Xác nhận yêu cầu gửi lại",()=>U.guarded(save,async()=>{
-            if(!reason.value.trim())throw new U.RequestError("Nhập lý do gửi lại thông báo.",true);
-            const r=await U.call("retry_notice",{notice_type:"meal",notice_id:row.id,reason:reason.value.trim()},{write:true});
-            if(r.state!=="Planned")throw new U.RequestError("Chưa xác nhận được trạng thái yêu cầu gửi lại.");
-            U.closeModal(true);U.status("Đã ghi nhận yêu cầu gửi lại, đang chờ xử lý.");setTimeout(()=>notices(meal,page),0);
-        },m.errors),true);
-        const m=U.modal("Yêu cầu gửi lại thông báo bữa cơm",el("div",{},el("p",{},"Người nhận: "+(row.recipient_name||"—")),field("Lý do gửi lại *",reason),
-            info("Chỉ yêu cầu gửi lại thông báo thất bại đủ điều kiện. Chưa xác nhận gửi thành công.")),actions(button("Hủy",U.closeModal),save),{dirty:()=>Boolean(reason.value.trim())});
+    function notices(meal){
+        if((!U.admin&&!U.kitchen)||meal.can_view_notices!==true)return;
+        const h=window.VPTUTQNoticeHistory;
+        if(!h){U.status("Không thể tải lịch sử thông báo.",true);return;}
+        const dlg=document.getElementById("vpt-event-dialog");
+        const history=h.create({type:"meal",parent:meal.id,canView:meal.can_view_notices,isActive:()=>Boolean(dlg?.open)});
+        U.modal("Lịch sử thông báo bữa cơm: "+meal.title,history,button("Đóng",U.closeModal),{dirty:()=>Boolean(history.querySelector('textarea[name="retry_reason"]')?.value.trim())});
     }
     function personLabel(p){return [p.full_name||"Người dùng",p.position,p.organization,p.department].filter(Boolean).join(" · ");}
     function peopleDialog(titleText,people,initial,apply){

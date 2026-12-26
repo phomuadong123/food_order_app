@@ -349,9 +349,15 @@ def event_guests(event_id, search="", response="all", page=1, page_size=25):
 
 
 @frappe.whitelist(allow_guest=True, methods=["GET"])
-def event_notices(event_id, page=1, page_size=25):
+def event_notices(event_id, page=1, page_size=25,state="all",verification_state="all",search="",start="",end="",milestone="all",date_basis="planned",kind="all",purpose="all"):
     from .event_service import event_notices as execute
-    return execute(event_id, page, page_size)
+    return execute(event_id,page,page_size,state,verification_state,search,start,end,milestone,date_basis,kind,purpose)
+
+
+@frappe.whitelist(allow_guest=True, methods=["GET"])
+def event_notice_logs(event_id,notice_id,page=1,page_size=25,step="all"):
+    from .event_service import event_notice_logs as execute
+    return execute(event_id,notice_id,page,page_size,step)
 
 
 @frappe.whitelist(allow_guest=True, methods=["GET"])
@@ -427,6 +433,12 @@ def update_meal_basic():
 
 
 @frappe.whitelist(allow_guest=True, methods=["GET"])
-def event_meal_notices(event_meal_id,page=1,page_size=25):
+def event_meal_notices(event_meal_id,page=1,page_size=25,state="all",verification_state="all",search="",start="",end="",date_basis="planned",kind="all",purpose="all"):
     from .meal_service import event_meal_notices as execute
-    return execute(event_meal_id,page,page_size)
+    return execute(event_meal_id,page,page_size,state,verification_state,search,start,end,date_basis,kind,purpose)
+
+
+@frappe.whitelist(allow_guest=True, methods=["GET"])
+def event_meal_notice_logs(event_meal_id,notice_id,page=1,page_size=25,step="all"):
+    from .meal_service import event_meal_notice_logs as execute
+    return execute(event_meal_id,notice_id,page,page_size,step)

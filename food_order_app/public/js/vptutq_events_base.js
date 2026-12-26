@@ -23,7 +23,7 @@
     let dialogReturn = null;
     const gets = new Set(["directory", "groups", "group_members", "group_selection",
         "list_events", "event_detail", "event_edit_data", "event_guests", "event_notices", "event_audit",
-        "download_invitation", "meal_agencies", "event_meal_candidates", "event_meals", "event_meal_notices", "report", "personal_history", "meal_guests", "filter_options"]);
+        "download_invitation", "meal_agencies", "event_meal_candidates", "event_meals", "event_meal_notices", "event_notice_logs", "event_meal_notice_logs", "event_inbound_logs", "report", "personal_history", "meal_guests", "filter_options"]);
     const posts = new Set(["save_guest_profile", "save_group", "archive_group", "selection_people",
         "create_event", "update_event", "update_basic", "respond", "create_meals", "update_meal_basic", "retry_notice", "export_report"]);
     const mutations = new Set(["save_guest_profile","save_group","archive_group","create_event","update_event","update_basic","respond","create_meals","update_meal_basic","retry_notice"]);
@@ -100,7 +100,7 @@
         return "";
     }
     function url(method) {
-        return "/api/method/food_order_app.vptutq_events." + (reportMethods.has(method) ? "reporting." : "api.") + method;
+        return "/api/method/food_order_app.vptutq_events." + (method==="event_inbound_logs"?"inbound_polling.":reportMethods.has(method)?"reporting.":"api.") + method;
     }
     async function call(method, args = {}, options = {}) {
         current();
@@ -257,6 +257,11 @@
         return m[3]+"/"+m[2]+"/"+m[1]+(m[4]?" "+m[4]+":"+m[5]:"");
     }
     const responseNames = {Pending:"Chưa phản hồi",Attend:"Tham dự",Absent:"Không tham dự",Substitute:"Dự thay"};
+    function pcResponseCommands(event){
+        if(event?.can_respond!==true||typeof event.event_code!=="string"||!/^SK-[A-F0-9]{16}$/.test(event.event_code))return [];
+        const code=event.event_code;
+        return [code+" THAMDU",code+" VANG",code+" DUTHAY <Họ tên> | <Đơn vị>"];
+    }
     function responseBadge(v) { return badge(responseNames[v] || "Chưa xác định",v==="Attend"?"ok":v==="Pending"?"pending":""); }
     const lifecycle = {Upcoming:"Sắp diễn ra",Ongoing:"Đang diễn ra",Ended:"Đã kết thúc",Scheduled:"Sắp diễn ra",
         "Sắp diễn ra":"Sắp diễn ra","Đang diễn ra":"Đang diễn ra","Đã kết thúc":"Đã kết thúc"};
@@ -327,5 +332,5 @@
     document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")try{current();}catch(_){}});
     window.addEventListener("beforeunload",e=>{if(dirty&&!concealed){e.preventDefault();e.returnValue="";}});
     document.addEventListener("click",e=>{const a=e.target.closest("a");if(a && a.getAttribute("href")?.startsWith("/") && !allowLeave())e.preventDefault();});
-    window.VPTUTQEvents=Object.freeze({app,content,live,page,admin,kitchen,call,el,clear,text,status,localStatus,start,alive,show,setDirty,allowLeave,button,actions,link,historyMealTarget,historyEventOpen,enterConference,title,card,field,input,select,check,badge,info,empty,table,pager,metrics,deflist,tabs,date,responseNames,responseBadge,eventState,modal,guarded,closeModal,saveBlob,pageRequest,selectionCoordinator,requireSelectionReady,RequestError,current});
+    window.VPTUTQEvents=Object.freeze({app,content,live,page,admin,kitchen,call,el,clear,text,status,localStatus,start,alive,show,setDirty,allowLeave,button,actions,link,historyMealTarget,historyEventOpen,enterConference,title,card,field,input,select,check,badge,info,empty,table,pager,metrics,deflist,tabs,date,responseNames,responseBadge,pcResponseCommands,eventState,modal,guarded,closeModal,saveBlob,pageRequest,selectionCoordinator,requireSelectionReady,RequestError,current});
 })();

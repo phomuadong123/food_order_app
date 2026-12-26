@@ -62,7 +62,7 @@ class Phase2ApiTests(unittest.TestCase):
         self.addCleanup(self._clear)
         with mock.patch.object(self.parent, "dashboard_auth", self.dashboard, create=True), \
              mock.patch.object(self.conference, "access", self.access, create=True):
-            for suffix in ("event_service", "api", "identity"):
+            for suffix in ("event_service", "api", "identity","notice_audit"):
                 sys.modules.pop("food_order_app.vptutq_events." + suffix, None)
                 if hasattr(self.pkg, suffix):
                     delattr(self.pkg, suffix)
@@ -73,7 +73,7 @@ class Phase2ApiTests(unittest.TestCase):
         self.dashboard.require_post.return_value = Row(user=self.admin)
 
     def _clear(self):
-        for suffix in ("event_service", "api", "identity"):
+        for suffix in ("event_service", "api", "identity","notice_audit"):
             sys.modules.pop("food_order_app.vptutq_events." + suffix, None)
             if hasattr(self.pkg, suffix):
                 delattr(self.pkg, suffix)
@@ -307,10 +307,10 @@ class Phase2ApiTests(unittest.TestCase):
     def test_replay_readback_current_event_and_child_rows(self):
         self.frappe.db.get_value.return_value=Row(name="E",event_code="SK-ONE",revision=2)
         self.frappe.db.sql.side_effect=[[Row(name="I1"),Row(name="I2")],
-                                       [Row(name="N1",state="Planned"),Row(name="N2",state="Sent")]]
+                                       [Row(name="N1",state="Planned",verification_state="Not evaluated"),Row(name="N2",state="Sent",verification_state="Verified success"),Row(name="N3",state="Sent",verification_state="Legacy unverified")]]
         result=self.event._created("E",repeated=True)
         self.assertEqual(result,{"id":"E","event_code":"SK-ONE","revision":2,"repeated":True,
-                                 "guest_count":2,"notice_count":2,"sent_count":1})
+                                 "guest_count":2,"notice_count":3,"sent_count":1})
         self.assertTrue(self.frappe.db.get_value.call_args.kwargs["for_update"])
         self.assertEqual(len(self.frappe.db.sql.call_args_list),2)
         self.assertTrue(all("FOR UPDATE" in call.args[0] for call in self.frappe.db.sql.call_args_list))

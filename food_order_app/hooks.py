@@ -26,6 +26,7 @@ scheduler_events = {
     "cron": {
         "* * * * *": ["food_order_app.conference.scheduler.close_due_conferences",
                       "food_order_app.vptutq_events.event_notifications.scheduled_notices",
+                      "food_order_app.vptutq_events.inbound_polling.scheduled_inbound",
                       "food_order_app.vptutq_events.meal_service.finalize_due_meals"],
     },
 }

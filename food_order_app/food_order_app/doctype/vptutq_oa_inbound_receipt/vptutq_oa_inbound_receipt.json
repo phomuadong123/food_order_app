@@ -1,0 +1,189 @@
+{
+ "doctype": "DocType",
+ "name": "VPTUTQ OA Inbound Receipt",
+ "module": "Food Order App",
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "field_order": [
+  "receipt_key",
+  "account_key",
+  "message_id_hash",
+  "payload_digest",
+  "actor_zalo",
+  "event",
+  "invitation",
+  "event_code",
+  "guest_name",
+  "provider_epoch_ms",
+  "provider_occurred_on",
+  "fetched_on",
+  "evaluated_on",
+  "processed_on",
+  "command_text",
+  "response_state",
+  "substitute_name",
+  "substitute_organization",
+  "status",
+  "reason",
+  "before_response",
+  "after_response"
+ ],
+ "fields": [
+  {
+   "fieldname": "receipt_key",
+   "label": "Dấu vết tin nhận duy nhất",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "account_key",
+   "label": "Dấu vết OA",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "message_id_hash",
+   "label": "Dấu vết mã tin OA",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "payload_digest",
+   "label": "Dấu vết nội dung tin",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "actor_zalo",
+   "label": "Khách đã xác thực",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Zalo User Map"
+  },
+  {
+   "fieldname": "event",
+   "label": "Sự kiện",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "VPTUTQ Event",
+   "search_index": 1
+  },
+  {
+   "fieldname": "invitation",
+   "label": "Lời mời",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "VPTUTQ Event Guest",
+   "search_index": 1
+  },
+  {
+   "fieldname": "event_code",
+   "label": "Mã sự kiện",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "guest_name",
+   "label": "Họ tên khách theo lời mời",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "provider_epoch_ms",
+   "label": "Mốc nguồn OA (millisecond)",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "provider_occurred_on",
+   "label": "Giờ tin đến OA",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "fetched_on",
+   "label": "Giờ API nhận tin",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "evaluated_on",
+   "label": "Giờ hệ thống đánh giá",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "processed_on",
+   "label": "Giờ ghi phản hồi",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "command_text",
+   "label": "Nội dung lệnh đã xác thực",
+   "fieldtype": "Long Text",
+   "read_only": 1
+  },
+  {
+   "fieldname": "response_state",
+   "label": "Phản hồi phân tích",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "substitute_name",
+   "label": "Họ tên dự thay",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "substitute_organization",
+   "label": "Đơn vị dự thay",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "status",
+   "label": "Kết quả",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "reason",
+   "label": "Lý do",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "before_response",
+   "label": "Trạng thái trước khi ghi",
+   "fieldtype": "Long Text",
+   "read_only": 1
+  },
+  {
+   "fieldname": "after_response",
+   "label": "Trạng thái sau khi ghi",
+   "fieldtype": "Long Text",
+   "read_only": 1
+  }
+ ],
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1
+  }
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC"
+}

@@ -1,0 +1,135 @@
+{
+ "doctype": "DocType",
+ "name": "VPTUTQ OA Poll Checkpoint",
+ "module": "Food Order App",
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "field_order": [
+  "cursor_key",
+  "account_key",
+  "recipient_zalo",
+  "recipient_uid_hash",
+  "last_polled_on",
+  "last_completed_on",
+  "last_full_on",
+  "next_poll_on",
+  "state",
+  "reason",
+  "committed_head",
+  "committed_floor",
+  "pending_state",
+  "lease_key",
+  "lease_until"
+ ],
+ "fields": [
+  {
+   "fieldname": "cursor_key",
+   "label": "Mã kiểm điểm duy nhất",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "account_key",
+   "label": "Dấu vết OA",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "recipient_zalo",
+   "label": "Khách trong phạm vi OA",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Zalo User Map",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "recipient_uid_hash",
+   "label": "Dấu vết định danh OA",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "last_polled_on",
+   "label": "Lần bắt đầu kiểm tra",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "last_completed_on",
+   "label": "Lần kiểm tra đủ",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_full_on",
+   "label": "Lần rà toàn cửa sổ",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "next_poll_on",
+   "label": "Lần kiểm tra tiếp theo",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "state",
+   "label": "Trạng thái",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "reason",
+   "label": "Lý do",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "committed_head",
+   "label": "Mốc hoàn tất đã xác nhận",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "committed_floor",
+   "label": "Phạm vi thời gian đã kiểm tra",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "pending_state",
+   "label": "Tiến độ phân trang",
+   "fieldtype": "Long Text",
+   "read_only": 1
+  },
+  {
+   "fieldname": "lease_key",
+   "label": "Khóa xử lý",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "lease_until",
+   "label": "Hạn khóa xử lý",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  }
+ ],
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1
+  }
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC"
+}

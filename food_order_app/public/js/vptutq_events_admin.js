@@ -6,10 +6,7 @@
     const {el,clear,button,actions,title,card,field,input,select,check,badge,info,empty,table,pager,metrics,deflist,tabs,date,responseBadge,eventState}=U;
     const states=[["all","Tất cả"],["Pending","Chưa phản hồi"],["Attend","Tham dự"],["Absent","Không tham dự"],["Substitute","Dự thay"]];
     const milestones=[["creation","Ngay khi tạo sự kiện"],["before_24h","Trước khi bắt đầu 24 giờ"],["before_1h","Trước khi bắt đầu 01 giờ"],["start","Khi sự kiện bắt đầu"],["end","Khi sự kiện kết thúc và cảm ơn"]];
-    const milestoneNames=Object.fromEntries(milestones);
-    const purposeNames={Invitation:"Giấy mời",Reminder:"Nhắc xác nhận",Recap:"Tổng hợp người tạo",Status:"Thông báo trạng thái"};
     const groupNames={Private:"Dùng riêng",Shared:"Dùng chung"};
-    const noticeNames={Planned:"Chờ đến lịch",Pending:"Chờ gửi",PastDue:"Mốc đã qua","Needs review":"Cần kiểm tra",Sent:"Đã gửi",Failed:"Không gửi được",Cancelled:"Đã hủy lịch gửi",Skipped:"Không gửi",Sending:"Đang gửi"};
     const fieldsBasic=[["title","Tên sự kiện"],["summary","Tóm tắt nội dung"],["preparation","Lưu ý chuẩn bị"],["contact","Đầu mối liên hệ"]];
     const identityName=p=>p.full_name||p.guest_name||"Người dùng";
     const personMeta=p=>[p.position,p.organization,p.department].filter(Boolean).join(" · ");
@@ -373,7 +370,7 @@
                         const r=await write(editing?"update_event":"create_event",lockedPayload,lockedFile?{file:lockedFile}:{});
                         if(!U.alive(token))return;
                         U.closeModal(true);U.setDirty(false);lockedPayload=null;lockedFile=null;
-                        U.status(editing?"Đã lưu thay đổi sự kiện.":"Đã tạo sự kiện. Số thông báo đã ghi nhận gửi: "+r.sent_count+".");
+                        U.status(editing?"Đã lưu thay đổi sự kiện.":"Đã tạo sự kiện. Số lịch thông báo ghi nhận: "+r.notice_count+". Gửi thành công đã xác minh: "+r.sent_count+".");
                         nav("detail",r.id,true);
                     }catch(e){
                         if(e.definitive&&!ambiguous){lockedPayload=null;lockedFile=null;requestId=crypto.randomUUID();}
@@ -384,7 +381,7 @@
                 const m=U.modal("Rà soát trước khi lưu",el("div",{},deflist([["Khách mời",body.guest_ids.length],["Người nhận thông báo",body.notify_ids.length],["Mốc thông báo",Object.values(body.milestones).filter(Boolean).length]]),
                     editing?info("Bỏ "+existing.guest_ids.filter(id=>!selected.has(id)).length+" khách mời khỏi danh sách hiện tại. Nếu lời mời đã từng được hiển thị, lịch sử được giữ riêng. Không tự gửi thông báo rút; hệ thống kiểm tra xung đột với bữa cơm liên kết."):null,
                     editing&&attachmentAction.value==="remove"?info("Tệp giấy mời sẽ được bỏ khỏi nội dung hiện hành sau khi lưu."):null,
-                    info(lockedPayload?"Yêu cầu trước chưa có kết quả xác nhận. Thử lại chỉ với đúng nội dung đã gửi.":editing?"Chỉ lịch chưa thực hiện được cập nhật theo phạm vi cho phép. Lịch sử và kết quả gửi trước được bảo toàn.":"Thông báo được thực hiện theo lịch đã cấu hình sau khi tạo thành công. Trạng thái gửi sẽ được ghi nhận riêng.")),actions(button("Quay lại",U.closeModal),confirmBtn));
+                    info(lockedPayload?"Yêu cầu trước chưa có kết quả xác nhận. Thử lại chỉ với đúng nội dung đã gửi.":editing?"Chỉ lịch chưa thực hiện được cập nhật theo phạm vi cho phép. Lịch sử và kết quả gửi trước được bảo toàn.":"Lịch thông báo và kết quả xử lý được ghi nhận kể cả khi OA chưa khả dụng. Chỉ đối soát qua OA mới xác định gửi thành công.")),actions(button("Quay lại",U.closeModal),confirmBtn));
             }catch(e){U.localStatus(formErrors,e.message,true);}
         },true);
         form=el("div",{},
@@ -451,11 +448,8 @@
                     }
                     if(t==="meals"&&window.VPTUTQEventMeals)tabArea.append(window.VPTUTQEventMeals.list(d,token,()=>nav("meal-create",id)));
                     if(t==="notices"){
-                        const notices=renderPaged("event_notices",{event_id:id},token,["Mốc / Nội dung","Người nhận","Thời điểm dự kiến","Trạng thái","Số lần gửi","Hoàn tất","Thao tác"],p=>[
-                            el("div",{},milestoneNames[p.milestone]||"Mốc thông báo",el("small",{},purposeNames[p.purpose]||"Thông báo")),
-                            p.recipient_name||"—",date(p.due_on),badge(noticeNames[p.state]||"Chưa xác định",p.state==="Sent"?"ok":p.state==="Failed"?"bad":"pending"),
-                            p.attempt_count??"—",date(p.completed_on),p.can_retry===true?button("Yêu cầu gửi lại",()=>retryNotice(p,()=>notices.load())):"—"],"Lịch thông báo");
-                        tabArea.append(notices.node,info("Trạng thái gửi thông báo và phản hồi của khách mời là riêng biệt. Chỉ yêu cầu gửi lại những thông báo đủ điều kiện."));
+                        const h=window.VPTUTQNoticeHistory;
+                        tabArea.append(h?h.createEvent({parent:id,isActive:()=>U.alive(token)}):info("Không thể tải chức năng lịch sử thông báo."));
                     }
                     if(t==="audit")tabArea.append(renderPaged("event_audit",{event_id:id},token,["Ngày giờ","Người thực hiện","Thao tác","Nội dung"],p=>[date(p.creation),p.actor_name||"—",p.action||"—",auditDetails(p.details)],"Nhật ký sự kiện").node);
                 }
@@ -476,19 +470,6 @@
         const list=el("div",{},rest,before.length?el("div",{},el("strong",{},"Trước"),before):null,after.length?el("div",{},el("strong",{},"Sau"),after):null);
         if(!list.childNodes.length)return "—";
         return el("details",{},el("summary",{},"Xem nội dung"),list);
-    }
-    function retryNotice(row,refresh){
-        if(row.can_retry!==true)return;
-        const reason=el("textarea",{required:true,maxlength:500});
-        const save=button("Xác nhận yêu cầu gửi lại",()=>U.guarded(save,async()=>{
-            if(!reason.value.trim())throw new U.RequestError("Nhập lý do gửi lại thông báo.",true);
-            const r=await write("retry_notice",{notice_type:"event",notice_id:row.id,reason:reason.value.trim()});
-            if(r.state!=="Planned")throw new U.RequestError("Chưa xác nhận được trạng thái yêu cầu gửi lại.");
-            U.closeModal(true);U.status("Đã ghi nhận yêu cầu gửi lại, đang chờ xử lý. Chưa xác nhận gửi thành công.");refresh();
-        },m.errors),true);
-        const m=U.modal("Yêu cầu gửi lại thông báo",el("div",{},
-            el("p",{},"Người nhận: "+(row.recipient_name||"—")),el("p",{},"Mốc: "+(milestoneNames[row.milestone]||"Thông báo")),
-            field("Lý do gửi lại *",reason),info("Chỉ yêu cầu gửi lại thông báo đã thất bại đủ điều kiện; hệ thống sẽ ghi nhật ký. Không xác nhận đã gửi.")),actions(button("Hủy",U.closeModal),save),{dirty:()=>Boolean(reason.value.trim())});
     }
     async function downloadInvitation(d){
         try{
@@ -515,7 +496,13 @@
         if(d.can_respond){
             body.append(el("p",{class:"ev-subtle"},"Hạn phản hồi: "+date(d.effective_response_deadline)),actions(...["Attend","Absent","Substitute"].map(v=>button(U.responseNames[v],()=>respond(d,v),v==="Attend"))));
         }else body.append(info(d.state==="Ended"?"Sự kiện đã kết thúc. Bạn chỉ có thể xem thông tin.":"Chưa mở hoặc đã hết hạn phản hồi. Bạn chỉ có thể xem thông tin."));
-        body.append(el("p",{class:"ev-subtle"},"Nếu sử dụng Zalo máy tính, làm theo cú pháp xác nhận được ghi trong tin nhắn giấy mời. Các phản hồi được ghi nhận theo đúng sự kiện."));
+        const commands=U.pcResponseCommands(d);
+        if(commands.length){
+            body.append(el("details",{},el("summary",{},"Phản hồi bằng Zalo máy tính"),
+                el("p",{class:"ev-subtle"},"Khi phản hồi bằng tin nhắn trong cuộc trò chuyện giấy mời, dùng đúng mã sự kiện và cú pháp:"),
+                el("ul",{},commands.map(command=>el("li",{},command))),
+                info("Dự thay cần đủ họ tên và đơn vị người thay. Chỉ phản hồi trong thời hạn của sự kiện.")));
+        }
         return card("Phản hồi tham dự",body);
     }
     function respond(d,value){

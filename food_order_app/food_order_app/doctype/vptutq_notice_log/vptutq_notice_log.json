@@ -1,0 +1,243 @@
+{
+ "doctype": "DocType",
+ "name": "VPTUTQ Notice Log",
+ "module": "Food Order App",
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "track_changes": 0,
+ "field_order": [
+  "event",
+  "event_meal",
+  "notice_type",
+  "notice_id",
+  "notice_key",
+  "log_key",
+  "recipient_zalo",
+  "recipient_name",
+  "recipient_uid",
+  "due_on",
+  "observed_on",
+  "source_revision",
+  "phase",
+  "attempt_no",
+  "verification_round",
+  "step",
+  "outcome",
+  "reason_code",
+  "intent_snapshot",
+  "content_sha256",
+  "account_key",
+  "provider_message_id",
+  "provider_message_time",
+  "verification_basis",
+  "attempted_on",
+  "upload_attempted_on",
+  "accepted_on",
+  "verified_on"
+ ],
+ "fields": [
+  {
+   "fieldname": "event",
+   "label": "Sự kiện",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "VPTUTQ Event",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "event_meal",
+   "label": "Bữa cơm",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "VPTUTQ Event Meal",
+   "search_index": 1
+  },
+  {
+   "fieldname": "notice_type",
+   "label": "Loại lịch thông báo",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "options": "Event\nMeal",
+   "reqd": 1
+  },
+  {
+   "fieldname": "notice_id",
+   "label": "Mã dòng thông báo",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "notice_key",
+   "label": "Mã lịch duy nhất",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "log_key",
+   "label": "Mã nhật ký duy nhất",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "recipient_zalo",
+   "label": "Người nhận trong hệ thống",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Zalo User Map",
+   "reqd": 1
+  },
+  {
+   "fieldname": "recipient_name",
+   "label": "Tên người nhận tại thời điểm ghi",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "length": 200
+  },
+  {
+   "fieldname": "recipient_uid",
+   "label": "ID OA nội bộ",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "length": 140,
+   "hidden": 1
+  },
+  {
+   "fieldname": "due_on",
+   "label": "Lịch dự kiến",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "observed_on",
+   "label": "Thời điểm ghi nhận thực tế",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "source_revision",
+   "label": "Phiên bản dữ liệu nguồn",
+   "fieldtype": "Int",
+   "read_only": 1
+  },
+  {
+   "fieldname": "phase",
+   "label": "Bước nhật ký",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "options": "Evaluation\nClaim\nResult\nVerification",
+   "reqd": 1
+  },
+  {
+   "fieldname": "attempt_no",
+   "label": "Lần xử lý",
+   "fieldtype": "Int",
+   "read_only": 1,
+   "default": "0"
+  },
+  {
+   "fieldname": "verification_round",
+   "label": "Vòng truy xuất",
+   "fieldtype": "Int",
+   "read_only": 1
+  },
+  {
+   "fieldname": "step",
+   "label": "Bước nội dung",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "outcome",
+   "label": "Kết quả thực tế",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "reason_code",
+   "label": "Lý do / lỗi an toàn",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "intent_snapshot",
+   "label": "Nội dung dự kiến cố định",
+   "fieldtype": "Long Text",
+   "read_only": 1
+  },
+  {
+   "fieldname": "content_sha256",
+   "label": "SHA256 nội dung dự kiến",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "account_key",
+   "label": "Dấu vết định danh OA",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "length": 64
+  },
+  {
+   "fieldname": "provider_message_id",
+   "label": "Mã tin nhắn OA",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "length": 200
+  },
+  {
+   "fieldname": "provider_message_time",
+   "label": "Thời điểm OA trả về (epoch ms)",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "length": 32
+  },
+  {
+   "fieldname": "verification_basis",
+   "label": "Cơ sở đối soát",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "attempted_on",
+   "label": "Bắt đầu gọi OA thực tế",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "upload_attempted_on",
+   "label": "Bắt đầu tải tệp OA thực tế",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "accepted_on",
+   "label": "Ghi nhận OA xác nhận",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "verified_on",
+   "label": "Đối soát OA thành công",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  }
+ ],
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1
+  }
+ ],
+ "sort_field": "observed_on",
+ "sort_order": "DESC"
+}

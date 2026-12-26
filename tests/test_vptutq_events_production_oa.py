@@ -49,6 +49,9 @@ class Session:
             raise value
         return value
 
+    def get(self,url,**kwargs):
+        return self.post(url,**kwargs)  # fake object, never actual HTTP
+
 
 class ProductionOATests(unittest.TestCase):
     def setUp(self):
@@ -77,6 +80,7 @@ class ProductionOATests(unittest.TestCase):
             vptutq_event_notice_site=self.fake.local.site,
             vptutq_event_notice_origin=self.release.production_origin.return_value,
             vptutq_event_notice_zalo_config="approved-row", vptutq_event_notice_zalo_app_id="approved-app",
+            vptutq_event_notice_zalo_oa_id="990000000000000002",
             vptutq_event_notice_max_lateness_seconds=120)
         self.fake.db.get_value.return_value = dict(name="approved-row",app_id="approved-app",
                                                   access_token="synthetic-token",need_relogin=0)
@@ -117,14 +121,14 @@ class ProductionOATests(unittest.TestCase):
 
     def test_exact_text_upload_file_mobile_button_contract_and_no_redirect(self):
         self.approve()
-        def ack():return Reply({"error":0,"data":{"user_id":"synthetic-uid","message_id":"synthetic-message"}})
+        def ack():return Reply({"error":0,"data":{"user_id":"990000000000000001","message_id":"synthetic-message"}})
         self.session.responses=[ack(),Reply({"error":0,"data":{"token":"synthetic-file"}}),ack(),ack()]
         calls=[]
         def worker(adapter,*,max_lateness_seconds,limit,plan_validator):
             self.assertEqual((max_lateness_seconds,limit),(120,100));self.assertIs(plan_validator,self.module.validate_plan)
-            calls.extend([adapter.send("synthetic-uid",{"text":"Nội dung"}).state,
-                          adapter.send_file("synthetic-uid","giay-moi.pdf",b"synthetic").state,
-                          adapter.send("synthetic-uid",confirm_message("SK-AAAAAAAAAAAAAAAA")).state])
+            calls.extend([adapter.send("990000000000000001",{"text":"Nội dung"}).state,
+                          adapter.send_file("990000000000000001","giay-moi.pdf",b"synthetic").state,
+                          adapter.send("990000000000000001",confirm_message("SK-AAAAAAAAAAAAAAAA")).state])
             return {"attempted":1,"outcomes":{"sent":1}}
         result=self.module.dispatch_configured(worker)
         self.assertEqual(result,{"delivery_enabled":True,"attempted":1,"outcomes":{"sent":1}})
@@ -134,7 +138,7 @@ class ProductionOATests(unittest.TestCase):
             self.assertEqual(kw["headers"],{"access_token":"synthetic-token"})
             self.assertEqual(kw["timeout"],(5,15));self.assertTrue(kw["verify"] and kw["stream"])
             self.assertFalse(kw["allow_redirects"])
-            if url==MESSAGE_URL:self.assertEqual(kw["json"]["recipient"],{"user_id":"synthetic-uid"})
+            if url==MESSAGE_URL:self.assertEqual(kw["json"]["recipient"],{"user_id":"990000000000000001"})
         self.assertEqual(self.session.calls[1][1]["files"],{"file":("giay-moi.pdf",b"synthetic")})
         self.assertEqual(self.session.calls[2][1]["json"]["message"],{"attachment":{"type":"file","payload":{"token":"synthetic-file"}}})
         self.assertEqual(self.session.calls[3][1]["json"]["message"],confirm_message("SK-AAAAAAAAAAAAAAAA"))
@@ -147,7 +151,7 @@ class ProductionOATests(unittest.TestCase):
             Reply({"error":0,"data":{"user_id":"other","message_id":"synthetic-id"}})]
         outcomes=[]
         def worker(adapter,**kwargs):
-            for _ in range(5):outcomes.append(adapter.send("synthetic-uid",{"text":"Nội dung"}).state)
+            for _ in range(5):outcomes.append(adapter.send("990000000000000001",{"text":"Nội dung"}).state)
             return {"attempted":5}
         self.module.dispatch_configured(worker)
         self.assertEqual(outcomes,[REJECTED,UNCERTAIN,UNCERTAIN,UNCERTAIN,UNCERTAIN])
@@ -159,20 +163,20 @@ class ProductionOATests(unittest.TestCase):
         summary=engine.Step("summary",{"text":"Nội dung"})
         attachment=engine.Step("invitation_file",file_digest=sha256(file).hexdigest())
         confirm=engine.Step("confirmation",confirm_message("SK-AAAAAAAAAAAAAAAA"))
-        good=engine.Plan("key","synthetic-uid",(summary,attachment,confirm),("giay-moi.pdf",file))
+        good=engine.Plan("key","990000000000000001",(summary,attachment,confirm),("giay-moi.pdf",file))
         self.assertIsNone(self.module.validate_plan(good))
         buttons=confirm.message["attachment"]["payload"]["buttons"]
         self.assertEqual([len(row["payload"].encode("utf-8")) for row in buttons],[26,24,26])
         over=confirm_message("SK-AAAAAAAAAAAAAAAA")
         over["attachment"]["payload"]["buttons"][0]["payload"]="é"*257  # 514 UTF-8 bytes
-        bad_action=engine.Plan("key","synthetic-uid",(summary,attachment,engine.Step("confirmation",over)),("giay-moi.pdf",file))
+        bad_action=engine.Plan("key","990000000000000001",(summary,attachment,engine.Step("confirmation",over)),("giay-moi.pdf",file))
         self.assertEqual(self.module.validate_plan(bad_action),"provider_action_payload_limit")
-        bad=engine.Plan("key","synthetic-uid",(summary,attachment,confirm),("giay-moi.txt",file))
+        bad=engine.Plan("key","990000000000000001",(summary,attachment,confirm),("giay-moi.txt",file))
         self.assertEqual(self.module.validate_plan(bad),"provider_file_limit")
-        oversized=engine.Plan("key","synthetic-uid",(summary,attachment,confirm),
+        oversized=engine.Plan("key","990000000000000001",(summary,attachment,confirm),
             ("giay-moi.docx",b"x"*(self.module.MAX_OA_FILE_BYTES+1)))
         self.assertEqual(self.module.validate_plan(oversized),"provider_file_limit")
-        large=engine.Plan("key","synthetic-uid",(engine.Step("summary",{"text":"x"*2001}),))
+        large=engine.Plan("key","990000000000000001",(engine.Step("summary",{"text":"x"*2001}),))
         self.assertEqual(self.module.validate_plan(large),"provider_text_limit")
         # Execute the exact store begin method/class in isolation, with a
         # fake locked current row. Invalid plan must become Needs review
@@ -184,28 +188,50 @@ class ProductionOATests(unittest.TestCase):
         now=datetime(2027,1,1,8)
         namespace={"frappe":self.fake,"now_datetime":lambda:now,"get_datetime":lambda x:x,
                    "a":types.SimpleNamespace(NOTICE="event"),"_event_plan":lambda *a:bad,
-                   "d":d,"Claim":engine.Claim,"json":json}
+                   "_eligible_due":lambda row,when:True,"_intent":lambda *args:({},{"source":"current_intent","steps":[]}),
+                   "audit":mock.Mock(),"d":d,"Claim":engine.Claim,"json":json}
         exec(compile(ast.Module(body=[hold,holdfn,cls],type_ignores=[]),str(STORE_PATH),"exec"),namespace)
         store=namespace["FrappeNoticeStore"](self.module.validate_plan)
         store._lock_context=mock.Mock(return_value=(types.SimpleNamespace(state="Planned",due_on=now,
-            retry_requested_on=None),None,None,None))
+            retry_requested_on=None,attempt_count=0,delivery_progress=None),None,None,None))
         store._write=mock.Mock()
         self.assertIsNone(store.begin(("event","N"),now,max_lateness_seconds=120))
-        store._write.assert_called_once_with(("event","N"),{"state":"Needs review","failure_code":"provider_file_limit","retry_requested_on":None})
+        store._write.assert_called_once_with(("event","N"),{"state":"Needs review","evaluated_on":now,"verification_state":"Not attempted","failure_code":"provider_file_limit","retry_requested_on":None})
         namespace["_event_plan"]=lambda *args:bad_action
         store._write.reset_mock()
         self.assertIsNone(store.begin(("event","N"),now,max_lateness_seconds=120))
-        store._write.assert_called_once_with(("event","N"),{"state":"Needs review","failure_code":"provider_action_payload_limit","retry_requested_on":None})
+        store._write.assert_called_once_with(("event","N"),{"state":"Needs review","evaluated_on":now,"verification_state":"Not attempted","failure_code":"provider_action_payload_limit","retry_requested_on":None})
         self.request_module.Session.assert_not_called()
+
+    def test_official_bounded_conversation_normalization_no_raw_or_arbitrary_get(self):
+        import time
+        self.approve();settings=self.module.approved_settings()
+        now=time.time_ns()//1_000_000
+        raw={"src":0,"time":now,"type":"text","message":"Nội dung","message_id":"exact-message",
+             "from_id":990000000000000002,"to_id":"990000000000000001","from_avatar":"private omitted","links":["ignored"]}
+        self.session.responses=[Reply({"error":0,"data":[raw]}),Reply({"error":0,"data":[raw,raw]})]
+        page=self.module.conversation_page(settings,"990000000000000001",0,10)
+        self.assertEqual(page["state"],"ok")
+        self.assertEqual(page["items"],[{"src":0,"time":now,"type":"text","message":"Nội dung",
+            "message_id":"exact-message","from_id":"990000000000000002","to_id":"990000000000000001"}])
+        url,kw=self.session.calls[0]
+        self.assertEqual(url,self.module.CONVERSATION_URL)
+        self.assertEqual(json.loads(kw["params"]["data"]),{"user_id":990000000000000001,"offset":0,"count":10})
+        self.assertFalse(kw["allow_redirects"]);self.assertTrue(kw["verify"]);self.assertFalse(self.session.trust_env)
+        self.assertEqual(self.module.conversation_page(settings,"990000000000000001",10,10)["state"],"invalid_response")
+        self.assertEqual(self.module.conversation_page(settings,"990000000000000001",91,10)["state"],"unavailable")
+        self.assertEqual(self.module.conversation_page(settings,"990000000000000001",0,11)["state"],"unavailable")
+        self.assertEqual(self.module.conversation_page(settings,"not-a-long",0,10)["state"],"unavailable")
+        self.assertEqual(len(self.session.calls),2)
 
     def test_revoked_gate_after_first_success_stops_before_second_provider_request(self):
         self.approve()
-        self.session.responses=[Reply({"error":0,"data":{"user_id":"synthetic-uid","message_id":"synthetic-message"}})]
+        self.session.responses=[Reply({"error":0,"data":{"user_id":"990000000000000001","message_id":"synthetic-message"}})]
         outcomes=[]
         def worker(adapter,**kwargs):
-            outcomes.append(adapter.send("synthetic-uid",{"text":"Nội dung"}).state)
+            outcomes.append(adapter.send("990000000000000001",{"text":"Nội dung"}).state)
             self.conf["vptutq_event_notice_provider_approved"]=False
-            outcomes.append(adapter.send("synthetic-uid",{"text":"Lần sau"}).state)
+            outcomes.append(adapter.send("990000000000000001",{"text":"Lần sau"}).state)
             return {"attempted":2}
         self.module.dispatch_configured(worker)
         self.assertEqual(outcomes,[ACK,UNCERTAIN]);self.assertEqual(len(self.session.calls),1)

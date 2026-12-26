@@ -6,9 +6,12 @@ enable a fixed direct OA transport. No refresh, arbitrary URL, proxy, redirect,
 real provider call from a test, or raw response/error logging is performed.
 """
 from dataclasses import dataclass
+from hashlib import sha256
 import ipaddress
 import json as jsonlib
 import os
+import re
+import time
 from pathlib import PurePosixPath
 from urllib.parse import urlsplit
 
@@ -16,8 +19,10 @@ import frappe
 import requests
 
 from food_order_app.release_policy import production_origin
-from .oa_contract import InjectedOA, MESSAGE_URL, UPLOAD_URL
+from .oa_contract import InjectedOA, MESSAGE_URL, UPLOAD_URL, WireResult
+from . import domain as d
 
+CONVERSATION_URL = "https://openapi.zalo.me/v2.0/oa/conversation"
 MAX_RESPONSE_BYTES = 64 * 1024
 MAX_OA_FILE_BYTES = 5_000_000
 MAX_OA_TEXT = 2000
@@ -35,6 +40,12 @@ class Settings:
     config_name: str
     app_id: str
     max_lateness_seconds: int
+    oa_id: str
+
+
+def account_key(settings):
+    # Stable across access-token rotation, distinct for every approved OA.
+    return d.digest(["vptutq-oa-account-v1",settings.site,settings.config_name,settings.app_id,settings.oa_id])
 
 
 def _safe_string(value, maximum=140):
@@ -51,6 +62,14 @@ def _public_name(value):
     except ValueError:
         return value != "localhost" and not value.endswith(PRIVATE_SUFFIXES)
     return False
+
+
+def _numeric_uid(value):
+    if type(value) is int:
+        value=str(value)
+    if not isinstance(value,str) or not re.fullmatch(r"[1-9][0-9]{0,18}",value,re.ASCII):
+        return None
+    return value if int(value)<=9223372036854775807 else None
 
 
 def approved_settings():
@@ -72,10 +91,11 @@ def approved_settings():
     name = conf.get("vptutq_event_notice_zalo_config")
     app_id = conf.get("vptutq_event_notice_zalo_app_id")
     lateness = conf.get("vptutq_event_notice_max_lateness_seconds")
-    if (not _safe_string(name) or not _safe_string(app_id)
+    oa_id = _numeric_uid(conf.get("vptutq_event_notice_zalo_oa_id"))
+    if (not _safe_string(name) or not _safe_string(app_id) or oa_id is None
             or type(lateness) is not int or not 1 <= lateness <= 300):
         return None
-    return Settings(site, origin, name, app_id, lateness)
+    return Settings(site, origin, name, app_id, lateness, oa_id)
 
 
 def _token(settings):
@@ -110,6 +130,8 @@ def _file_ok(filename, body):
 
 def validate_plan(plan):
     """Return only a safe hold reason before a first/next provider step."""
+    if _numeric_uid(plan.recipient) is None:
+        return "provider_recipient_invalid"
     if plan.file is not None:
         if not isinstance(plan.file, tuple) or len(plan.file) != 2 or not _file_ok(*plan.file):
             return "provider_file_limit"
@@ -155,79 +177,201 @@ def _unique_object(pairs):
     return result
 
 
+def _read_json(response):
+    mime=(response.headers.get("Content-Type") or "").split(";",1)[0].strip().lower()
+    if response.status_code!=200 or mime not in ("application/json","text/json"):
+        return None
+    body=bytearray()
+    for chunk in response.iter_content(chunk_size=4096):
+        if len(body)+len(chunk)>MAX_RESPONSE_BYTES:
+            return None
+        body.extend(chunk)
+    result=jsonlib.loads(body.decode("utf-8"),object_pairs_hook=_unique_object)
+    return result if isinstance(result,dict) else None
+
+
 class _FixedHttp:
     """Never follows a redirect or uses environment proxies/netrc."""
-    def __init__(self, session, settings):
-        self.session = session
-        self.settings = settings
+    def __init__(self,session,settings):
+        self.session=session;self.settings=settings
 
-    def __call__(self, method, url, *, headers, timeout, json=None, files=None):
-        # InjectedOA is the sole caller; independently refuse a different
-        # operation/target/header form. Only the two documented POST endpoints.
-        if (approved_settings() != self.settings or method != "POST"
-                or url not in (MESSAGE_URL, UPLOAD_URL) or timeout != 15
-                or not isinstance(headers, dict) or set(headers) != {"access_token"}
-                or not _safe_string(headers["access_token"], 8192)):
-            return None
-        if url == UPLOAD_URL:
-            if json is not None or not isinstance(files, dict) or set(files) != {"file"}:
-                return None
-            part = files["file"]
-            if not isinstance(part, tuple) or len(part) != 2 or not _file_ok(*part):
-                return None
-            payload = {"files": files}
+    def __call__(self,method,url,*,headers,timeout,json=None,files=None):
+        if (approved_settings()!=self.settings or method!="POST" or url not in (MESSAGE_URL,UPLOAD_URL)
+                or timeout!=15 or not isinstance(headers,dict) or set(headers)!={"access_token"}
+                or not _safe_string(headers["access_token"],8192)):
+            return WireResult(None)
+        if url==UPLOAD_URL:
+            if json is not None or not isinstance(files,dict) or set(files)!={"file"}:
+                return WireResult(None)
+            part=files["file"]
+            if not isinstance(part,tuple) or len(part)!=2 or not _file_ok(*part):
+                return WireResult(None)
+            payload={"files":files}
         else:
-            if files is not None or not isinstance(json, dict) or set(json) != {"recipient", "message"}:
-                return None
-            recipient = json["recipient"]
-            if (not isinstance(recipient, dict) or set(recipient) != {"user_id"}
-                    or not _safe_string(recipient["user_id"], 128) or not isinstance(json["message"], dict)):
-                return None
-            payload = {"json": json}
+            if files is not None or not isinstance(json,dict) or set(json)!={"recipient","message"}:
+                return WireResult(None)
+            recipient=json["recipient"]
+            if (not isinstance(recipient,dict) or set(recipient)!={"user_id"}
+                    or not _numeric_uid(recipient["user_id"]) or not isinstance(json["message"],dict)):
+                return WireResult(None)
+            payload={"json":json}
+        attempted=time.time_ns()//1_000_000
         try:
-            with self.session.post(url, headers=headers, timeout=(5, 15), verify=True,
-                    allow_redirects=False, stream=True, **payload) as response:
-                # Only an actual explicit OA JSON error on the documented
-                # successful HTTP envelope is known rejected. Transport
-                # errors, 3xx/4xx/5xx, other bodies, truncation -> uncertain.
-                mime = (response.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()
-                if response.status_code != 200 or mime not in ("application/json", "text/json"):
-                    return None
-                body = bytearray()
-                for chunk in response.iter_content(chunk_size=4096):
-                    if len(body) + len(chunk) > MAX_RESPONSE_BYTES:
-                        return None
-                    body.extend(chunk)
-                result = jsonlib.loads(body.decode("utf-8"), object_pairs_hook=_unique_object)
-                return result if isinstance(result, dict) else None
+            with self.session.post(url,headers=headers,timeout=(5,15),verify=True,
+                    allow_redirects=False,stream=True,**payload) as response:
+                return WireResult(_read_json(response),attempted)
         except Exception:
-            # Do not stringify provider errors/response/request details.
-            return None
+            return WireResult(None,attempted)
 
 
-def dispatch_configured(run):
-    """Run private scheduled delivery only after exact local owner approval.
+def conversation_page(settings,recipient_uid,offset,count=10):
+    """Official documented conversation GET only; safe normalized bounded page.
 
-    No network client is created on a disabled/test site or absent/invalid
-    configuration. Return safe counts only; run is the existing durable
-    notice worker, never a website method or caller-supplied recipient list.
+    Current scope and credentials are rechecked before every request. Raw
+    provider response/profile/links/tokens are never returned or logged. The
+    caller must still prove the exact direction, OA, recipient and message.
     """
-    try:
-        settings = approved_settings()
-        if settings is None or _token(settings) is None:
-            return {"delivery_enabled": False}
-    except Exception:
-        frappe.db.rollback()
-        return {"delivery_enabled": False, "reason": "provider_configuration_unavailable"}
+    uid=_numeric_uid(recipient_uid)
+    refused={"state":"unavailable","items":[],"short":False,"requested_epoch_ms":None,"observed_epoch_ms":None}
+    if (uid is None or type(offset) is not int or not 0<=offset<=90
+            or type(count) is not int or not 1<=count<=10 or approved_settings()!=settings):
+        return refused
+    try:token=_token(settings)
+    except Exception:return refused
+    if token is None:return refused
+    started=None
     try:
         with requests.Session() as session:
-            session.trust_env = False
-            adapter = InjectedOA(_FixedHttp(session, settings), lambda: _token(settings))
-            result = run(adapter, max_lateness_seconds=settings.max_lateness_seconds,
-                         limit=100, plan_validator=validate_plan)
-            return {"delivery_enabled": True, **result}
+            session.trust_env=False
+            started=time.time_ns()//1_000_000
+            params={"data":jsonlib.dumps({"user_id":int(uid),"offset":offset,"count":count},separators=(",",":"))}
+            with session.get(CONVERSATION_URL,params=params,headers={"access_token":token},timeout=(5,15),
+                    verify=True,allow_redirects=False,stream=True) as response:
+                result=_read_json(response)
+        observed=time.time_ns()//1_000_000
     except Exception:
-        # A durable active claim/ACK may already exist; never reset or replay
-        # it. Only a safe failed-worker indicator, not raw provider data.
+        return refused|{"state":"transport_unknown","requested_epoch_ms":started,
+                        "observed_epoch_ms":time.time_ns()//1_000_000 if started is not None else None}
+    unknown=refused|{"state":"invalid_response","requested_epoch_ms":started,"observed_epoch_ms":observed}
+    if (not isinstance(result,dict) or type(result.get("error")) is not int or result["error"]!=0
+            or not isinstance(result.get("data"),list) or len(result["data"])>count):
+        return unknown
+    rows=[];seen=set()
+    for row in result["data"]:
+        if not isinstance(row,dict):return unknown
+        mid=row.get("message_id");src=row.get("src");t=row.get("time");kind=row.get("type");message=row.get("message")
+        from_id=_numeric_uid(row.get("from_id"));to_id=_numeric_uid(row.get("to_id"))
+        if (not _safe_string(mid,200) or mid in seen or type(src) is not int or src not in (0,1)
+                or from_id is None or to_id is None or type(t) is not int or not 1_000_000_000_000<=t<=observed
+                or not _safe_string(kind,40) or (message is not None and (not isinstance(message,str) or len(message)>10000))):
+            return unknown
+        seen.add(mid)
+        rows.append({"message_id":mid,"src":src,"from_id":from_id,"to_id":to_id,"time":t,"type":kind,"message":message})
+    return {"state":"ok","items":rows,"short":len(rows)<count,"requested_epoch_ms":started,"observed_epoch_ms":observed}
+
+
+def match_conversation_records(oa_id,recipient_uid,expected,fetch_page):
+    """Pure independent record comparison; injected normalized pages in tests.
+
+    At most three newest-first pages of ten, no unbounded historical search.
+    Contents are compared only when documented/exposed; private file bytes
+    and the original button template are not returned by this endpoint.
+    """
+    recipient=_numeric_uid(recipient_uid);oa_id=_numeric_uid(oa_id)
+    pending={step:{"verified":False,"reason":"verification_unavailable"} for step in expected}
+    if recipient is None or oa_id is None or not callable(fetch_page) or not 1<=len(expected)<=3:
+        return pending
+    if any(not isinstance(item,dict) or not _safe_string(item.get("message_id"),200)
+           or item.get("recipient")!=recipient or type(item.get("attempted_epoch_ms")) is not int
+           or item["attempted_epoch_ms"]<1_000_000_000_000 for item in expected.values()):
+        return pending
+    ids={item["message_id"] for item in expected.values()}
+    if len(ids)!=len(expected):return pending
+    rows=[];boundary_complete=False
+    for offset in (0,10,20):
+        try:page=fetch_page(offset,10)
+        except Exception:return pending
+        if not isinstance(page,dict) or not isinstance(page.get("items"),list) or type(page.get("short")) is not bool or len(page["items"])>10:
+            return pending
+        if page.get("state")!="ok":
+            return {step:{"verified":False,"reason":"verification_"+page["state"]} for step in expected}
+        observed=page.get("observed_epoch_ms")
+        if type(observed) is not int or not 1_000_000_000_000<=observed<=9_999_999_999_999:
+            return pending
+        rows.extend((item,observed) for item in page["items"])
+        if page["short"] or ids.issubset({item["message_id"] for item,_ in rows}):
+            boundary_complete=True;break
+    result={}
+    for step,item in expected.items():
+        matches=[(row,observed) for row,observed in rows if row["message_id"]==item["message_id"]]
+        refused={"verified":False,"reason":"verification_message_not_found" if boundary_complete else "verification_window_incomplete"}
+        if len(matches)!=1:
+            result[step]=refused if not matches else {"verified":False,"reason":"verification_ambiguous"}
+            continue
+        row,observed=matches[0]
+        if row["src"]!=0 or row["from_id"]!=oa_id or row["to_id"]!=recipient:
+            result[step]={"verified":False,"reason":"verification_recipient_mismatch"};continue
+        if type(row["time"]) is not int or not item["attempted_epoch_ms"]<=row["time"]<=observed:
+            result[step]={"verified":False,"reason":"verification_time_mismatch"};continue
+        kind=item.get("expected_kind");text=row["message"];actual_type=row["type"];expected_text=item.get("text_sha256")
+        if kind=="text":
+            if actual_type!="text" or not isinstance(text,str) or sha256(text.encode("utf-8")).hexdigest()!=expected_text:
+                result[step]={"verified":False,"reason":"verification_content_mismatch"};continue
+            basis="record_and_text"
+        elif kind=="template":
+            if actual_type not in ("text","links"):
+                result[step]={"verified":False,"reason":"verification_type_mismatch"};continue
+            if text is not None and text!="":
+                if sha256(text.encode("utf-8")).hexdigest()!=expected_text:
+                    result[step]={"verified":False,"reason":"verification_content_mismatch"};continue
+                basis="record_and_text_template_not_exposed"
+            else:basis="record_only_template"
+        elif kind=="file":
+            if actual_type not in ("link","links"):
+                result[step]={"verified":False,"reason":"verification_type_mismatch"};continue
+            # The official record identifies this exact message and recipient,
+            # but does not document access to the original file bytes/token.
+            basis="record_only_attachment"
+        else:
+            result[step]={"verified":False,"reason":"verification_type_mismatch"};continue
+        result[step]={"verified":True,"basis":basis,"message_time":row["time"]}
+    return result
+
+
+def verify_messages(settings,recipient_uid,expected):
+    """Production-only fixed official conversation verification."""
+    if approved_settings()!=settings or any(item.get("account_key")!=account_key(settings) for item in expected.values()):
+        return {step:{"verified":False,"reason":"provider_account_changed"} for step in expected}
+    return match_conversation_records(settings.oa_id,recipient_uid,expected,
+        lambda offset,count:conversation_page(settings,recipient_uid,offset,count))
+
+
+def dispatch_configured(run,*,offline=None,reconcile=None):
+    """Always evaluate due lifecycle; live OA is a separate approved transport."""
+    def disabled(reason):
+        evaluated=offline(reason) if callable(offline) else {}
+        return {"delivery_enabled":False,**evaluated}
+    unavailable=None
+    try:
+        settings=approved_settings()
+        if settings is None:unavailable="provider_unconfigured"
+        elif _token(settings) is None:unavailable="provider_configuration_unavailable"
+    except Exception:
+        frappe.db.rollback();unavailable="provider_configuration_unavailable"
+    if unavailable:
+        # Do not re-invoke an interrupted offline batch in the same tick.
+        try:return disabled(unavailable)
+        except Exception:
+            frappe.db.rollback()
+            return {"delivery_enabled":False,"worker_completed":False,"reason":"notice_evaluation_interrupted"}
+    try:
+        with requests.Session() as session:
+            session.trust_env=False
+            adapter=InjectedOA(_FixedHttp(session,settings),lambda:_token(settings))
+            adapter.account_key=account_key(settings)
+            result=run(adapter,max_lateness_seconds=settings.max_lateness_seconds,limit=100,plan_validator=validate_plan)
+        checks=reconcile(lambda recipient,steps:verify_messages(settings,recipient,steps),account_key=account_key(settings)) if callable(reconcile) else {}
+        return {"delivery_enabled":True,**result,**checks}
+    except Exception:
         frappe.db.rollback()
-        return {"delivery_enabled": True, "worker_completed": False, "reason": "notice_worker_interrupted"}
+        return {"delivery_enabled":True,"worker_completed":False,"reason":"notice_worker_interrupted"}

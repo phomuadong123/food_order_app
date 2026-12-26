@@ -83,13 +83,15 @@ def dispatch(store,ref,adapter,now,*,max_lateness_seconds,clock=None):
                 outcome=Outcome(UNCERTAIN)
         except Exception:
             outcome=Outcome(UNCERTAIN)
-        if not store.finish_step(claim,step.name,outcome.state,current()):
-            return "needs_review"
+        finish_outcome=getattr(type(store),"finish_outcome",None)
+        finished=(store.finish_outcome(claim,step.name,outcome,current()) if callable(finish_outcome)
+                  else store.finish_step(claim,step.name,outcome.state,current()))
+        if not finished:return "needs_review"
         if outcome.state==REJECTED:
             return "failed"
         if outcome.state==UNCERTAIN:
             return "needs_review"
-    return "sent"
+    return "pending_verification" if callable(getattr(type(store),"finish_outcome",None)) else "sent"
 
 
 def run_due(store,adapter,now,*,max_lateness_seconds,limit=100,clock=None):
@@ -102,6 +104,12 @@ def run_due(store,adapter,now,*,max_lateness_seconds,limit=100,clock=None):
         raise ValueError("invalid due selection")
     counts={}
     for ref in refs:
-        result=dispatch(store,ref,adapter,now,max_lateness_seconds=max_lateness_seconds,clock=clock)
+        try:
+            result=dispatch(store,ref,adapter,now,max_lateness_seconds=max_lateness_seconds,clock=clock)
+        except Exception:
+            isolate=getattr(type(store),"isolate_exception",None)
+            if not callable(isolate):raise
+            store.isolate_exception(ref)
+            result="notice_worker_interrupted"
         counts[result]=counts.get(result,0)+1
     return {"disabled":False,"attempted":len(refs),"outcomes":counts}

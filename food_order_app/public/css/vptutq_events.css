@@ -54,3 +54,11 @@
 .vpt-events .ev-line {white-space:pre-wrap;overflow-wrap:anywhere}
 .vpt-events .ev-choose button:disabled,.vpt-events button:disabled {cursor:not-allowed}
 @media(max-width:600px){.vpt-events .vpt-wrap{padding-inline:12px}.vpt-events .ev-title h1{font-size:23px}.vpt-events .ev-grid,.vpt-events .ev-filter{grid-template-columns:minmax(0,1fr)}.vpt-events .ev-card{padding:12px}.vpt-events .ev-actions{align-items:stretch}.vpt-events .ev-actions>*{max-width:100%}.vpt-events .ev-dialog-body{padding:12px}.vpt-events .ev-footer{position:static}.vpt-events .ev-footer .ev-actions>*{flex:1}.vpt-events .ev-table table{min-width:540px}.vpt-events .ev-nav a{padding:8px 9px}}
+
+/* Scoped notification evidence; long content stays inside its own card/table. */
+.vpt-events .ev-notice-history{min-width:0;max-width:100%}
+.vpt-events .ev-notice-history .ev-notice-table table{min-width:1020px}
+.vpt-events .ev-notice-log{min-width:0;overflow-wrap:anywhere}
+.vpt-events .ev-notice-step{margin:8px 0;padding:10px;border:1px solid var(--vpt-line,#e5e0d7);border-radius:7px}
+.vpt-events .ev-notice-content{margin-top:6px;white-space:pre-wrap;overflow-wrap:anywhere}
+.vpt-events .ev-notice-history [role="region"]:focus-visible{outline:2px solid var(--vpt-brand-deep,#a50010);outline-offset:3px}

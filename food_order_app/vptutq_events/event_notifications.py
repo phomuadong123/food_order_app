@@ -4,6 +4,8 @@ A Phase 2 site does not obtain or enable a real OA transport automatically.
 The adapter and lateness policy require independent integration approval.
 """
 import json
+from datetime import timedelta
+from hashlib import sha256
 
 import frappe
 from frappe.utils import get_datetime, now_datetime
@@ -14,14 +16,16 @@ from food_order_app.release_policy import production_origin
 
 from . import api as a
 from . import domain as d
+from . import notice_audit as audit
 from . import event_service as events
 from .notice_engine import Claim,Plan,Step,run_due
-from .oa_contract import ACK,REJECTED,UNCERTAIN,confirm_message
+from .oa_contract import ACK,REJECTED,UNCERTAIN,Outcome,confirm_message
 
 MEAL_NOTICE="VPTUTQ Meal Notice"
 TABLES=(a.NOTICE,MEAL_NOTICE)
 FIELDS=("name","state","due_on","recipient_zalo","notice_key","delivery_progress",
-        "attempt_count","failure_code","retry_requested_on")
+        "attempt_count","failure_code","retry_requested_on","evaluated_on","verification_state",
+        "verification_attempt_count","verification_next_on","attempted_on","accepted_on","verified_on")
 
 
 class Hold(ValueError):
@@ -52,11 +56,10 @@ def _file(event):
     return file.file_name,body
 
 
-def _event_plan(row,now,profile,event):
-    recipient=_recipient(profile)
+def _event_steps(row,now,event):
+    """One canonical content builder for intended audit and actual send."""
     end=get_datetime(event.ends_on)
     if row.kind=="Creator":
-        _require(row.recipient_zalo==event.creator_zalo and not row.invitation and row.purpose=="Recap","recipient_scope")
         counts={key:0 for key in d.RESPONSE_STATES}
         for value in frappe.db.sql("""
             SELECT response_state,COUNT(*) AS quantity FROM `tabVPTUTQ Event Guest`
@@ -67,36 +70,56 @@ def _event_plan(row,now,profile,event):
         text=(f"Tổng hợp sự kiện {event.title}\nThời điểm: {row.due_on}\n"
               f"Khách mời: {sum(counts.values())}\nTham dự: {counts['Attend']} · Không tham dự: {counts['Absent']} · "
               f"Dự thay: {counts['Substitute']} · Chưa phản hồi: {counts['Pending']}")
-        return Plan(row.notice_key,recipient,(Step("creator_recap",{"text":text}),))
-    _require(row.kind=="Guest","recipient_scope")
-    invitation=frappe.db.get_value(a.GUEST,{"name":row.invitation,"event":event.name,
-        "zalo_user":row.recipient_zalo,"notify_selected":1,"is_current":1},"name",for_update=True)
-    _require(invitation,"recipient_scope")
+        return (Step("creator_recap",{"text":text}),),None
     summary=(f"{event.title}\nĐơn vị: {event.organizer}\nBắt đầu: {event.starts_on}\nKết thúc: {event.ends_on}\n"
              f"Địa điểm: {event.venue or ''}\n{event.summary or ''}\n{event.preparation or ''}\n{event.contact or ''}")
     can_respond=d.can_respond(events._deadline(event),end,now)
     if row.purpose=="Invitation":
-        _require(row.milestone in ("creation","before_24h","before_1h") and can_respond,"response_window_closed")
-        contents=_file(event)  # Validate before sending even the summary.
-        return Plan(row.notice_key,recipient,(Step("summary",{"text":summary}),
-            Step("invitation_file",file_digest=event.attachment_digest),
-            Step("confirmation",confirm_message(event.event_code))),file=contents,
-            send_before=d.effective_cutoff(events._deadline(event),end))
+        return (Step("summary",{"text":summary}),Step("invitation_file",file_digest=event.attachment_digest or ""),
+                Step("confirmation",confirm_message(event.event_code))),d.effective_cutoff(events._deadline(event),end)
     if row.purpose=="Reminder":
-        _require(row.milestone in ("creation","before_24h","before_1h") and now<end,"event_ended")
         message={"text":"Nhắc lịch sự kiện\n"+summary}
         if can_respond:
-            first=frappe.db.get_value(a.NOTICE,{"event":event.name,"invitation":row.invitation,
-                    "kind":"Guest","purpose":"Invitation"},"state")
-            _require(first=="Sent","invitation_not_delivered")
             confirmation=confirm_message(event.event_code)
-            message["text"]+="\n"+confirmation["text"]
-            message["attachment"]=confirmation["attachment"]
-        return Plan(row.notice_key,recipient,(Step("reminder",message),),
-            send_before=d.effective_cutoff(events._deadline(event),end) if can_respond else end)
+            message["text"]+="\n"+confirmation["text"];message["attachment"]=confirmation["attachment"]
+        return (Step("reminder",message),),d.effective_cutoff(events._deadline(event),end) if can_respond else end
     _require(row.purpose=="Status" and row.milestone in ("start","end"),"invalid_milestone")
     text=("Sự kiện bắt đầu\n" if row.milestone=="start" else "Sự kiện kết thúc · Xin cảm ơn\n")+summary
-    return Plan(row.notice_key,recipient,(Step("event_status",{"text":text}),))
+    return (Step("event_status",{"text":text}),),None
+
+
+def _event_plan(row,now,profile,event):
+    recipient=_recipient(profile)
+    end=get_datetime(event.ends_on)
+    if row.kind=="Creator":
+        _require(row.recipient_zalo==event.creator_zalo and not row.invitation and row.purpose=="Recap","recipient_scope")
+        steps,cutoff=_event_steps(row,now,event)
+        return Plan(row.notice_key,recipient,steps,send_before=cutoff)
+    _require(row.kind=="Guest","recipient_scope")
+    invitation=frappe.db.get_value(a.GUEST,{"name":row.invitation,"event":event.name,
+        "zalo_user":row.recipient_zalo,"notify_selected":1,"is_current":1},"name",for_update=True)
+    _require(invitation,"recipient_scope")
+    can_respond=d.can_respond(events._deadline(event),end,now)
+    contents=None
+    if row.purpose=="Invitation":
+        _require(row.milestone in ("creation","before_24h","before_1h") and can_respond,"response_window_closed")
+        contents=_file(event)
+    elif row.purpose=="Reminder":
+        _require(row.milestone in ("creation","before_24h","before_1h") and now<end,"event_ended")
+        if can_respond:
+            first=frappe.db.get_value(a.NOTICE,{"event":event.name,"invitation":row.invitation,
+                "kind":"Guest","purpose":"Invitation"},("state","verification_state"),as_dict=True)
+            _require(first and first.state=="Sent" and first.verification_state=="Verified success","invitation_not_verified")
+    else:
+        _require(row.purpose=="Status" and row.milestone in ("start","end"),"invalid_milestone")
+    steps,cutoff=_event_steps(row,now,event)
+    return Plan(row.notice_key,recipient,steps,file=contents,send_before=cutoff)
+
+
+def _meal_steps(link,conf,origin):
+    text=(f"{conf.conference_name}\nBữa ăn: {link.meal_starts_on}\nĐịa điểm: {conf.venue}\n"
+          f"Hạn đăng ký: {conf.deadline}\nĐăng ký: "+(origin+access.auth_path(conf.name) if origin else ""))
+    return (Step("meal_reminder",{"text":text}),),min(get_datetime(conf.deadline),get_datetime(link.meal_ends_on))
 
 
 def _meal_plan(row,now,profile,link,conf):
@@ -107,22 +130,70 @@ def _meal_plan(row,now,profile,link,conf):
     _require(invitation,"recipient_scope")
     origin=production_origin()
     _require(origin,"origin_unavailable")
-    text=(f"{conf.conference_name}\nBữa ăn: {link.meal_starts_on}\nĐịa điểm: {conf.venue}\n"
-          f"Hạn đăng ký: {conf.deadline}\nĐăng ký: {origin+access.auth_path(conf.name)}")
-    return Plan(row.notice_key,_recipient(profile),(Step("meal_reminder",{"text":text}),),
-        send_before=min(get_datetime(conf.deadline),get_datetime(link.meal_ends_on)))
+    steps,cutoff=_meal_steps(link,conf,origin)
+    return Plan(row.notice_key,_recipient(profile),steps,send_before=cutoff)
+
+
+def _intent(ref,row,profile,parent,conf,now):
+    """Safe current intended content, not an inferred send or historical body."""
+    is_event=ref[0]==a.NOTICE
+    person_name=(profile.get("real_name") or profile.get("full_name")) if profile else None
+    if row.invitation:
+        snapshot_name=frappe.db.get_value(a.GUEST if is_event else native.INVITE,row.invitation,"guest_name")
+        person_name=snapshot_name or person_name
+    context={"event":parent.name if is_event else parent.event,"event_meal":None if is_event else parent.name,
+        "notice_type":"Event" if is_event else "Meal","notice_id":row.name,"notice_key":row.notice_key,
+        "recipient_zalo":row.recipient_zalo,"recipient_name":person_name or "Người nhận",
+        "recipient_uid":profile.get("zalo_id") if profile else None,"due_on":row.due_on,"source_revision":int(parent.get("revision") or 0)}
+    # Cancelled historic rows without a prior frozen body cannot be reconstructed.
+    names=(("creator_recap",) if row.kind=="Creator" else
+           ("summary","invitation_file","confirmation") if row.purpose=="Invitation" else
+           ("reminder",) if row.purpose=="Reminder" else ("event_status",)) if is_event else ("meal_reminder",)
+    unavailable={"steps":[{"name":name} for name in names],"source":"source_unavailable"}
+    if row.state=="Cancelled":return context,unavailable
+    try:
+        steps,_=_event_steps(row,now,parent) if is_event else _meal_steps(parent,conf,production_origin())
+        output=[]
+        for step in steps:
+            if step.name=="invitation_file":
+                record=frappe.db.get_value("File",{"name":parent.invitation_file,"is_private":1,
+                    "attached_to_doctype":a.EVENT,"attached_to_name":parent.name},("name","file_name","file_size"),as_dict=True) if parent.invitation_file else None
+                output.append({"name":step.name,"file":{"name":record.file_name if record else "",
+                    "size":int(record.file_size or 0) if record else None,"sha256":parent.attachment_digest or "",
+                    "file_id":record.name if record else None,"present":bool(record)}})
+            else:
+                output.append({"name":step.name,"message":step.message})
+        return context,{"steps":output,"source":"current_intent"}
+    except Exception:
+        return context,unavailable
+
+
+def _eligible_due(row,now):
+    return bool(row and get_datetime(row.due_on)<=now and (row.state=="Planned" or
+        (row.state in ("Needs review","Cancelled") and not row.evaluated_on and not int(row.attempt_count or 0))))
+
+
+def _latest_verification_state(row):
+    value=row.get("verification_state")
+    if row.state=="Sent" and value!="Verified success":
+        return "Legacy unverified"
+    return value or "Not evaluated"
 
 
 class FrappeNoticeStore:
     """Worker-only commits enforce exactly one active attempt per notice."""
-    def __init__(self, plan_validator=None):
+    def __init__(self, plan_validator=None,account_key=None):
         self._plan_validator = plan_validator
+        self._account_key=account_key if isinstance(account_key,str) and len(account_key)==64 and all(c in "0123456789abcdef" for c in account_key) else None
 
     def due(self,now,limit):
         rows=[]
         for doctype in TABLES:
             values=frappe.db.sql(f"""
-                SELECT name,due_on FROM `tab{doctype}` WHERE state='Planned' AND due_on<=%s
+                SELECT name,due_on FROM `tab{doctype}` WHERE due_on<=%s
+                 AND (state='Planned' OR (state IN ('Needs review','Cancelled')
+                       AND evaluated_on IS NULL AND COALESCE(attempt_count,0)=0
+                       AND COALESCE(failure_code,'')<>'notice_worker_interrupted'))
                 ORDER BY due_on,name LIMIT %s
             """,(now,limit),as_dict=True)
             rows.extend((get_datetime(value.due_on),doctype,value.name) for value in values)
@@ -178,34 +249,94 @@ class FrappeNoticeStore:
         frappe.db.set_value(ref[0],ref[1],values)
         frappe.db.commit()
 
+    @staticmethod
+    def _evaluation(context,snapshot,attempt,now,outcome,reason=None,acknowledged=()):
+        evaluation=audit.append(context,phase="Evaluation",attempt_no=attempt,observed_on=now,
+                                outcome=outcome,reason=reason,content=snapshot)
+        for item in snapshot["steps"]:
+            if item["name"] in acknowledged:
+                step_outcome,step_reason="OA accepted unverified","prior_step_acknowledged"
+            else:
+                step_outcome,step_reason=outcome,reason
+            audit.append(context,phase="Evaluation",attempt_no=attempt,step=item["name"],observed_on=now,
+                         outcome=step_outcome,reason=step_reason,content=audit.step_snapshot(snapshot,item["name"]))
+        return evaluation
+
+    @staticmethod
+    def _blocked(context,snapshot,attempt,now,acknowledged,after_step,reason):
+        names=[item["name"] for item in snapshot["steps"]]
+        remaining=names[names.index(after_step)+1:] if after_step in names else names
+        for name in remaining:
+            if name not in acknowledged:
+                content=audit.step_snapshot(snapshot,name)
+                audit.append(context,phase="Result",attempt_no=attempt,step=name,observed_on=now,
+                             outcome="Not attempted",reason=reason,content_sha=d.digest(content))
+
+    def _not_sent(self,ref,row,context,snapshot,now,reason,unconfigured=False):
+        # No claim, transport or auto-resend. A prior explicit failed-only
+        # retry with partial ACK remains a known failure, not a new send.
+        try:previous=self._progress(row)
+        except Exception:
+            previous={};reason="invalid_notice_context";unconfigured=False
+        failed_retry=bool(row.retry_requested_on and previous and int(row.attempt_count or 0)>0)
+        state=("Cancelled" if row.state=="Cancelled" else "Failed" if failed_retry else
+               "Not sent" if unconfigured and snapshot["source"]=="current_intent" else "Needs review")
+        outcome="Unconfigured" if unconfigured else "Not attempted"
+        # Bind prior actual account when available; never rebind historical ACK.
+        context["account_key"]=previous.get("account_key")
+        self._evaluation(context,snapshot,int(row.attempt_count or 0),now,outcome,reason,previous.get("acknowledged",()))
+        self._write(ref,{"state":state,"evaluated_on":now,"verification_state":outcome,
+                         "failure_code":"provider_rejected" if failed_retry else reason,"retry_requested_on":None})
+        return None
+
+    def evaluate_offline(self,ref,now,reason):
+        row,profile,parent,native_conf=self._lock_context(ref)
+        now=now_datetime()
+        if not _eligible_due(row,now):
+            frappe.db.rollback();return False
+        context,snapshot=_intent(ref,row,profile,parent,native_conf,now)
+        actual_reason=("cancelled_source_unavailable" if row.state=="Cancelled" else "past_milestone" if row.state=="Needs review" else reason)
+        self._not_sent(ref,row,context,snapshot,now,actual_reason,unconfigured=actual_reason==reason)
+        return True
+
     def begin(self,ref,now,*,max_lateness_seconds):
         row,profile,parent,native_conf=self._lock_context(ref)
         now=now_datetime()
-        if not row or row.state!="Planned" or get_datetime(row.due_on)>now:
-            frappe.db.rollback()
-            return None
+        if not _eligible_due(row,now):
+            frappe.db.rollback();return None
+        context,snapshot=_intent(ref,row,profile,parent,native_conf,now)
+        if row.state!="Planned":
+            return self._not_sent(ref,row,context,snapshot,now,"cancelled_source_unavailable" if row.state=="Cancelled" else "past_milestone")
         try:
             if not row.retry_requested_on and (now-get_datetime(row.due_on)).total_seconds()>max_lateness_seconds:
                 _hold("past_milestone")
             plan=_event_plan(row,now,profile,parent) if ref[0]==a.NOTICE else _meal_plan(row,now,profile,parent,native_conf)
+            if snapshot["source"]!="current_intent":
+                _hold("invalid_notice_context")
             if self._plan_validator:
                 hold_reason=self._plan_validator(plan)
-                if hold_reason:
-                    _hold(hold_reason)
+                if hold_reason:_hold(hold_reason)
             previous=self._progress(row)
             acknowledged=tuple(previous.get("acknowledged",[]))
-            if previous and (previous.get("fingerprint")!=plan.fingerprint or previous.get("active_step") or len(acknowledged)>=len(plan.steps) or
+            if acknowledged or previous.get("receipts"):
+                _require(previous.get("account_key"),"provider_account_unbound")
+                _require(previous.get("account_key")==self._account_key and all(
+                    item.get("account_key")==self._account_key for item in previous.get("receipts",{}).values()),"provider_account_changed")
+            if previous and (previous.get("fingerprint")!=plan.fingerprint or previous.get("active_step")
+                or previous.get("verification_active") or len(acknowledged)>=len(plan.steps) or
                 tuple(step.name for step in plan.steps)[:len(acknowledged)]!=acknowledged):
                 _hold("delivery_context_changed")
             attempt=int(row.attempt_count or 0)+1
-            progress={"fingerprint":plan.fingerprint,"acknowledged":list(acknowledged),"active_step":None,"attempt":attempt}
+            context["account_key"]=self._account_key
+            evaluation=self._evaluation(context,snapshot,attempt,now,"Ready",acknowledged=acknowledged)
+            progress={"fingerprint":plan.fingerprint,"account_key":self._account_key,"acknowledged":list(acknowledged),"active_step":None,"attempt":attempt,
+                      "evaluation_log":evaluation,"receipts":previous.get("receipts",{}),"verification_active":None}
         except Hold as exc:
-            self._write(ref,{"state":"Needs review","failure_code":str(exc),"retry_requested_on":None})
-            return None
+            return self._not_sent(ref,row,context,snapshot,now,str(exc))
         except Exception:
-            self._write(ref,{"state":"Needs review","failure_code":"invalid_notice_context","retry_requested_on":None})
-            return None
+            return self._not_sent(ref,row,context,snapshot,now,"invalid_notice_context")
         self._write(ref,{"state":"Sending","attempt_count":attempt,"delivery_progress":d.canonical(progress),
+                         "evaluated_on":now,"verification_state":"Not attempted",
                          "failure_code":None,"retry_requested_on":None})
         return Claim(ref,attempt,plan,acknowledged)
 
@@ -215,7 +346,7 @@ class FrappeNoticeStore:
             frappe.db.rollback()
             return None,None
         progress=self._progress(row)
-        if progress.get("attempt")!=claim.attempt or progress.get("fingerprint")!=claim.plan.fingerprint:
+        if progress.get("attempt")!=claim.attempt or progress.get("fingerprint")!=claim.plan.fingerprint or progress.get("account_key")!=self._account_key:
             frappe.db.rollback()
             return None,None
         return row,progress
@@ -230,7 +361,7 @@ class FrappeNoticeStore:
         names=[item.name for item in claim.plan.steps]
         ack=progress.get("acknowledged",[])
         if (progress.get("attempt")!=claim.attempt or progress.get("fingerprint")!=claim.plan.fingerprint
-                or progress.get("active_step") or list(names[:len(ack)])!=ack
+                or progress.get("account_key")!=self._account_key or progress.get("active_step") or list(names[:len(ack)])!=ack
                 or len(ack)>=len(names) or names[len(ack)]!=step):
             frappe.db.rollback()
             return False
@@ -253,55 +384,224 @@ class FrappeNoticeStore:
                 _require(frappe.db.get_value(native.INVITE,{"name":row.invitation,"conference":native_conf.name,
                     "zalo_user":row.recipient_zalo},"name",for_update=True),"recipient_scope")
         except Hold as exc:
-            self._write(claim.ref,{"state":"Needs review","failure_code":str(exc)})
-            return "held"
+            self._hold_claim(claim,progress,step,now,str(exc));return "held"
         except Exception:
-            self._write(claim.ref,{"state":"Needs review","failure_code":"invalid_notice_context"})
-            return "held"
+            self._hold_claim(claim,progress,step,now,"invalid_notice_context");return "held"
+        context,snapshot=audit.evaluation_context(progress["evaluation_log"])
+        audit.append(context,phase="Claim",attempt_no=claim.attempt,step=step,observed_on=now,
+                     outcome="Claimed",content=audit.step_snapshot(snapshot,step))
         progress["active_step"]=step
         self._write(claim.ref,{"delivery_progress":d.canonical(progress)})
         return True
 
+    def _hold_claim(self,claim,progress,step,now,reason):
+        context,snapshot=audit.evaluation_context(progress["evaluation_log"])
+        content=audit.step_snapshot(snapshot,step)
+        audit.append(context,phase="Result",attempt_no=claim.attempt,step=step,observed_on=now,
+                     outcome="Not attempted",reason=reason,content_sha=d.digest(content))
+        self._blocked(context,snapshot,claim.attempt,now,progress.get("acknowledged",()),step,"prior_step_blocked")
+        self._write(claim.ref,{"state":"Needs review","failure_code":reason,"verification_state":"Not attempted"})
+
     def finish_step(self,claim,step,outcome,now):
+        # Compatibility for private callers without a provider receipt; no
+        # legacy ACK-only success is possible even through this path.
+        return self.finish_outcome(claim,step,Outcome(outcome),now)
+
+    def finish_outcome(self,claim,step,outcome,now):
         row,progress=self._active(claim)
-        if not row:
-            return False
-        if progress.get("active_step")!=step or outcome not in (ACK,REJECTED,UNCERTAIN):
-            frappe.db.rollback()
-            return False
+        if not row:return False
+        if (progress.get("active_step")!=step or not isinstance(outcome,Outcome)
+                or outcome.state not in (ACK,REJECTED,UNCERTAIN)):
+            frappe.db.rollback();return False
+        context,snapshot=audit.evaluation_context(progress["evaluation_log"])
+        step_content=audit.step_snapshot(snapshot,step);body=step_content["steps"][0]
+        attempted=audit.site_time(outcome.message_attempted_epoch_ms)
+        upload_attempted=audit.site_time(outcome.upload_attempted_epoch_ms)
         values={"failure_code":None}
-        if outcome==ACK:
-            progress["acknowledged"].append(step)
-            progress["active_step"]=None
+        if attempted:values["attempted_on"]=attempted
+        mid=outcome.message_id if outcome.state==ACK and outcome.recipient==claim.plan.recipient else None
+        accepted=now if mid else None
+        if outcome.state==ACK:
+            progress["acknowledged"].append(step);progress["active_step"]=None
+            result="OA accepted unverified"
+            values.update(verification_state=result)
+            if mid:
+                message=body.get("message") or {}
+                expected_kind="file" if "file" in body else "template" if message.get("attachment") else "text"
+                text=message.get("text")
+                progress.setdefault("receipts",{})[step]={"message_id":mid,"recipient":outcome.recipient,
+                    "attempt":claim.attempt,"evaluation_log":progress["evaluation_log"],"expected_kind":expected_kind,"account_key":progress.get("account_key"),
+                    "text_sha256":sha256(text.encode("utf-8")).hexdigest() if isinstance(text,str) else None,
+                    "attempted_epoch_ms":outcome.message_attempted_epoch_ms,"checks":0,"verified":False}
+                values["accepted_on"]=now
+                if outcome.message_attempted_epoch_ms:values["verification_next_on"]=now
             if len(progress["acknowledged"])==len(claim.plan.steps):
-                values.update(state="Sent",completed_on=now)
-        elif outcome==REJECTED:
-            progress["active_step"]=None
-            values.update(state="Failed",failure_code="provider_rejected")
+                values.update(state="Pending verification",completed_on=None)
+        elif outcome.state==REJECTED:
+            progress["active_step"]=None;result="Failed confirmed"
+            values.update(state="Failed",failure_code="provider_rejected",verification_state=result)
         else:
-            # Preserve the uncertain active step. Never retry automatically.
-            values.update(state="Needs review",failure_code="provider_uncertain")
+            result="Unknown"
+            values.update(state="Needs review",failure_code="provider_uncertain",verification_state=result)
+        audit.append(context,phase="Result",attempt_no=claim.attempt,step=step,observed_on=now,
+                     outcome=result,reason=values["failure_code"],content_sha=d.digest(step_content),
+                     provider_message_id=mid,attempted_on=attempted,
+                     upload_attempted_on=upload_attempted,accepted_on=accepted)
+        if outcome.state!=ACK:
+            self._blocked(context,snapshot,claim.attempt,now,progress.get("acknowledged",()),step,"prior_step_blocked")
         values["delivery_progress"]=d.canonical(progress)
-        self._write(claim.ref,values)
-        return True
+        self._write(claim.ref,values);return True
 
     def needs_review(self,claim,reason):
         row,progress=self._active(claim)
         if row:
             safe_reason=reason if reason in ("invalid_progress","response_window_closed") else "invalid_progress"
-            self._write(claim.ref,{"state":"Needs review","failure_code":safe_reason})
+            step=progress.get("active_step")
+            if step:
+                self._hold_claim(claim,progress,step,now_datetime(),safe_reason)
+            else:
+                context,snapshot=audit.evaluation_context(progress["evaluation_log"])
+                self._blocked(context,snapshot,claim.attempt,now_datetime(),progress.get("acknowledged",()),None,safe_reason)
+                self._write(claim.ref,{"state":"Needs review","failure_code":safe_reason,"verification_state":"Unknown"})
+
+    def verification_due(self,now,limit):
+        values=[]
+        for table in TABLES:
+            rows=frappe.db.sql(f"""
+                SELECT name,verification_next_on FROM `tab{table}`
+                 WHERE state IN ('Pending verification','Failed','Needs review')
+                 AND verification_next_on IS NOT NULL AND verification_next_on<=%s
+                 ORDER BY verification_next_on,name LIMIT %s
+            """,(now,limit),as_dict=True)
+            values.extend((get_datetime(row.verification_next_on),table,row.name) for row in rows)
+        frappe.db.rollback()
+        return [(table,name) for _,table,name in sorted(values)[:limit]]
+
+    def claim_verification(self,ref,now):
+        row=self._get(ref)
+        if (not row or row.state not in ("Pending verification","Failed","Needs review")
+                or not row.verification_next_on or get_datetime(row.verification_next_on)>now):
+            frappe.db.rollback();return None
+        progress=self._progress(row)
+        if progress.get("verification_active"):
+            frappe.db.rollback();return None
+        selected={step:data for step,data in progress.get("receipts",{}).items() if not data.get("verified")
+                  and data.get("attempted_epoch_ms") and int(data.get("checks") or 0)<3}
+        if not selected:
+            self._write(ref,{"verification_next_on":None});return None
+        recipients={data["recipient"] for data in selected.values()}
+        if len(recipients)!=1:
+            self._write(ref,{"verification_next_on":None,"verification_state":"Unknown"});return None
+        round_no=int(row.verification_attempt_count or 0)+1
+        bound=progress.get("account_key")
+        if not bound or bound!=self._account_key or any(item.get("account_key")!=bound for item in selected.values()):
+            reason="provider_account_unbound" if not bound else "provider_account_changed"
+            for step,item in selected.items():
+                context,snapshot=audit.evaluation_context(item["evaluation_log"])
+                audit.append(context,phase="Verification",attempt_no=int(item["attempt"]),step=step,observed_on=now,
+                    outcome="OA accepted unverified",reason=reason,content_sha=d.digest(audit.step_snapshot(snapshot,step)),
+                    verification_round=round_no,provider_message_id=item["message_id"])
+            self._write(ref,{"verification_next_on":None,"failure_code":row.failure_code if row.state=="Failed" else reason})
+            return None
+        for item in selected.values():item["checks"]=int(item.get("checks") or 0)+1
+        progress["verification_active"]=round_no
+        self._write(ref,{"verification_attempt_count":round_no,"verification_checked_on":now,"verification_next_on":None,
+                         "delivery_progress":d.canonical(progress)})
+        return {"round":round_no,"recipient":next(iter(recipients)),"steps":selected}
+
+    def finish_verification(self,ref,claim,verified,now):
+        row=self._get(ref)
+        if not row:
+            frappe.db.rollback();return False
+        progress=self._progress(row)
+        if progress.get("verification_active")!=claim["round"]:
+            frappe.db.rollback();return False
+        last_reason=None
+        for step,old in claim["steps"].items():
+            receipt=progress.get("receipts",{}).get(step)
+            if (not receipt or receipt.get("message_id")!=old["message_id"]
+                    or receipt.get("recipient")!=claim["recipient"] or receipt.get("account_key")!=self._account_key):
+                frappe.db.rollback();return False
+            result=verified.get(step,{})
+            context,snapshot=audit.evaluation_context(receipt["evaluation_log"])
+            content=audit.step_snapshot(snapshot,step)
+            if result.get("verified") is True:
+                receipt.update(verified=True,verification_basis=result["basis"],verified_on=str(now),
+                               provider_message_time=result["message_time"])
+                outcome="Verified success";reason=None
+            else:
+                outcome="OA accepted unverified";reason=result.get("reason") or "verification_unavailable"
+                last_reason=reason
+            audit.append(context,phase="Verification",attempt_no=int(receipt["attempt"]),step=step,observed_on=now,
+                outcome=outcome,reason=reason,content_sha=d.digest(content),verification_round=claim["round"],
+                provider_message_id=receipt["message_id"],provider_message_time=result.get("message_time"),
+                verification_basis=result.get("basis"),verified_on=now if receipt.get("verified") else None)
+        progress["verification_active"]=None
+        receipts=progress.get("receipts",{})
+        all_verified=bool(progress.get("acknowledged")) and all(receipts.get(x,{}).get("verified") for x in progress["acknowledged"])
+        pending=any(not item.get("verified") and item.get("attempted_epoch_ms") and int(item.get("checks") or 0)<3 for item in receipts.values())
+        values={"delivery_progress":d.canonical(progress),"verification_next_on":now+timedelta(seconds=60) if pending else None,
+                "verification_checked_on":now}
+        if last_reason and row.state=="Pending verification":values["failure_code"]=last_reason
+        if all_verified and row.state=="Pending verification":
+            values.update(state="Sent",verification_state="Verified success",verified_on=now,completed_on=now,failure_code=None)
+        self._write(ref,values);return True
+
+
+    def isolate_exception(self,ref):
+        # Never replay an active possibly invoked step. Keep malformed work
+        # out of the repeated due prefix with a safe operator-visible hold.
+        frappe.db.rollback()
+        try:
+            row=self._get(ref)
+            if row and row.state=="Planned":
+                self._write(ref,{"state":"Needs review","failure_code":"notice_worker_interrupted","verification_state":"Unknown"})
+            elif row and row.state in ("Needs review","Cancelled") and not row.evaluated_on and not int(row.attempt_count or 0):
+                self._write(ref,{"failure_code":"notice_worker_interrupted"})
+            elif row and row.state in ("Pending verification","Failed","Needs review") and row.verification_next_on:
+                self._write(ref,{"verification_next_on":None,"failure_code":row.failure_code if row.state=="Failed" else "notice_worker_interrupted"})
+            else:frappe.db.rollback()
+        except Exception:
+            frappe.db.rollback()
+
+
+def evaluate_due_offline(reason):
+    store=FrappeNoticeStore()
+    evaluated=0
+    unresolved=0
+    for ref in store.due(now_datetime(),100):
+        try:evaluated+=int(store.evaluate_offline(ref,now_datetime(),reason))
+        except Exception:
+            # Healthy rows still get their own evaluation/log. Corrupt or
+            # missing linkage remains unresolved for the next tick; no fake
+            # success or underlying personal content is logged here.
+            store.isolate_exception(ref);unresolved+=1
+    return {"evaluated":evaluated,"evaluation_unresolved":unresolved,"no_provider":True}
+
+
+def reconcile_pending(verify,*,account_key=None):
+    store=FrappeNoticeStore(account_key=account_key);checks=0;unresolved=0
+    for ref in store.verification_due(now_datetime(),20):
+        try:
+            claim=store.claim_verification(ref,now_datetime())
+            if not claim:continue
+            try:result=verify(claim["recipient"],claim["steps"])
+            except Exception:result={}
+            if store.finish_verification(ref,claim,result,now_datetime()):checks+=1
+        except Exception:
+            store.isolate_exception(ref);unresolved+=1
+    return {"verification_rounds":checks,"verification_unresolved":unresolved}
 
 
 def scheduled_notices():
-    """Private scheduler hook; production OA remains explicitly disabled by default."""
+    """Independent VPTUTQ due evaluation runs even without OA credentials."""
     from .production_oa import dispatch_configured
-
-    return dispatch_configured(run_authorized)
+    return dispatch_configured(run_authorized,offline=evaluate_due_offline,reconcile=reconcile_pending)
 
 
 def run_authorized(adapter,*,max_lateness_seconds,limit=100,plan_validator=None):
-    # Private callable only, no browser argument can select an adapter.
-    return run_due(FrappeNoticeStore(plan_validator),adapter,now_datetime(),
+    # Private callable, actual outgoing ACK is never final verified success.
+    return run_due(FrappeNoticeStore(plan_validator,account_key=getattr(adapter,"account_key",None)),adapter,now_datetime(),
                    max_lateness_seconds=max_lateness_seconds,limit=limit,clock=now_datetime)
 
 
@@ -324,7 +624,7 @@ def retry_notice():
     if not row or row.state!="Failed" or row.failure_code!="provider_rejected":
         a.fail("Chỉ gửi lại có chủ đích thông báo đã bị từ chối gửi.")
     progress=FrappeNoticeStore._progress(row)
-    if not progress or progress.get("active_step"):
+    if not progress or progress.get("active_step") or progress.get("verification_active"):
         a.fail("Cần đối soát thông báo chưa rõ kết quả.")
     # Same transaction as audit; no network/worker execution by the page.
     frappe.db.set_value(table,notice_id,{"state":"Planned","retry_requested_on":now_datetime(),"failure_code":None})

@@ -21,6 +21,7 @@
   "response_source",
   "is_current",
   "guest_visible",
+  "current_invitation_since",
   "withdrawn_on",
   "withdrawn_snapshot"
  ],
@@ -129,6 +130,12 @@
    "label": "Đã công bố giấy mời cho khách",
    "fieldtype": "Check",
    "default": "1",
+   "read_only": 1
+  },
+  {
+   "fieldname": "current_invitation_since",
+   "label": "Thời điểm lời mời hiện tại có hiệu lực",
+   "fieldtype": "Datetime",
    "read_only": 1
   },
   {

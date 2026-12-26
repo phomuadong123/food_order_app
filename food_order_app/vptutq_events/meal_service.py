@@ -10,6 +10,7 @@ from food_order_app.conference import api as native
 
 from . import api as a
 from . import domain as d
+from . import notice_audit as notice_logs
 from . import event_service as events
 from . import identity
 from . import linked_scope
@@ -188,7 +189,7 @@ def event_meals(event_id,page=1,page_size=25):
             "deadline":str(row.deadline),"registration_starts_on":str(row.registration_starts_on or ""),
             "state":native._state(row),"can_manage":permissions["edit"],"can_service":permissions["service"],
             "ended":get_datetime(row.meal_ends_on)<=now_datetime(),"ended_on":str(row.ended_on or ""),
-            "revision":int(row.revision),"can_edit_basic":bool(permissions["edit"] or permissions["service"]),
+            "revision":int(row.revision),"can_edit_basic":bool(permissions["edit"] or permissions["service"]),"can_view_notices":bool(permissions["read"]),
             "basic":({"conference_name":row.conference_name,"coordinator":row.coordinator or "","contact":row.contact or "",
                       "notes":row.notes or ""} if permissions["edit"] else
                      {"notes":row.notes or ""} if permissions["service"] else {}),
@@ -235,20 +236,34 @@ def update_meal_basic():
     return {"id":row.name,"revision":int(row.revision)+int(bool(changed)),"changed":bool(changed)}
 
 
-def event_meal_notices(event_meal_id,page=1,page_size=25):
-    user=identity.read_user(admin_only=True)
+def event_meal_notices(event_meal_id,page=1,page_size=25,state="all",verification_state="all",search="",start="",end="",date_basis="planned",kind="all",purpose="all"):
+    # Admin all permitted linked meals; exact assigned kitchen read-only;
+    # ordinary guest has no management log access.
+    user=identity.read_user()
     row=_link_row(event_meal_id)
     scope=linked_scope.require(user,row.conference,"read")
     page,size,offset=a.checked(d.pagination,page,page_size)
-    rows=frappe.db.sql("""
-        SELECT n.name,n.due_on,n.state,n.attempt_count,n.failure_code,n.completed_on,i.guest_name
+    filter_sql,params=a.checked(notice_logs.list_filters,state,verification_state,search,start,end,
+                               recipient_sql="i.guest_name",date_basis=date_basis,kind=kind,purpose=purpose,meal=True)
+    rows=frappe.db.sql(f"""
+        SELECT n.name,n.due_on,n.state,n.attempt_count,n.failure_code,n.completed_on,i.guest_name AS recipient_name,
+            n.recipient_zalo,n.evaluated_on,n.attempted_on,n.accepted_on,n.verified_on,n.verification_state,n.verification_checked_on,n.verification_attempt_count
         FROM `tabVPTUTQ Meal Notice` n JOIN `tabConference Invitation` i
         ON i.name=n.invitation AND i.conference=%s
-        WHERE n.event_meal=%s ORDER BY n.due_on,n.name LIMIT %s OFFSET %s
-    """,(row.conference,row.name,size+1,offset),as_dict=True)
-    return a.page_result([{"id":r.name,"due_on":str(r.due_on),"state":r.state,
-        "recipient_name":r.guest_name,"attempt_count":int(r.attempt_count or 0),"completed_on":str(r.completed_on or ""),
-        "can_retry":bool(scope["edit"] and r.state=="Failed" and r.failure_code=="provider_rejected")} for r in rows],page,size)
+        WHERE n.event_meal=%s{filter_sql} ORDER BY n.due_on,n.name LIMIT %s OFFSET %s
+    """,(row.conference,row.name,*params,size+1,offset),as_dict=True)
+    return a.page_result([notice_logs.list_row(r,can_retry=scope["edit"])|{"kind":"Guest","purpose":"Meal reminder"} for r in rows],page,size)
+
+
+def event_meal_notice_logs(event_meal_id,notice_id,page=1,page_size=25,step="all"):
+    user=identity.read_user()
+    row=_link_row(event_meal_id)
+    linked_scope.require(user,row.conference,"read")
+    notice_id=a.checked(d.identifier,notice_id)
+    if not frappe.db.exists(MEAL_NOTICE,{"name":notice_id,"event_meal":row.name}):
+        identity.deny()
+    page,size,offset=a.checked(d.pagination,page,page_size)
+    return a.checked(notice_logs.list_logs,{"event":row.event,"event_meal":row.name,"notice_type":"Meal","notice_id":notice_id},page,size,offset,step)
 
 
 def finalize_due_meals():

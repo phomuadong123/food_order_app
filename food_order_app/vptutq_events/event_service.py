@@ -13,6 +13,7 @@ from frappe.utils import get_datetime, now_datetime
 from . import api as a
 from . import domain as d
 from . import identity
+from . import notice_audit as notice_logs
 
 DELEGATE = "VPTUTQ Event Delegate"
 MAX_FILE_BYTES = 25 * 1024 * 1024
@@ -202,7 +203,8 @@ def create_event():
             "invite_key":d.digest(["event-invite-v1",doc.name,person]),
             "guest_name":snapshot["full_name"],"position":snapshot["position"],
             "organization":snapshot["organization"],"department":snapshot["department"],
-            "notify_selected":int(person in notify),"response_state":"Pending","is_current":1,"guest_visible":1})
+            "notify_selected":int(person in notify),"response_state":"Pending","is_current":1,"guest_visible":1,
+            "current_invitation_since":now_datetime()})
         invitation_ids[person]=row.name
     for plan in a.checked(d.notice_plan,doc.name,user.name,list(guests),list(recipients),flags,
                           meta["starts_on"],meta["ends_on"],created_on=created_on,response_deadline=response_deadline):
@@ -229,13 +231,13 @@ def _created(event_id,*,repeated):
     """,(event_id,d.MAX_SELECTION+1),as_dict=True)
     max_notices=len(d.MILESTONES)*(d.MAX_SELECTION+1)
     notices=frappe.db.sql("""
-        SELECT name,state FROM `tabVPTUTQ Event Notice` WHERE event=%s ORDER BY name LIMIT %s FOR UPDATE
+        SELECT name,state,verification_state FROM `tabVPTUTQ Event Notice` WHERE event=%s ORDER BY name LIMIT %s FOR UPDATE
     """,(event_id,max_notices+1),as_dict=True)
     if len(guests)>d.MAX_SELECTION or len(notices)>max_notices:
         a.fail("Dữ liệu sự kiện cần được đối soát.")
     return {"id":event_id,"event_code":row.event_code,"revision":int(row.revision),
         "repeated":repeated,"guest_count":len(guests),"notice_count":len(notices),
-        "sent_count":sum(item.state=="Sent" for item in notices)}
+        "sent_count":sum(item.state=="Sent" and item.verification_state=="Verified success" for item in notices)}
 
 
 def list_events(search="",owner="all",page=1,page_size=25):
@@ -305,21 +307,33 @@ def event_guests(event_id,search="",response="all",page=1,page_size=25):
     return a.page_result([_public_invite(row)|{"id":row.name,"notify_selected":bool(row.notify_selected)} for row in rows],page,size)
 
 
-def event_notices(event_id,page=1,page_size=25):
+def event_notices(event_id,page=1,page_size=25,state="all",verification_state="all",search="",start="",end="",milestone="all",date_basis="planned",kind="all",purpose="all"):
     user=identity.read_user(admin_only=True)
     doc=_event(event_id)
     page,size,offset=a.checked(d.pagination,page,page_size)
-    rows=frappe.db.sql("""
+    recipient_sql="COALESCE(i.guest_name,NULLIF(u.real_name,''),NULLIF(u.full_name,''),'Người tạo sự kiện')"
+    filter_sql,params=a.checked(notice_logs.list_filters,state,verification_state,search,start,end,milestone,recipient_sql=recipient_sql,date_basis=date_basis,kind=kind,purpose=purpose)
+    rows=frappe.db.sql(f"""
         SELECT n.name,n.milestone,n.due_on,n.state,n.kind,n.purpose,n.completed_on,n.failure_code,n.attempt_count,
-            COALESCE(i.guest_name,'Người tạo sự kiện') AS recipient_name
+            n.recipient_zalo,n.evaluated_on,n.attempted_on,n.accepted_on,n.verified_on,n.verification_state,n.verification_checked_on,n.verification_attempt_count,
+            {recipient_sql} AS recipient_name
         FROM `tabVPTUTQ Event Notice` n LEFT JOIN `tabVPTUTQ Event Guest` i ON i.name=n.invitation AND i.event=n.event
-        WHERE n.event=%s ORDER BY n.due_on,n.kind,n.name LIMIT %s OFFSET %s
-    """,(doc.name,size+1,offset),as_dict=True)
+        LEFT JOIN `tabZalo User Map` u ON u.name=n.recipient_zalo
+        WHERE n.event=%s{filter_sql} ORDER BY n.due_on,n.kind,n.name LIMIT %s OFFSET %s
+    """,(doc.name,*params,size+1,offset),as_dict=True)
     can_retry=_edit_allowed(doc,user)
-    return a.page_result([{"id":r.name,"milestone":r.milestone,"due_on":str(r.due_on),"state":r.state,
-        "kind":r.kind,"purpose":r.purpose,"recipient_name":r.recipient_name,"completed_on":str(r.completed_on or ""),
-        "attempt_count":int(r.attempt_count or 0),
-        "can_retry":bool(can_retry and r.state=="Failed" and r.failure_code=="provider_rejected")} for r in rows],page,size)
+    return a.page_result([notice_logs.list_row(r,can_retry=can_retry)|{"milestone":r.milestone,"kind":r.kind,"purpose":r.purpose}
+                         for r in rows],page,size)
+
+
+def event_notice_logs(event_id,notice_id,page=1,page_size=25,step="all"):
+    identity.read_user(admin_only=True)
+    doc=_event(event_id)
+    notice_id=a.checked(d.identifier,notice_id)
+    if not frappe.db.exists(a.NOTICE,{"name":notice_id,"event":doc.name}):
+        identity.deny()
+    page,size,offset=a.checked(d.pagination,page,page_size)
+    return a.checked(notice_logs.list_logs,{"event":doc.name,"notice_type":"Event","notice_id":notice_id},page,size,offset,step)
 
 
 def event_audit(event_id,page=1,page_size=25):
@@ -516,7 +530,8 @@ def update_event():
             if not previous.is_current:
                 profile=people[key]
                 values.update(guest_name=profile["full_name"],position=profile["position"],
-                              organization=profile["organization"],department=profile["department"],withdrawn_on=None)
+                              organization=profile["organization"],department=profile["department"],withdrawn_on=None,
+                              current_invitation_since=now_datetime())
             frappe.db.set_value(a.GUEST,previous.name,values)
             ids[key]=previous.name
         else:
@@ -524,15 +539,18 @@ def update_event():
             invitation=a.insert(a.GUEST,{"event":doc.name,"zalo_user":key,
                 "invite_key":d.digest(["event-invite-v1",doc.name,key]),"guest_name":profile["full_name"],
                 "position":profile["position"],"organization":profile["organization"],"department":profile["department"],
-                "notify_selected":int(key in current_notify),"response_state":"Pending","is_current":1,"guest_visible":1})
+                "notify_selected":int(key in current_notify),"response_state":"Pending","is_current":1,"guest_visible":1,
+                "current_invitation_since":now_datetime()})
             ids[key]=invitation.name
     current_plan_keys={item["notice_key"] for item in planned}
     for row in notice_rows:
         if (row.notice_key not in current_plan_keys and not int(row.attempt_count or 0) and row.state!="Sent"
                 and row.state!="Cancelled"):
-            frappe.db.set_value(a.NOTICE,row.name,{"state":"Cancelled","failure_code":None})
+            frappe.db.set_value(a.NOTICE,row.name,{"state":"Cancelled","failure_code":None,
+                "evaluated_on":None,"verification_state":"Not evaluated"})
     for plan in planned:
-        values={"due_on":plan["due_on"],"state":plan["state"],"purpose":plan["purpose"],"failure_code":None}
+        values={"due_on":plan["due_on"],"state":plan["state"],"purpose":plan["purpose"],"failure_code":None,
+                "evaluated_on":None,"verification_state":"Not evaluated","verification_next_on":None}
         prior=existing_notices.get(plan["notice_key"])
         if prior:
             frappe.db.set_value(a.NOTICE,prior.name,values)

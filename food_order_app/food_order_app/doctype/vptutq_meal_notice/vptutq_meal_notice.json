@@ -16,7 +16,15 @@
   "delivery_progress",
   "attempt_count",
   "failure_code",
-  "retry_requested_on"
+  "retry_requested_on",
+  "evaluated_on",
+  "attempted_on",
+  "accepted_on",
+  "verified_on",
+  "verification_state",
+  "verification_checked_on",
+  "verification_next_on",
+  "verification_attempt_count"
  ],
  "fields": [
   {
@@ -64,7 +72,7 @@
    "fieldname": "state",
    "label": "Trạng thái",
    "fieldtype": "Select",
-   "options": "Planned\nNeeds review\nSending\nSent\nFailed",
+   "options": "Planned\nNeeds review\nSending\nSent\nFailed\nNot sent\nPending verification",
    "reqd": 1,
    "default": "Planned",
    "read_only": 1
@@ -99,6 +107,57 @@
    "label": "Yêu cầu gửi lại",
    "fieldtype": "Datetime",
    "read_only": 1
+  },
+  {
+   "fieldname": "evaluated_on",
+   "label": "Thời điểm đánh giá",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "attempted_on",
+   "label": "Gọi OA thực tế lần gần nhất",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "accepted_on",
+   "label": "OA xác nhận tiếp nhận",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "verified_on",
+   "label": "Đã đối soát bản ghi OA",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "verification_state",
+   "label": "Kết quả đối soát",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "options": "Not evaluated\nNot attempted\nUnconfigured\nFailed confirmed\nUnknown\nOA accepted unverified\nVerified success\nLegacy unverified"
+  },
+  {
+   "fieldname": "verification_checked_on",
+   "label": "Lần truy xuất OA gần nhất",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "verification_next_on",
+   "label": "Thời điểm truy xuất tiếp",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "verification_attempt_count",
+   "label": "Số vòng truy xuất",
+   "fieldtype": "Int",
+   "read_only": 1,
+   "default": "0"
   }
  ],
  "permissions": [
