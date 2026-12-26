@@ -89,11 +89,9 @@ def start_vote(session = None):
         return
 
     except Exception as err:
-        frappe.log_error(
-            message=frappe.get_traceback(),
-            title=f"start_vote failed: {str(err)}"
-        )
-        return {"error": "start_vote_failed", "detail": str(err)}
+        frappe.clear_messages()
+        logger.error("[START_VOTE] failed; error_type=%s", type(err).__name__)
+        return {"error": "start_vote_failed", "detail": "Không thể mở xác thực Zalo. Vui lòng thử lại."}
     
 @frappe.whitelist(allow_guest=True)
 def payment_request(session = None):
@@ -138,11 +136,9 @@ def payment_request(session = None):
         return
 
     except Exception as err:
-        frappe.log_error(
-            message=frappe.get_traceback(),
-            title=f"start_vote failed: {str(err)}"
-        )
-        return {"error": "start_vote_failed", "detail": str(err)}
+        frappe.clear_messages()
+        logger.error("[PAYMENT_REQUEST] failed; error_type=%s", type(err).__name__)
+        return {"error": "start_vote_failed", "detail": "Không thể mở xác thực Zalo. Vui lòng thử lại."}
     
 
 
@@ -179,6 +175,13 @@ def start_conference_vote(conference=None, view=None):
 
 @frappe.whitelist(allow_guest=True)
 def zalo_callback(code=None, state=None):
+
+    # The dashboard uses the existing registered callback URI, but has its own
+    # state, browser nonce, one-use consume and opaque menu-only session.
+    if isinstance(state, str) and state.startswith("lunch-dashboard."):
+        from food_order_app.dashboard_auth import callback
+
+        return callback(code, state)
 
     trace_id = frappe.generate_hash(length=8)
 
@@ -316,7 +319,7 @@ def zalo_callback(code=None, state=None):
 
             if demo_site() or not access.eligible(access.profile(user)):
                 return {"error": "conference_identity_unavailable"}
-            establish_from_legacy_callback(None, user, conference=True)
+            establish_from_legacy_callback(None, user, conference=True, verified_external_id=zalo_id)
             return access.redirect(state.removeprefix("conference:"))
 
         # STEP 4: CREATE USER
@@ -366,11 +369,11 @@ def zalo_callback(code=None, state=None):
         from food_order_app.conference import access
 
         if state == "payment_request":
-            establish_from_legacy_callback(None, user, payment=True)
+            establish_from_legacy_callback(None, user, payment=True, verified_external_id=zalo_id)
             return access.redirect("/payment")
         if not frappe.db.exists("Lunch Session", state):
             return {"error": "invalid_vote_session"}
-        establish_from_legacy_callback(state, user)
+        establish_from_legacy_callback(state, user, verified_external_id=zalo_id)
         return access.redirect("/vote?" + urlencode({"session": state}))
 
     except Exception as e:
@@ -654,7 +657,8 @@ def cancel_vote(session, zalo_id=None):
         try:
             session_doc = frappe.get_doc("Lunch Session", session)
         except Exception:
-            logger.error(f"[VOTE] Session not found: {session}")
+            frappe.clear_messages()
+            logger.error("[CANCEL_VOTE] Session lookup failed")
             return {"success": False, "message": "Không tìm thấy phiên đăng ký bữa ăn"}
 
         window = _daily_vote_window(session_doc, now_datetime())
@@ -685,52 +689,88 @@ def cancel_vote(session, zalo_id=None):
         placeholders = ", ".join(["%s"] * len(names))
         active_orders = frappe.db.sql(
             f"""
-            SELECT name, menu_item
+            SELECT name
             FROM `tabLunch Order`
-            WHERE name IN ({placeholders}) AND is_active = 1
+            WHERE name IN ({placeholders}) AND session = %s AND zalo_user = %s AND is_active = 1
             ORDER BY name
             FOR UPDATE
             """,
-            tuple(names),
+            tuple(names) + (session, user),
             as_dict=True,
         )
         if not active_orders:
             return {"success": False, "message": "Không tìm thấy đăng ký bữa ăn nào để hủy"}
 
-        total_refund_amount = 0
-        cancelled_order_names = []
+        # All cancellations (daily, admin, extensions and undo) lock existing
+        # orders first, then the wallet, then the ledger. Acquire the exact
+        # wallet before the ledger instead of waiting in the Refund insert hook.
+        # The helper checks that the user has precisely one wallet; it does not
+        # grant any permissions or enable the extension's mutation endpoints.
+        from food_order_app.lunch_extensions.orders import _lock_wallets
 
+        _lock_wallets([user])
+
+        # Resolve the immutable Pay for EACH locked order before writing anything.
+        # Menu prices can change. An undone Refund and its compensating Pay
+        # must not be confused with the original debit when the order is active again.
+        expected = {order.name for order in active_orders}
+        placeholders = ", ".join(["%s"] * len(expected))
+        ledger = frappe.db.sql(
+            f"""
+            SELECT tx.reference, tx.type, tx.amount, tx.zalo_user, tx.session
+            FROM `tabTransaction` tx
+            LEFT JOIN `tabLunch Undo Transaction` undone ON undone.original_transaction = tx.name
+            LEFT JOIN `tabLunch Undo Transaction` compensation ON compensation.compensating_transaction = tx.name
+            WHERE tx.reference IN ({placeholders}) AND tx.type IN ('Pay', 'Refund')
+              AND undone.name IS NULL AND compensation.name IS NULL
+            ORDER BY tx.reference, tx.name
+            FOR UPDATE
+            """,
+            tuple(sorted(expected)),
+            as_dict=True,
+        )
+        refund_by_order = {}
+        cannot_reconcile = "Không đối soát được giao dịch gốc. Chưa hủy suất hoặc hoàn tiền; vui lòng liên hệ quản trị bếp."
+        for tx in ledger:
+            if (tx.reference not in expected or tx.reference in refund_by_order
+                    or tx.type != "Pay" or tx.zalo_user != user or tx.session != session
+                    or tx.amount is None or tx.amount > 0):
+                return {"success": False, "message": cannot_reconcile}
+            refund_by_order[tx.reference] = -tx.amount
+        if set(refund_by_order) != expected:
+            return {"success": False, "message": cannot_reconcile}
+
+        total_refund_amount = sum(refund_by_order.values())
         for order in active_orders:
-            price = frappe.db.get_value("Lunch Menu Item", order.menu_item, "price") or 0
-            
+            amount = refund_by_order[order.name]
             frappe.db.set_value("Lunch Order", order.name, "is_active", 0)
-            
-            total_refund_amount += price
-            cancelled_order_names.append(order.name)
-
-        if total_refund_amount > 0:
-            refund_tx = frappe.get_doc({
-                "doctype": "Transaction",
-                "zalo_user": user,
-                "type": "Refund",
-                "amount": total_refund_amount,
-                "session": session,
-                "description": f"Hoàn tiền cho {len(cancelled_order_names)} đơn hàng đã hủy",
-                "date": frappe.utils.now()
-            })
-            refund_tx.insert(ignore_permissions=True)
+            if amount:
+                frappe.get_doc({
+                    "doctype": "Transaction",
+                    "zalo_user": user,
+                    "type": "Refund",
+                    "amount": amount,
+                    "reference": order.name,
+                    "session": session,
+                    # Keep the historical daily-cancel journal filter working.
+                    "description": "Hoàn tiền cho 1 đơn hàng đã hủy",
+                    "date": frappe.utils.now(),
+                }).insert(ignore_permissions=True)
 
         frappe.db.commit()
 
         return {
             "success": True, 
-            "message": f"Đã hủy thành công {len(cancelled_order_names)} đăng ký. Tổng tiền hoàn: {total_refund_amount}"
+            "message": f"Đã hủy thành công {len(active_orders)} đăng ký. Tổng tiền hoàn: {total_refund_amount}"
         }
 
-    except Exception as e:
+    except Exception as exc:
         frappe.db.rollback()
-        frappe.log_error(frappe.get_traceback(), "Cancel Vote Error")
-        return {"success": False, "message": f"Có lỗi xảy ra: {str(e)}"}
+        # Frappe exceptions may also have queued messages in _server_messages.
+        # Never return or log the exception payload, traceback, user or order.
+        frappe.clear_messages()
+        logger.error("[CANCEL_VOTE] failed; error_type=%s", type(exc).__name__)
+        return {"success": False, "message": "Không thể hủy đăng ký. Vui lòng thử lại hoặc liên hệ quản trị bếp."}
 
 @frappe.whitelist(allow_guest=True)
 def get_order_status(session, zalo_id=None):
@@ -822,37 +862,82 @@ def get_support_group_info():
         logger.error(f"[GET_SUPPORT_GROUP_INFO] ERROR {error}")
         return {"success": False, "message": "Internal error"}
 
-@frappe.whitelist(allow_guest=True)
+@frappe.whitelist(allow_guest=True, methods=["GET"])
 def get_session_votes(session):
-    owner = None
+    from food_order_app.conference import access
+    from food_order_app.lunch_extensions import vote_auth
+    from food_order_app.lunch_extensions.permissions import MANAGER_ROLES
+    from food_order_app.verified_web import _deny, _qa_request_kind, require_profile
+
+    # This response contains private names, wallet balances and transaction
+    # aggregates. Never treat a disabled/misconfigured auth mode as anonymous
+    # permission; select a principal before any Lunch Session/roster query.
+    access.no_store()
+    request = getattr(frappe.local, "request", None)
+    if (not request or request.method != "GET" or not isinstance(session, str) or not session
+            or "zalo_id" in frappe.form_dict or "isAdmin" in frappe.form_dict):
+        _deny()
+
     roster_filter, roster_args = "", ()
+    kind = None
     if strict_web_enabled():
-        from food_order_app.lunch_extensions.permissions import MANAGER_ROLES
-        from food_order_app.verified_web import require_profile
-
+        if request.scheme != "https":
+            _deny()
         profile = require_profile("daily", session)
-        if profile.roles not in MANAGER_ROLES:
-            owner = profile.name
-    elif getattr(frappe.flags, "vptutq_presentation", None):
-        from food_order_app.demo_access import get_registry
-        from food_order_app.demo_vote import _identity
-        from food_order_app.lunch_extensions.permissions import MANAGER_ROLES
+    else:
+        kind = _qa_request_kind()
+        if kind == "slot":
+            from food_order_app.demo_access import get_registry, session_allowed
+            from food_order_app.demo_vote import _identity
 
-        profile = _identity(session)
-        if profile.roles not in MANAGER_ROLES:
-            owner = profile.name
+            # Recheck the actual presentation cookie and current signed grant,
+            # not just the server flag or the hostname.
+            row = vote_auth._current_session_row()
+            if (not row or row.status != "Authenticated" or not row.vote_expires_at
+                    or row.vote_expires_at <= now_datetime() or row.lunch_session != session
+                    or not session_allowed(row)):
+                _deny()
+            profile = _identity(session)
+        elif kind == "loopback":
+            # The hardened local fixture uses a cookie bound to the current
+            # authenticated fixture login and exact seeded meal, never a URL ID.
+            row = vote_auth._current_session_row()
+            if not row or row.provider != "Local daily demo" or row.lunch_session != session:
+                _deny()
+            principal = vote_auth.get_current_vote_principal(required=True)
+            if (not principal or principal.vote_session != row.name or principal.zalo_user != row.zalo_user
+                    or principal.lunch_session != session):
+                _deny()
+            profile = access.profile(principal.zalo_user)
         else:
-            # A QA manager's roster is limited to participants provisioned for this session.
+            _deny()
+
+    if not profile or not profile.name or not profile.zalo_id or not profile.is_active:
+        _deny()
+    # Default to own rows. Only the current verified Zalo business role may
+    # see a session roster; a Frappe Desk role alone never grants this API.
+    owner = profile.name
+    if access.role(profile) in MANAGER_ROLES:
+        owner = None
+        if kind == "slot":
             grants = (get_registry() or {}).get("grants", {}).values()
             members = {row["user"] for row in grants if row.get("scope") == "daily"
-                       and row.get("session") == session and row.get("user")}
+                       and row.get("session") == session and row.get("user")
+                       and (not row.get("qa_only") or (row.get("qa_until")
+                            and get_datetime(row["qa_until"]) > now_datetime()))}
             roster_filter, roster_args = " AND lo.zalo_user IN %s ", (tuple(sorted(members | {profile.name})),)
-    try:
-        if not session:
-            return {"success": False, "message": "Missing session"}
+        elif kind == "loopback":
+            from food_order_app.conference.demo import OFFICE_USER, KITCHEN_USER, DAILY_USERS
 
+            fixture_ids = tuple(sorted(f"vptutq-demo-{account.split('@')[0]}"
+                                       for account in (OFFICE_USER, KITCHEN_USER, *DAILY_USERS)))
+            roster_filter, roster_args = " AND zum.zalo_id IN %s ", (fixture_ids,)
+    try:
         # Get session date to determine the month
         session_doc = frappe.get_doc("Lunch Session", session)
+        if not session_doc.date:
+            return {"success": False, "code": "missing_meal_date",
+                    "message": "Chưa đủ dữ liệu ngày bữa ăn để thống kê tháng."}
         session_date = getdate(session_doc.date)
 
         start_of_month = datetime.combine(
@@ -864,13 +949,129 @@ def get_session_votes(session):
             datetime.max.time()
         )
 
+        # The Vote roster is a restated meal-month report, not an as-of cash
+        # statement or today's wallet. Follow the inherited active-meal Excel
+        # convention; use actual original Pay (including legacy linked Pay
+        # with no session) rather than a mutable menu price. Keep the personal
+        # wallet unchanged and independently visible in its own history.
+        # The linked Lunch Session date is the actual meal day; only old rows
+        # without a session date fall back to the inherited noon rule.
         rows = frappe.db.sql("""
+            WITH report_window AS (
+                SELECT %s AS start_at, %s AS end_at
+            ), visible_users AS (
+                SELECT DISTINCT lo.zalo_user
+                FROM `tabLunch Order` lo
+                LEFT JOIN `tabZalo User Map` zum ON lo.zalo_user = zum.name
+                WHERE lo.session = %s AND lo.is_active = 1
+                    AND (%s IS NULL OR lo.zalo_user = %s)
+            """ + roster_filter + """
+            ), relevant_orders AS (
+                SELECT scoped.name, scoped.zalo_user, scoped.session, scoped.menu_item,
+                    COALESCE(DATE(meal_session.date), DATE(DATE_ADD(scoped.created_at, INTERVAL CASE
+                        WHEN TIME(scoped.created_at) > '12:00:00' THEN 1 ELSE 0 END DAY))) AS meal_day
+                FROM `tabLunch Order` scoped
+                INNER JOIN visible_users visible ON visible.zalo_user = scoped.zalo_user
+                LEFT JOIN `tabLunch Session` meal_session ON meal_session.name = scoped.session
+                CROSS JOIN report_window bounds
+                WHERE scoped.is_active = 1
+                    AND (scoped.session = %s OR (meal_session.date IS NULL AND scoped.created_at IS NULL)
+                        OR COALESCE(DATE(meal_session.date), DATE(DATE_ADD(scoped.created_at, INTERVAL CASE
+                            WHEN TIME(scoped.created_at) > '12:00:00' THEN 1 ELSE 0 END DAY)))
+                        <= DATE(bounds.end_at))
+            ), order_ledger AS (
+                SELECT t.reference AS order_id,
+                    SUM(CASE WHEN t.type = 'Pay' AND rev.name IS NULL AND comp.name IS NULL
+                        THEN 1 ELSE 0 END) AS original_pays,
+                    MAX(CASE WHEN t.type = 'Pay' AND rev.name IS NULL AND comp.name IS NULL
+                        THEN t.amount ELSE NULL END) AS original_amount,
+                    SUM(CASE WHEN
+                        t.zalo_user = scoped.zalo_user AND t.amount IS NOT NULL
+                        AND (NULLIF(t.session, '') IS NULL OR t.session = scoped.session)
+                        AND (
+                            (rev.name IS NULL AND comp.name IS NULL
+                                AND t.type = 'Pay' AND t.amount <= 0)
+                            OR (peer.reference = t.reference AND peer.zalo_user = scoped.zalo_user
+                                AND (NULLIF(peer.session, '') IS NULL OR peer.session = scoped.session)
+                                AND peer.amount = -t.amount
+                                AND (
+                                    (rev.name IS NOT NULL AND comp.name IS NULL
+                                        AND rev.lunch_order = scoped.name AND t.type = 'Refund'
+                                        AND t.amount >= 0 AND peer.type = 'Pay')
+                                    OR (comp.name IS NOT NULL AND rev.name IS NULL
+                                        AND comp.lunch_order = scoped.name AND t.type = 'Pay'
+                                        AND t.amount <= 0 AND peer.type = 'Refund')
+                                )
+                            )
+                        ) THEN 0 ELSE 1 END) AS invalid_links,
+                    MIN(CASE WHEN t.type = 'Refund' THEN t.amount END) AS min_refund,
+                    MAX(CASE WHEN t.type = 'Refund' THEN t.amount END) AS max_refund,
+                    SUM(t.amount) AS net_amount
+                FROM `tabTransaction` t
+                INNER JOIN relevant_orders scoped ON scoped.name = t.reference
+                LEFT JOIN `tabLunch Undo Transaction` rev ON rev.original_transaction = t.name
+                LEFT JOIN `tabLunch Undo Transaction` comp ON comp.compensating_transaction = t.name
+                LEFT JOIN `tabTransaction` peer ON peer.name =
+                    COALESCE(rev.compensating_transaction, comp.original_transaction)
+                GROUP BY t.reference
+            ), effective_prices AS (
+                SELECT order_id,
+                    CASE WHEN original_pays = 1 AND original_amount <= 0
+                        AND invalid_links = 0 AND net_amount = original_amount
+                        AND (min_refund IS NULL OR (min_refund = -original_amount AND max_refund = -original_amount))
+                        THEN -original_amount ELSE NULL END AS actual_price
+                FROM order_ledger
+            ), priced_orders AS (
+                SELECT o.name, o.zalo_user, o.meal_day,
+                    CASE WHEN p.order_id IS NULL THEN menu.price ELSE p.actual_price END AS price,
+                    CASE WHEN p.order_id IS NULL THEN 1 ELSE 0 END AS price_legacy_estimate,
+                    CASE WHEN (p.order_id IS NOT NULL AND p.actual_price IS NULL)
+                        OR (p.order_id IS NULL AND (menu.price IS NULL OR menu.price < 0))
+                        THEN 1 ELSE 0 END AS price_invalid
+                FROM relevant_orders o
+                LEFT JOIN effective_prices p ON p.order_id = o.name
+                LEFT JOIN `tabLunch Menu Item` menu ON menu.name = o.menu_item
+            ), order_summary AS (
+                SELECT p.zalo_user,
+                    SUM(CASE WHEN p.meal_day BETWEEN DATE(bounds.start_at) AND DATE(bounds.end_at)
+                        THEN 1 ELSE 0 END) AS monthly_order_count,
+                    SUM(CASE WHEN p.meal_day BETWEEN DATE(bounds.start_at) AND DATE(bounds.end_at)
+                        THEN p.price ELSE 0 END) AS monthly_food_cost,
+                    SUM(CASE WHEN p.meal_day BETWEEN DATE(bounds.start_at) AND DATE(bounds.end_at)
+                        THEN p.price_legacy_estimate ELSE 0 END) AS monthly_legacy_price_orders,
+                    SUM(CASE WHEN p.meal_day BETWEEN DATE(bounds.start_at) AND DATE(bounds.end_at)
+                        THEN p.price_invalid ELSE 0 END) AS monthly_invalid_prices,
+                    SUM(CASE WHEN p.meal_day < DATE(bounds.start_at) THEN p.price ELSE 0 END) AS earlier_food_cost,
+                    SUM(CASE WHEN p.meal_day < DATE(bounds.start_at) THEN p.price_legacy_estimate ELSE 0 END) AS earlier_legacy_prices,
+                    SUM(CASE WHEN p.meal_day < DATE(bounds.start_at) THEN p.price_invalid ELSE 0 END) AS earlier_invalid_prices,
+                    SUM(CASE WHEN p.meal_day IS NULL THEN 1 ELSE 0 END) AS undated_orders
+                FROM priced_orders p CROSS JOIN report_window bounds
+                GROUP BY p.zalo_user
+            ), deposit_summary AS (
+                SELECT t.zalo_user,
+                    SUM(CASE WHEN t.type = 'Deposit' AND t.date < bounds.start_at
+                        THEN t.amount ELSE 0 END) AS earlier_deposits,
+                    SUM(CASE WHEN t.type = 'Deposit' AND t.date BETWEEN bounds.start_at AND bounds.end_at
+                        THEN t.amount ELSE 0 END) AS monthly_deposit_amount,
+                    SUM(CASE WHEN t.type = 'Deposit' AND (t.date IS NULL
+                        OR (t.amount IS NULL AND t.date <= bounds.end_at)) THEN 1 ELSE 0 END) AS unknown_deposits,
+                    SUM(CASE WHEN t.amount IS NULL THEN 1 ELSE 0 END) AS unknown_ledger_amounts,
+                    SUM(t.amount) AS actual_ledger_total
+                FROM `tabTransaction` t
+                INNER JOIN visible_users visible ON visible.zalo_user = t.zalo_user
+                CROSS JOIN report_window bounds
+                GROUP BY t.zalo_user
+            )
             SELECT
                 lo.name AS order_id,
                 zum.real_name AS voter_name,
                 zum.full_name AS zalo_name,
                 lmi.item_name AS menu_item_name,
-                lmi.price,
+                CASE WHEN pay.order_id IS NULL THEN lmi.price ELSE pay.actual_price END AS price,
+                CASE WHEN pay.order_id IS NULL THEN 1 ELSE 0 END AS price_legacy_estimate,
+                CASE WHEN (pay.order_id IS NOT NULL AND pay.actual_price IS NULL)
+                    OR (pay.order_id IS NULL AND (lmi.price IS NULL OR lmi.price < 0))
+                    THEN 1 ELSE 0 END AS price_invalid,
                 lo.created_at,
                 CASE
                     WHEN ROW_NUMBER() OVER (
@@ -880,79 +1081,59 @@ def get_session_votes(session):
                     ELSE ''
                 END AS note,
                 COALESCE(wallet.balance, 0) AS wallet_balance,
-                (
-                    COALESCE(wallet.balance, 0)
-                    - COALESCE(deposit_summary.monthly_deposit_amount, 0)
-                    + COALESCE(order_summary.monthly_food_cost, 0)
-                ) AS beginning_balance,
-                COALESCE(order_summary.monthly_order_count, 0) AS monthly_order_count,
-                COALESCE(order_summary.monthly_food_cost, 0) AS monthly_food_cost,
-                COALESCE(deposit_summary.monthly_deposit_amount, 0) AS monthly_deposit_amount
+                CASE WHEN COALESCE(order_summary.earlier_invalid_prices, 0) > 0
+                    OR COALESCE(order_summary.undated_orders, 0) > 0 OR COALESCE(deposit_summary.unknown_deposits, 0) > 0
+                    THEN NULL
+                    ELSE COALESCE(deposit_summary.earlier_deposits, 0) - COALESCE(order_summary.earlier_food_cost, 0)
+                    END AS beginning_balance,
+                CASE WHEN COALESCE(order_summary.earlier_invalid_prices, 0) > 0
+                    OR COALESCE(order_summary.undated_orders, 0) > 0 OR COALESCE(deposit_summary.unknown_deposits, 0) > 0
+                    THEN NULL
+                    ELSE COALESCE(deposit_summary.earlier_deposits, 0) - COALESCE(order_summary.earlier_food_cost, 0)
+                        + COALESCE(deposit_summary.monthly_deposit_amount, 0) - COALESCE(order_summary.monthly_food_cost, 0)
+                    END AS period_end_balance,
+                CASE WHEN COALESCE(order_summary.earlier_legacy_prices, 0) > 0
+                    OR wallet.balance IS NULL OR wallet.balance <> COALESCE(deposit_summary.actual_ledger_total, 0)
+                    OR COALESCE(deposit_summary.unknown_ledger_amounts, 0) > 0 THEN 1 ELSE 0 END AS opening_balance_estimated,
+                CASE WHEN COALESCE(order_summary.earlier_legacy_prices, 0) > 0
+                    OR COALESCE(order_summary.monthly_legacy_price_orders, 0) > 0
+                    OR wallet.balance IS NULL OR wallet.balance <> COALESCE(deposit_summary.actual_ledger_total, 0)
+                    OR COALESCE(deposit_summary.unknown_ledger_amounts, 0) > 0 THEN 1 ELSE 0 END AS period_balance_estimated,
+                CASE WHEN COALESCE(order_summary.undated_orders, 0) > 0 THEN NULL
+                    ELSE COALESCE(order_summary.monthly_order_count, 0) END AS monthly_order_count,
+                CASE WHEN COALESCE(order_summary.undated_orders, 0) > 0 THEN NULL
+                    ELSE COALESCE(order_summary.monthly_food_cost, 0) END AS monthly_food_cost,
+                COALESCE(order_summary.monthly_legacy_price_orders, 0) AS monthly_legacy_price_orders,
+                COALESCE(order_summary.monthly_invalid_prices, 0) AS monthly_invalid_prices,
+                CASE WHEN COALESCE(deposit_summary.unknown_deposits, 0) > 0 THEN NULL
+                    ELSE COALESCE(deposit_summary.monthly_deposit_amount, 0) END AS monthly_deposit_amount
             FROM `tabLunch Order` lo
-            LEFT JOIN `tabZalo User Map` zum
-                ON lo.zalo_user = zum.name
-            LEFT JOIN `tabLunch Menu Item` lmi
-                ON lo.menu_item = lmi.name
-            LEFT JOIN `tabLunch Wallet` wallet
-                ON wallet.zalo_user = lo.zalo_user
-            LEFT JOIN (
-                SELECT
-                    lo2.zalo_user,
-                    COUNT(*) AS monthly_order_count,
-                    SUM(IFNULL(lmi2.price, 0)) AS monthly_food_cost
-                FROM `tabLunch Order` lo2
-                LEFT JOIN `tabLunch Menu Item` lmi2
-                    ON lo2.menu_item = lmi2.name
-                WHERE lo2.is_active = 1
-                    AND DATE(
-                        DATE_ADD(
-                            lo2.created_at,
-                            INTERVAL CASE
-                                WHEN TIME(lo2.created_at) > '12:00:00' THEN 1
-                                ELSE 0
-                            END DAY
-                        )
-                    ) >= %s
-                    AND DATE(
-                        DATE_ADD(
-                            lo2.created_at,
-                            INTERVAL CASE
-                                WHEN TIME(lo2.created_at) > '12:00:00' THEN 1
-                                ELSE 0
-                            END DAY
-                        )
-                    ) <= %s
-                GROUP BY lo2.zalo_user
-            ) order_summary ON order_summary.zalo_user = lo.zalo_user
-            LEFT JOIN (
-                SELECT
-                    t3.zalo_user,
-                    SUM(t3.amount) AS monthly_deposit_amount
-                FROM `tabTransaction` t3
-                WHERE t3.type = 'Deposit'
-                    AND t3.date >= %s
-                    AND t3.date <= %s
-                GROUP BY t3.zalo_user
-            ) deposit_summary ON deposit_summary.zalo_user = lo.zalo_user
+            LEFT JOIN `tabZalo User Map` zum ON lo.zalo_user = zum.name
+            LEFT JOIN `tabLunch Menu Item` lmi ON lo.menu_item = lmi.name
+            LEFT JOIN effective_prices pay ON pay.order_id = lo.name
+            LEFT JOIN `tabLunch Wallet` wallet ON wallet.zalo_user = lo.zalo_user
+            LEFT JOIN order_summary ON order_summary.zalo_user = lo.zalo_user
+            LEFT JOIN deposit_summary ON deposit_summary.zalo_user = lo.zalo_user
             WHERE lo.session = %s
                 AND lo.is_active = 1
                 AND (%s IS NULL OR lo.zalo_user = %s)
             """ + roster_filter + """
             ORDER BY lo.created_at DESC, lo.creation DESC
         """, (
-            start_of_month,         # order_summary
-            end_of_month,           # order_summary
-            start_of_month,         # deposit_summary
-            end_of_month,           # deposit_summary
-            session,                # lo.session
-            owner, owner, *roster_args,
+            start_of_month, end_of_month,
+            session, owner, owner, *roster_args,  # visible users
+            session,                           # include selected-session rows
+            session, owner, owner, *roster_args,
         ), as_dict=True)
 
+        if any(row.pop("price_invalid", 0) or row.pop("monthly_invalid_prices", 0) for row in rows):
+            logger.error("[GET_SESSION_VOTES] Invalid linked meal ledger")
+            return {"success": False, "message": "Không thể đối chiếu giao dịch bữa ăn. Vui lòng thử lại."}
         return {"success": True, "data": rows}
     except Exception:
-        error = traceback.format_exc()
-        logger.error(f"[GET_SESSION_VOTES] ERROR {error}")
-        return {"success": False, "message": "Internal error"}
+        frappe.clear_messages()
+        logger.error("[GET_SESSION_VOTES] Could not load authorized roster")
+        return {"success": False, "message": "Không thể tải danh sách đăng ký. Vui lòng thử lại."}
 
 @frappe.whitelist(allow_guest=True)
 def get_my_session_transactions(zalo_id=None, session=None, from_date=None, to_date=None, page=1, page_size=10):
@@ -998,7 +1179,7 @@ def get_my_session_transactions(zalo_id=None, session=None, from_date=None, to_d
 
         # 1. Lấy tổng số bản ghi
         total = frappe.db.sql(
-            f"SELECT COUNT(*) FROM `tabTransaction` t LEFT JOIN `tabLunch Order` lo ON t.reference = lo.name AND lo.is_active = 1 WHERE {where_clause} AND (t.type != 'pay' OR lo.name IS NOT NULL)",
+            f"SELECT COUNT(*) FROM `tabTransaction` t LEFT JOIN `tabLunch Order` lo ON t.reference = lo.name AND lo.is_active = 1 AND lo.zalo_user = t.zalo_user AND (NULLIF(t.session, '') IS NULL OR lo.session = t.session) WHERE {where_clause} AND (t.type != 'pay' OR lo.name IS NOT NULL)",
             tuple(args),
         )[0][0] or 0
 
@@ -1020,22 +1201,26 @@ def get_my_session_transactions(zalo_id=None, session=None, from_date=None, to_d
                     THEN CONCAT(
                         N'Trừ tiền cho bữa ăn ngày ',
                         DATE_FORMAT(
-                            DATE_ADD(
+                            COALESCE(NULLIF(ls.date, '0000-00-00'), DATE_ADD(
                                 lo.created_at,
                                 INTERVAL (TIME(lo.created_at) > '12:00:00') DAY
-                            ),
+                            )),
                             '%%d/%%m/%%Y'
                         )
                     )
                     ELSE t.description 
                 END AS display_description,
                 t.date AS registration_time,
+                t.creation AS operation_time,
                 COALESCE(lmi.item_name, '') AS menu_item_name,
                 SUM(t.amount) OVER (PARTITION BY t.zalo_user ORDER BY t.date ASC, t.name ASC) AS running_balance
             FROM `tabTransaction` t
             LEFT JOIN `tabZalo User Map` zu ON t.zalo_user = zu.name
             LEFT JOIN `tabLunch Order` lo ON t.reference = lo.name AND lo.is_active = 1
+                AND lo.zalo_user = t.zalo_user
+                AND (NULLIF(t.session, '') IS NULL OR lo.session = t.session)
             LEFT JOIN `tabLunch Menu Item` lmi ON lo.menu_item = lmi.name
+            LEFT JOIN `tabLunch Session` ls ON ls.name = lo.session
             WHERE {where_clause} AND (t.type != 'pay' OR lo.name IS NOT NULL)
             ORDER BY t.date DESC, t.name DESC
             LIMIT %s OFFSET %s
@@ -1054,9 +1239,11 @@ def get_my_session_transactions(zalo_id=None, session=None, from_date=None, to_d
             "page_size": page_size,
             "total": total,
         }
-    except Exception:
-        error = traceback.format_exc()
-        return {"success": False, "message": error}
+    except Exception as exc:
+        # Do not expose exception details or queued Frappe messages to the website.
+        frappe.clear_messages()
+        logger.error("[GET_MY_SESSION_TRANSACTIONS] failed; error_type=%s", type(exc).__name__)
+        return {"success": False, "message": "Không tải được lịch sử giao dịch. Vui lòng thử lại."}
 
 
 @frappe.whitelist()
@@ -1143,10 +1330,8 @@ def refresh_zalo_tokens():
             "grant_type": "refresh_token"
         }
 
-        zalo_log("ZALO REFRESH REQUEST", {
-            "url": url,
-            "payload": payload
-        })
+        # Refresh credentials and response body must never be written to Error Log.
+        zalo_log("ZALO REFRESH REQUEST", "Requesting token refresh")
 
         response = requests.post(
             url,
@@ -1157,21 +1342,15 @@ def refresh_zalo_tokens():
 
         zalo_log("ZALO REFRESH HTTP STATUS", response.status_code)
 
-        zalo_log("ZALO REFRESH RAW RESPONSE", response.text)
 
         try:
             res_data = response.json()
 
-        except Exception:
+        except Exception as exc:
 
-            zalo_log(
-                "ZALO REFRESH JSON ERROR",
-                response.text
-            )
+            zalo_log("ZALO REFRESH JSON ERROR", f"error_type={type(exc).__name__}")
 
             return None
-
-        zalo_log("ZALO REFRESH RESPONSE JSON", res_data)
 
         # SUCCESS
         if "access_token" in res_data:
@@ -1203,19 +1382,13 @@ def refresh_zalo_tokens():
         # FAIL
         else:
 
-            zalo_log(
-                "ZALO REFRESH FAILED",
-                res_data
-            )
+            zalo_log("ZALO REFRESH FAILED", "Provider did not return an access token")
 
             return None
 
-    except Exception:
+    except Exception as exc:
 
-        zalo_log(
-            "ZALO REFRESH SYSTEM ERROR",
-            traceback.format_exc()
-        )
+        zalo_log("ZALO REFRESH SYSTEM ERROR", f"error_type={type(exc).__name__}")
 
         return None
     

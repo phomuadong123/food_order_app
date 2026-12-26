@@ -1,0 +1,62 @@
+{
+ "doctype": "DocType",
+ "name": "VPTUTQ Event Delegate",
+ "module": "Food Order App",
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "track_changes": 1,
+ "field_order": [
+  "event",
+  "zalo_user",
+  "grant_key",
+  "enabled",
+  "changed_by"
+ ],
+ "fields": [
+  {
+   "fieldname": "event",
+   "label": "Sự kiện",
+   "fieldtype": "Link",
+   "options": "VPTUTQ Event",
+   "reqd": 1
+  },
+  {
+   "fieldname": "zalo_user",
+   "label": "Tài khoản được cấp",
+   "fieldtype": "Link",
+   "options": "Zalo User Map",
+   "reqd": 1
+  },
+  {
+   "fieldname": "grant_key",
+   "label": "Mã phân quyền duy nhất",
+   "fieldtype": "Data",
+   "unique": 1,
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "enabled",
+   "label": "Có hiệu lực",
+   "fieldtype": "Check",
+   "default": "1"
+  },
+  {
+   "fieldname": "changed_by",
+   "label": "Quản trị hệ thống cập nhật",
+   "fieldtype": "Link",
+   "options": "User",
+   "read_only": 1
+  }
+ ],
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "create": 1,
+   "write": 1
+  }
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC"
+}

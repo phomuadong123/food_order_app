@@ -9,6 +9,7 @@ from food_order_app.lunch_extensions.vote_auth import vote_oauth_origin
 
 
 def isolated_demo():
+    """Conservative production-transport cutoff. Never authorizes a user or request."""
     site = str(getattr(frappe.local, "site", "")).lower()
     return bool(
         site == "localhost" or site.endswith(".localhost") or frappe.conf.get("vptutq_demo")

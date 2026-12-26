@@ -1,0 +1,53 @@
+"""Verified website page context for the VPTUTQ event UI (not Desk auth)."""
+import frappe
+
+from food_order_app import dashboard_auth
+from food_order_app.branding import brand
+from food_order_app.conference import access
+
+PAGE_TITLES = {
+    "events": "Quản lý sự kiện",
+    "directory": "Danh sách khách mời",
+    "groups": "Nhóm khách mời",
+    "history": "Lịch sử cá nhân",
+    "reports": "Báo cáo, thống kê",
+}
+
+
+def get_page_context(context, page):
+    if page not in PAGE_TITLES:
+        raise frappe.DoesNotExistError
+    context.no_cache = 1
+    access.no_store()
+    principal = dashboard_auth.current()
+    request = getattr(frappe.local, "request", None)
+    # Page entry never issues a second OAuth identity or trusts a query user.
+    if not principal or not request or not access.eligible(principal.user):
+        frappe.flags.redirect_location = "/trang-chu"
+        raise frappe.Redirect
+    user = principal.user
+    role = access.role(user)
+    if ((page in ("directory", "groups") and role != "Admin")
+            or (page == "reports" and role not in ("Admin", "Quản trị bếp"))):
+        frappe.flags.redirect_location = "/trang-chu"
+        raise frappe.Redirect
+    csrf = dashboard_auth.csrf_value(principal, request)
+    if not csrf:
+        frappe.flags.redirect_location = "/trang-chu"
+        raise frappe.Redirect
+    context.brand = brand()
+    context.page_key = page
+    context.event_admin = role == "Admin"
+    context.event_kitchen = role == "Quản trị bếp"
+    context.person = user.get("real_name") or user.get("full_name") or "Người dùng"
+    context.show_conference_person = True
+    context.event_role_label = "Quản trị" if context.event_admin else "Quản trị bếp" if context.event_kitchen else "Đại biểu"
+    context.event_dashboard_csrf = csrf
+    context.event_frappe_csrf = frappe.sessions.get_csrf_token()
+    context.native_handoff_document = (
+        page in ("events", "history") and access.mark_native_handoff_document()
+    )
+    if page == "events" and not context.event_admin:
+        context.title = "Giấy mời của tôi | Hệ thống quản lý Bếp ăn"
+    else:
+        context.title = PAGE_TITLES[page] + " | Hệ thống quản lý Bếp ăn"

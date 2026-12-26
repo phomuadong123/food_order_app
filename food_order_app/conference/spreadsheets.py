@@ -148,7 +148,9 @@ def _rows(file, columns):
 
 @frappe.whitelist(allow_guest=True, methods=["POST"])
 def import_xlsx(kind, conference=None):
-    access.check_management("office", mutation=True)
+    user = access.check_management("office", mutation=True)
+    if kind == "invite":
+        api.linked_scope.require(user, conference, "structural", mutation=True)
     api._check(kind in ("agency", "guest", "invite"), "Danh mục không hợp lệ.")
     file = frappe.request.files.get("file")
     api._check(file and file.filename.lower().endswith(".xlsx"), "Hãy chọn tệp .xlsx.")

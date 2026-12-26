@@ -6,6 +6,7 @@ from urllib.parse import urlencode
 import frappe
 from frappe.utils import now_datetime
 
+from food_order_app import qa_origin
 from food_order_app.branding import SHORT, TITLE
 from food_order_app.conference import access, api, notifications
 from food_order_app.lunch_extensions import vote_auth
@@ -37,15 +38,14 @@ PRESENTATION_GUESTS = (
 
 
 def demo_site():
-    return frappe.local.site == "vptutq.localhost" and frappe.conf.get("vptutq_demo") is True
+    return qa_origin.is_qa_site(frappe.local.site, frappe.conf)
 
 
 def conference_demo_request():
     request = getattr(frappe.local, "request", None)
     return bool(
         demo_site() and os.environ.get("VPTUTQ_LOCAL_CONFERENCE_DEMO") == "1"
-        and frappe.conf.get("host_name") == notifications.MOCK_ORIGIN
-        and request and request.host.lower() in {"localhost", "127.0.0.1", "localhost:8085", "127.0.0.1:8085"}
+        and qa_origin.local_mock_request(qa_origin.current(), request)
     )
 
 
@@ -163,7 +163,51 @@ def _seed_users(password):
                 roles=[dict(role=role) for role in roles])
 
 
+def _require_daily_seed_context():
+    origin = qa_origin.current()
+    if (frappe.session.user != "Administrator" or getattr(frappe.local, "request", None) is not None
+            or frappe.local.site != "vptutq-qa.localhost"
+            or frappe.conf.get("vptutq_qa_site") != frappe.local.site
+            or not origin or not origin.loopback):
+        frappe.throw("Chỉ chuẩn bị dữ liệu thử từ quản trị trên site QA riêng.", frappe.PermissionError)
+
+
+def _seed_daily_serving(session, mapping, meal, price, today):
+    """Create a NEW synthetic serving and original debit as one transaction."""
+    from food_order_app.lunch_extensions.orders import _lock_wallets, get_effective_order_pay
+
+    _require_daily_seed_context()
+    if mapping.zalo_id != DEMO_IDENTITIES["uninvited"] or session.session_name not in (
+            "Phiên cơm đang mở Demo", "Phiên cơm đã đóng Demo"):
+        frappe.throw("Sai phạm vi phiên hoặc người tham gia thử.", frappe.PermissionError)
+    # Serialize repeated setup of this synthetic session. Existing orders are
+    # checked, never retrospectively assigned a price or a missing debit.
+    locked = frappe.db.sql("SELECT name FROM `tabLunch Session` WHERE name = %s FOR UPDATE", (session.name,))
+    if not locked:
+        frappe.throw("Không tìm thấy phiên cơm thử.")
+    selected = frappe.db.sql(
+        """SELECT name, zalo_user, is_active FROM `tabLunch Order`
+             WHERE session = %s AND zalo_user = %s AND menu_item = %s ORDER BY name FOR UPDATE""",
+        (session.name, mapping.name, meal), as_dict=True)
+    _lock_wallets([mapping.name])
+    if selected:
+        for order in selected:
+            if order.is_active:
+                get_effective_order_pay(order)
+        return
+    # The caller obtains price from the actual seeded menu; no stale constant
+    # is used to reconstruct order history. Wallet changes use the normal hook.
+    if price is None or price <= 0:
+        frappe.throw("Giá món ăn thử không hợp lệ.")
+    order = api._insert("Lunch Order", session=session.name, session_name=session.session_name,
+                        session_date=session.date, zalo_user=mapping.name, full_name_zalo=mapping.full_name,
+                        menu_item=meal, is_active=1, created_at=today)
+    api._insert("Transaction", zalo_user=mapping.name, session=session.name, reference=order.name,
+                type="Pay", amount=-price, date=today, description="Đăng ký suất ăn thử")
+
+
 def _seed_daily(today):
+    _require_daily_seed_context()
     meals = [
         _ensure("Lunch Menu Item", {"item_name": name}, item_name=name, price=price, active=1).name
         for name, price in (("Cơm gà và rau luộc", 30000), ("Cơm cá kho và canh", 32000), ("Cơm đậu sốt cà chua", 25000))
@@ -184,10 +228,8 @@ def _seed_daily(today):
                           start_date=today + timedelta(hours=start), end_date=date,
                           menu_items=[dict(menu_item=name) for name in meals])
         mapping = mappings[-1]
-        _ensure("Lunch Order", {"session": session.name, "zalo_user": mapping.name, "menu_item": meals[0]},
-                session=session.name, session_name=label, session_date=session.date,
-                zalo_user=mapping.name, full_name_zalo=mapping.full_name, menu_item=meals[0],
-                name_menu="Cơm gà và rau luộc", is_active=1, created_at=today)
+        price = frappe.db.get_value("Lunch Menu Item", meals[0], "price")
+        _seed_daily_serving(session, mapping, meals[0], price, today)
 
 
 def _seed_legacy_catalog():
@@ -207,9 +249,7 @@ def _seed_legacy_catalog():
 def prepare_conference_demo():
     from food_order_app.conference.migrate import link_legacy_invitations
 
-    if not demo_site():
-        frappe.throw("Dữ liệu mẫu chỉ chạy trên site vptutq.localhost.")
-    frappe.set_user("Administrator")
+    _require_daily_seed_context()
     agencies = _seed_legacy_catalog()
     for guest in frappe.get_all(api.GUEST, filters={"guest_code": ["in", [f"KM{i:02}" for i in range(1, 25)]],
                                                   "zalo_verified": 1},
@@ -236,7 +276,7 @@ def prepare_conference_demo():
     ):
         if frappe.db.exists(api.CONFERENCE, {"conference_code": code}):
             continue
-        name = api.save_conference(dict(
+        name = api._save_conference(dict(
             conference_code=code, conference_name=label, organizer=agencies[0],
             starts_on=starts.replace(hour=8, minute=0), ends_on=starts + timedelta(days=1),
             venue="Hội trường mô phỏng", deadline=now + timedelta(days=1),
@@ -249,26 +289,24 @@ def prepare_conference_demo():
         api._add_guests(conf, guests)
         if desired == api.DRAFT:
             continue
-        api.transition(name, "open")
+        api._transition(name, "open", zalo_user=None)
         conf = api._conference(name, True)
         for index, row in enumerate(api._invites(conf), 1):
             if index % 3:
                 answers = {meal.name: "yes" if index % 3 == 1 else "no" for meal in conf.meals}
-                api.record_response(name, row.name, answers, "Điện thoại", "Ghi nhận mẫu")
+                api._record_response(name, row.name, answers, "Điện thoại", "Ghi nhận mẫu")
         if desired == api.CLOSED:
-            api.transition(name, "close", accept_pending=True)
+            api._transition(name, "close", accept_pending=True, zalo_user=None)
         elif desired == api.EXPIRED:
             conf.db_set("registration_starts_on", now - timedelta(days=2))
             conf.db_set("deadline", now - timedelta(days=1))
 
 
 def seed():
-    if not demo_site():
-        frappe.throw("Dữ liệu mẫu chỉ chạy trên site vptutq.localhost được bật chế độ demo.")
+    _require_daily_seed_context()
     password = os.environ.get("VPTUTQ_DEMO_PASSWORD")
     if not password:
         frappe.throw("Thiếu VPTUTQ_DEMO_PASSWORD.")
-    frappe.set_user("Administrator")
     install_roles()
     system = frappe.get_single("System Settings")
     system.update(dict(time_zone="Asia/Ho_Chi_Minh", language="vi"))
@@ -283,20 +321,61 @@ def seed():
     prepare_conference_demo()
 
 
+DAILY_DEMO_SESSION_NAMES = ("Phiên cơm đang mở Demo", "Phiên cơm đã đóng Demo")
+DAILY_DEMO_PROVIDER = "Local daily demo"
+
+
+def _daily_loopback():
+    site = getattr(frappe.local, "site", None)
+    return bool(site and site != "vptutq.localhost" and frappe.conf.get("vptutq_qa_site") == site
+                and conference_demo_request())
+
+
+def _daily_demo_login(session):
+    """Current authenticated Desk/Web fixture account and exact seeded meal; no URL user."""
+    if not _daily_loopback() or not isinstance(session, str) or not session:
+        return None
+    email = frappe.session.user
+    if email not in (OFFICE_USER, KITCHEN_USER, *DAILY_USERS):
+        return None
+    if frappe.db.get_value("Lunch Session", session, "session_name") not in DAILY_DEMO_SESSION_NAMES:
+        return None
+    identity = f"vptutq-demo-{email.split('@')[0]}"
+    mapped = frappe.db.get_value("Zalo User Map", {"zalo_id": identity, "is_active": 1}, "name")
+    return (mapped, identity) if mapped else None
+
+
+def daily_demo_session_allowed(row):
+    current = _daily_demo_login(row.lunch_session)
+    return bool(row.provider == DAILY_DEMO_PROVIDER and current and current[0] == row.zalo_user)
+
+
 def demo_vote(session=None):
     from food_order_app.lunch_extensions.feature_flags import require_lunch_extensions_enabled
 
     require_lunch_extensions_enabled()
-    email = frappe.session.user
-    if email not in (OFFICE_USER, KITCHEN_USER, *DAILY_USERS):
+    request = getattr(frappe.local, "request", None)
+    if not _daily_loopback() or not request or request.method != "GET":
+        frappe.throw("Phiên mẫu chỉ có trên máy kiểm thử riêng.", frappe.PermissionError)
+    if frappe.session.user == "Guest":
         frappe.local.response.update(type="redirect", location="/login?redirect-to=/dat-com-demo")
         return
-    identity = f"vptutq-demo-{email.split('@')[0]}"
-    user = frappe.db.get_value("Zalo User Map", {"zalo_id": identity, "is_active": 1}, "name")
-    if not session:
-        session = frappe.db.get_value("Lunch Session", {"session_name": "Phiên cơm đang mở Demo"}, "name")
-    vote_auth.establish_from_legacy_callback(session, user)
-    frappe.local.response.update(type="redirect", location=f"/vote?{urlencode(dict(session=session, zalo_id=identity))}")
+    if session is None:
+        session = frappe.db.get_value("Lunch Session", {"session_name": DAILY_DEMO_SESSION_NAMES[0]}, "name")
+    account = _daily_demo_login(session)
+    if not account:
+        frappe.throw("Tài khoản hoặc buổi ăn mẫu không hợp lệ.", frappe.PermissionError)
+    user, identity = account
+    # The locked issuance path rechecks the verified external ID before writing.
+    _doc, token, csrf = vote_auth._new_vote_session(session, user, provider=DAILY_DEMO_PROVIDER,
+                                                   verified_external_id=identity)
+    frappe.db.commit()
+    vote_auth._set_cookie(vote_auth.TOKEN_COOKIE, token, httponly=True,
+                          max_age=vote_auth.VOTE_TTL_SECONDS, secure=request.scheme == "https")
+    vote_auth._set_cookie(vote_auth.CSRF_COOKIE, csrf, httponly=False,
+                          max_age=vote_auth.VOTE_TTL_SECONDS, secure=request.scheme == "https")
+    access.no_store()
+    frappe.local.response.update(type="redirect", location="/vote?" + urlencode({"session": session}))
 
 
 @frappe.whitelist(allow_guest=True, methods=["GET"])
@@ -311,9 +390,7 @@ def sample_links():
 
 
 def prepare_acceptance():
-    if not demo_site():
-        frappe.throw("Dữ liệu mẫu chỉ chạy trên site vptutq.localhost.")
-    frappe.set_user("Administrator")
+    _require_daily_seed_context()
     if not frappe.db.exists("User", GUEST_USER):
         password = os.environ.get("VPTUTQ_DEMO_PASSWORD")
         api._check(password, "Thiếu VPTUTQ_DEMO_PASSWORD cho tài khoản đại biểu.")
@@ -343,7 +420,7 @@ def prepare_acceptance():
     ):
         name = frappe.db.get_value(api.CONFERENCE, {"conference_code": code}, "name")
         if not name:
-            name = api.save_conference(dict(
+            name = api._save_conference(dict(
                 conference_code=code, conference_name=title, organizer=agency.name,
                 starts_on=starts, ends_on=starts + timedelta(days=1), venue="Hội trường Văn phòng",
                 deadline=now + timedelta(days=30), registration_starts_on=now - timedelta(hours=1),
@@ -355,25 +432,25 @@ def prepare_acceptance():
             if scenario == "draft":
                 result[code] = access.target(name)
                 continue
-            api.transition(name, "open")
+            api._transition(name, "open", zalo_user=None)
             conf = api._conference(name, True)
             if scenario != "pending":
                 invite = api._own_invite(conf, access.profile(guest))
                 answers = {meal.name: "no" if scenario == "no" or index == 1 else "yes"
                            for index, meal in enumerate(conf.meals)}
-                api.record_response(name, invite, answers, "Điện thoại",
+                api._record_response(name, invite, answers, "Điện thoại",
                                     "Đại biểu xác nhận lịch tham dự với bộ phận tổng hợp.")
                 if scenario in ("closed", "done", "service"):
-                    api.transition(name, "close", accept_pending=True)
+                    api._transition(name, "close", accept_pending=True, zalo_user=None)
                     if scenario == "done":
                         for meal in conf.meals:
-                            api.update_service(name, meal.name, "Đã phục vụ")
-                        api.transition(name, "complete")
+                            api._update_service(name, meal.name, "Đã phục vụ")
+                        api._transition(name, "complete", zalo_user=None)
                     if scenario == "service":
-                        api.update_service(name, conf.meals[0].name, "Đang chuẩn bị")
+                        api._update_service(name, conf.meals[0].name, "Đang chuẩn bị")
                 if scenario == "expired":
                     conf.db_set({"registration_starts_on": now - timedelta(days=2), "deadline": now - timedelta(days=1)})
                 if scenario == "cancelled":
-                    api.transition(name, "cancel", note="Điều chỉnh lịch làm việc của Văn phòng.")
+                    api._transition(name, "cancel", note="Điều chỉnh lịch làm việc của Văn phòng.", zalo_user=None)
         result[code] = access.target(name)
     return result

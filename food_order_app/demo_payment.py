@@ -9,6 +9,7 @@ from food_order_app.conference import access
 from food_order_app.demo_access import _deny
 from food_order_app.demo_fixtures import PEOPLE
 from food_order_app.lunch_extensions.vote_auth import require_vote_csrf
+from food_order_app.lunch_extensions.orders import _lock_wallets
 
 MARKER = "Giao dịch trải nghiệm"
 
@@ -28,21 +29,42 @@ def _bank_info(test_run=None):
 
 
 def _remove_test_requests(requests):
-    restored = 0
-    for request in requests:
-        if request.transaction_id and frappe.db.exists("Transaction", request.transaction_id):
-            transaction = frappe.get_doc("Transaction", request.transaction_id, for_update=True)
-            if transaction.zalo_user != request.user:
-                _deny()
-            wallet = frappe.get_doc("Lunch Wallet", {"zalo_user": request.user}, for_update=True)
-            wallet.balance = flt(wallet.balance) - flt(transaction.amount)
-            wallet.updated_at = now_datetime()
-            wallet.save(ignore_permissions=True)
-            frappe.delete_doc("Transaction", transaction.name, ignore_permissions=True)
-            restored += 1
-        frappe.delete_doc("Payment Request", request.name, ignore_permissions=True)
-    return {"removed": len(requests), "restored_transactions": restored}
+    # Re-read the previously authorized candidate set under request locks.
+    # A Pending request might have been approved since the initial list read.
+    locked = []
+    for candidate in sorted(requests, key=lambda row: row.name):
+        payment = frappe.get_doc("Payment Request", candidate.name, for_update=True)
+        if (payment.user != candidate.user or payment.bank_info != candidate.bank_info
+                or not str(payment.bank_info).startswith(RUN_PREFIX)
+                or payment.status not in ("Pending", "Approved", "Rejected")
+                or (payment.status == "Approved") != bool(payment.transaction_id)):
+            _deny()
+        locked.append(payment)
 
+    credited = [payment for payment in locked if payment.transaction_id]
+    ids = [payment.transaction_id for payment in credited]
+    if len(set(ids)) != len(ids):
+        _deny()
+    # Acquire all wallet locks in their stable user order before any ledger
+    # locks. Reconcile the entire credit set before changing any wallet.
+    wallets = _lock_wallets([payment.user for payment in credited]) if credited else {}
+    transactions = []
+    for payment in sorted(credited, key=lambda row: row.transaction_id):
+        transaction = frappe.get_doc("Transaction", payment.transaction_id, for_update=True)
+        if (transaction.zalo_user != payment.user or transaction.type != "Deposit"
+                or flt(transaction.amount) <= 0 or flt(transaction.amount) != flt(payment.amount)):
+            _deny()
+        transactions.append((payment, transaction))
+
+    for payment, transaction in transactions:
+        wallet = frappe.get_doc("Lunch Wallet", wallets[payment.user].name, for_update=True)
+        wallet.balance = flt(wallet.balance) - flt(transaction.amount)
+        wallet.updated_at = now_datetime()
+        wallet.save(ignore_permissions=True)
+        frappe.delete_doc("Transaction", transaction.name, ignore_permissions=True)
+    for payment in locked:
+        frappe.delete_doc("Payment Request", payment.name, ignore_permissions=True)
+    return {"removed": len(locked), "restored_transactions": len(transactions)}
 
 def _account():
     entry = frappe.flags.vptutq_presentation
@@ -107,6 +129,7 @@ def decide(request, decision):
             or payment.status != "Pending"):
         _deny()
     if decision == "Approved":
+        _lock_wallets([payment.user])
         transaction = frappe.get_doc(dict(doctype="Transaction", zalo_user=payment.user, type="Deposit",
                                           amount=payment.amount, description="Nạp tiền được duyệt")).insert(
                                               ignore_permissions=True)
@@ -125,7 +148,7 @@ def cleanup_test_run(test_run):
         _deny()
     requests = frappe.get_all("Payment Request", filters={
         "user": ["in", _wallet_users(entry)], "bank_info": _bank_info(test_run),
-    }, fields=["name", "user", "transaction_id"])
+    }, fields=["name", "user", "bank_info"])
     return _remove_test_requests(requests)
 
 
@@ -140,7 +163,7 @@ def cleanup_test_runs():
     }, pluck="name")
     requests = frappe.get_all("Payment Request", filters={
         "user": ["in", users], "bank_info": ["like", RUN_PREFIX + "%"],
-    }, fields=["name", "user", "transaction_id"])
+    }, fields=["name", "user", "bank_info"])
     return _remove_test_requests(requests)
 
 

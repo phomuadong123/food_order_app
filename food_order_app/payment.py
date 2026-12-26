@@ -1,8 +1,12 @@
+from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
+import time
 
 import frappe
 
 from food_order_app.release_policy import production_origin, strict_web_enabled
+from food_order_app import payment_preview
+from food_order_app.lunch_extensions.orders import _lock_wallets
 import qrcode
 import io
 import base64
@@ -36,9 +40,194 @@ def _verified_payment_id(supplied, *, mutation=False):
 
 
 
+def _preview_owner(zalo_id):
+    if not strict_web_enabled():
+        frappe.throw("Chức năng nạp tiền chưa sẵn sàng.", frappe.PermissionError)
+    verified_id = _verified_payment_id(zalo_id, mutation=True)
+    # The verified mutation already holds the mapped actor row lock. Keep
+    # the lookup current under repeatable-read and serialize same-owner confirms.
+    user = frappe.db.get_value("Zalo User Map", {"zalo_id": verified_id},
+                               ["name", "full_name"], as_dict=True, for_update=True)
+    if not user or not user.name:
+        frappe.throw("Không xác định được tài khoản.", frappe.PermissionError)
+    return user
+
+
+def _quote_site():
+    return getattr(frappe.local, "site", "")
+
+
+def _preview_secret():
+    return frappe.conf.get("vptutq_payment_preview_secret")
+
+
+def _bank_fields():
+    return {field: str(frappe.conf.get(key) or "").strip() for field,key in (
+        ("bank", "vptutq_bank_name"), ("account_number", "vptutq_bank_account"),
+        ("account_name", "vptutq_bank_holder"))}
+
+
+def _bank_info_text(bank):
+    return (f"Ngân hàng: {bank['bank']}\nSố tài khoản: {bank['account_number']}\n"
+            f"Tên: {bank['account_name']}\nNội dung: {bank['content']}")
+
+
+def _qr_for_quote(amount, bank):
+    # Preserve the installed transfer payload format; bank interoperability
+    # is a separate owner-authorized acceptance gate, not verified here.
+    qr_data = (f"BANK:{bank['bank']};ACC:{bank['account_number']};"
+               f"AMOUNT:{amount};CONTENT:{bank['content']}")
+    qr = qrcode.QRCode(version=1, box_size=10, border=5)
+    qr.add_data(qr_data)
+    qr.make(fit=True)
+    image = qr.make_image(fill='black', back_color='white')
+    buffer = io.BytesIO()
+    image.save(buffer, format="PNG")
+    return "data:image/png;base64," + base64.b64encode(buffer.getvalue()).decode()
+
+
+def _preview_invalid():
+    return {"success": False, "code": "preview_invalid",
+            "message": "Phiếu xem trước không hợp lệ. Vui lòng kiểm tra lại tài khoản."}
+
+
+def _preview_expired(quote):
+    return {"success": False, "code": "preview_expired", "amount": quote["amount"],
+            "reference": quote["reference"],
+            "message": "Phiếu xem trước đã hết hạn. Nếu đã chuyển khoản, liên hệ quản trị viên bằng mã tham chiếu; không chuyển lại tiền."}
+
+
+def _preview_conflict(quote):
+    # Only the authenticated actor's signed quote, never the conflicting row.
+    return {"success": False, "code": "preview_conflict", "amount":quote["amount"],
+            "reference":quote["reference"],
+            "message": "Thông tin yêu cầu chưa đối soát được. Vui lòng liên hệ quản trị viên."}
+
+
+def _quote_from_token(user, token):
+    return payment_preview.verify(_preview_secret(), token, site=_quote_site(), owner=user.name)
+
+
+def _existing_preview_request(user, quote):
+    row = frappe.db.get_value(
+        "Payment Request", {"preview_id": quote["reference"]},
+        ["name", "user", "amount", "status", "bank_info"], as_dict=True, for_update=True)
+    if not row:
+        return None
+    # For a completed approval the existing business flow permits the manager
+    # to correct the processed amount; the original quote is still immutable.
+    if (row.user != user.name or row.status not in ("Pending", "Approved", "Rejected")
+            or row.bank_info != _bank_info_text(quote["bank"])
+            or (row.status != "Approved" and row.amount != quote["amount"])):
+        return _preview_conflict(quote)
+    result = {"success": True, "payment_request": row.name, "status": row.status,
+              "amount": quote["amount"], "reference": quote["reference"], "replayed": True}
+    if row.status == "Approved":
+        result["processed_amount"] = row.amount
+    return result
+
+
+def _preview_has_expired(quote):
+    now_epoch = int(time.time())
+    return now_epoch < quote["iat"] or now_epoch >= quote["exp"]
+
+
+@frappe.whitelist(allow_guest=True, methods=["POST"])
+def preview_payment_request(amount, zalo_id=None):
+    user = _preview_owner(zalo_id)
+    _verified_finance_available()
+    amount = _verified_amount(amount)
+    try:
+        token, quote = payment_preview.issue(
+            _preview_secret(), site=_quote_site(), owner=user.name, amount=amount,
+            bank_fields=_bank_fields(), issued_at=int(time.time()))
+        return {"success": True, "preview_token": token, "amount": amount,
+                "reference": quote["reference"], "expires_at": quote["expires_at"],
+                "qr_code": _qr_for_quote(amount,quote["bank"]), "bank_info": _bank_info_text(quote["bank"])}
+    except payment_preview.InvalidPreview:
+        return {"success": False, "message": "Chức năng xem trước phiếu nạp tiền chưa sẵn sàng."}
+    except Exception as exc:
+        frappe.logger("payment_preview").error("Preview unavailable: %s", type(exc).__name__)
+        return {"success": False, "message": "Không tạo được phiếu xem trước. Vui lòng thử lại."}
+
+
+@frappe.whitelist(allow_guest=True, methods=["POST"])
+def read_payment_preview(preview_token=None, zalo_id=None):
+    user = _preview_owner(zalo_id)
+    try:
+        quote = _quote_from_token(user, preview_token)
+    except payment_preview.InvalidPreview:
+        return _preview_invalid()
+    try:
+        existing = _existing_preview_request(user, quote)
+        if existing is not None:
+            return existing
+        if _preview_has_expired(quote):
+            return _preview_expired(quote)
+        return {"success": True, "status":"Preview", "amount":quote["amount"],
+                "reference":quote["reference"], "expires_at":quote["expires_at"]}
+    except Exception as exc:
+        frappe.logger("payment_preview").error("Readback failed: %s", type(exc).__name__)
+        return {"success":False, "code":"submit_uncertain",
+                "message":"Chưa kiểm tra được yêu cầu. Vui lòng thử lại chính phiếu này."}
+
+
+def _enqueue_payment_review(full_name, amount):
+    if frappe.conf.get("vptutq_payment_notification_transport") == "zalo":
+        message = (
+            f"Yêu cầu nạp tiền mới từ {full_name} - Số tiền: {amount} VNĐ.\n"
+            "Vui lòng kiểm tra và duyệt yêu cầu tại link!\n"
+            f"{get_url()}/api/method/food_order_app.api.payment_request"
+        )
+        frappe.enqueue("food_order_app.payment.notify_admins_by_zalo", queue="short",
+                       enqueue_after_commit=True, message=message)
+
+
+def _confirm_payment_preview(amount, zalo_id, preview_token):
+    user = _preview_owner(zalo_id)
+    try:
+        quote = _quote_from_token(user, preview_token)
+    except payment_preview.InvalidPreview:
+        return _preview_invalid()
+    if amount is not None and amount != "":
+        if _verified_amount(amount) != quote["amount"]:
+            return _preview_invalid()
+    try:
+        existing = _existing_preview_request(user, quote)
+        if existing is not None:
+            return existing
+        if _preview_has_expired(quote):
+            return _preview_expired(quote)
+        _verified_finance_available()
+        # First valid confirmation only. The owner row is locked and the
+        # nullable UNIQUE preview_id is the durable, database-enforced
+        # idempotency key even when a request is renamed or the cache restarts.
+        payment = frappe.get_doc({
+            "doctype":"Payment Request", "user":user.name, "full_name":user.full_name,
+            "amount":quote["amount"], "status":"Pending", "preview_id":quote["reference"],
+            "bank_info":_bank_info_text(quote["bank"]), "qr_code":_qr_for_quote(quote["amount"],quote["bank"]),
+        }).insert(ignore_permissions=True)
+        _enqueue_payment_review(user.full_name, quote["amount"])
+        return {"success": True, "payment_request":payment.name, "status":"Pending",
+                "amount":quote["amount"], "reference":quote["reference"], "replayed":False}
+    except frappe.PermissionError:
+        frappe.db.rollback()
+        return {"success":False, "message":"Chức năng nạp tiền chưa được bật."}
+    except Exception as exc:
+        # If a concurrent UNIQUE insertion or another write fails, do not
+        # create a different reference. Retry the same signed token/readback.
+        frappe.db.rollback()
+        frappe.logger("payment_preview").error("Confirmation failed: %s", type(exc).__name__)
+        return {"success":False, "code":"submit_uncertain",
+                "message":"Chưa xác nhận được yêu cầu. Vui lòng kiểm tra lại chính phiếu này."}
+
+
 @frappe.whitelist(allow_guest=True)
-def create_payment_request(amount, zalo_id=None):
-    """Tạo yêu cầu thanh toán"""
+def create_payment_request(amount=None, zalo_id=None, preview_token=None):
+    """Verified VPTUTQ confirms an issued quote; legacy callers remain scoped."""
+    if strict_web_enabled():
+        return _confirm_payment_preview(amount, zalo_id, preview_token)
+
     zalo_id = _verified_payment_id(zalo_id, mutation=True)
     verified = strict_web_enabled()
     if verified:
@@ -211,22 +400,30 @@ def get_payment_requests(zalo_id=None, from_date=None, to_date=None, limit=20, o
             clauses.append("user = %s")
             params.append(user_data.name)
 
-        if from_date:
-            conditions.append("creation >= %s")
-            params.append(from_date + " 00:00:00")
-        if to_date:
-            conditions.append("creation <= %s")
-            params.append(to_date + " 23:59:59")
+        # Date pickers mean whole business days, including fractions of the
+        # final second stored in MariaDB DATETIME(6).
+        try:
+            if from_date:
+                start_day = date.fromisoformat(str(from_date))
+                conditions.append("creation >= %s")
+                params.append(start_day.isoformat() + " 00:00:00")
+            if to_date:
+                end_day = date.fromisoformat(str(to_date)) + timedelta(days=1)
+                conditions.append("creation < %s")
+                params.append(end_day.isoformat() + " 00:00:00")
+        except (ValueError, OverflowError):
+            return {"success": False, "message": "Ngày tìm kiếm không hợp lệ."}
 
         clauses.extend(conditions)
         where_clause = " WHERE " + " AND ".join(clauses) if clauses else ""
 
         # Truy vấn dữ liệu
         query = f"""
-            SELECT name, user,full_name, amount, status, qr_code, bank_info, transaction_id, notes, creation
+            SELECT name, user,full_name, amount, status, qr_code, bank_info, transaction_id, notes, creation,
+                preview_id AS reference
             FROM `tabPayment Request`
             {where_clause}
-            ORDER BY creation DESC
+            ORDER BY creation DESC, name DESC
             LIMIT %s OFFSET %s
         """
 
@@ -285,35 +482,46 @@ def approve_payment_request(payment_request_id, zalo_id=None, action=None, notes
         payment_req = frappe.get_doc("Payment Request", payment_request_id, for_update=True)
         if payment_req.status != "Pending":
             return {"success": False, "message": "Yêu cầu này đã được xử lý."}
+        if getattr(payment_req, "transaction_id", None):
+            return {"success": False, "message": "Yêu cầu đã có giao dịch. Vui lòng đối soát trước khi xử lý."}
         if action == "Approved" and not frappe.db.exists("Lunch Wallet", {"zalo_user": payment_req.user}):
             return {"success": False, "message": "Không tìm thấy ví của người yêu cầu."}
+        if action == "Approved":
+            value = price if price not in (None, "") else payment_req.amount
+            amount = _verified_amount(value) if verified else float(value)
+            # Serialize all wallet-affecting operations before inserting a
+            # ledger row, while holding the existing Payment Request lock.
+            _lock_wallets([payment_req.user])
+            payment_req.amount = amount
         payment_req.status = action
         payment_req.approved_by = current_user.name
         payment_req.approved_at = now_datetime()
         payment_req.notes = notes
-        if action == "Approved":
-            value = price if price not in (None, "") else payment_req.amount
-            payment_req.amount = _verified_amount(value) if verified else float(value)
 
-        payment_req.save(ignore_permissions=True)
-        # If approved, add deposit transaction
+        # If approved, add deposit transaction in the same transaction while
+        # still holding the request and wallet locks. Keep its exact reference
+        # on the approved request; never infer links for historical rows.
         if action == "Approved":
             user_name = payment_req.user
             amount = payment_req.amount
             
-            # Update wallet balance
-            wallet = frappe.db.get_value("Lunch Wallet", {"zalo_user": user_name}, "name")
-            if wallet:
-                transaction = frappe.get_doc({
-                    "doctype": "Transaction",
-                    "zalo_user": user_name,
-                    "type": "Deposit",
-                    "amount": amount,
-                    "description": f"Nạp tiền được duyệt bởi {current_user.full_name} - Payment Request: {payment_request_id}",
-                    "date": now_datetime()
-                })
-                transaction.insert(ignore_permissions=True)
+            # The locked, validated wallet is updated by the normal
+            # Transaction.after_insert hook in this same transaction.
+            transaction = frappe.get_doc({
+                "doctype": "Transaction",
+                "zalo_user": user_name,
+                "type": "Deposit",
+                "amount": amount,
+                "description": f"Nạp tiền được duyệt bởi {current_user.full_name} - Payment Request: {payment_request_id}",
+                "date": now_datetime()
+            }).insert(ignore_permissions=True)
+            if not transaction.name:
+                frappe.throw("Không xác định được mã giao dịch nạp tiền.")
+            payment_req.transaction_id = transaction.name
 
+        # Persist the decision and deposit link together. The existing rollback
+        # path covers both wallet/ledger and request if either write fails.
+        payment_req.save(ignore_permissions=True)
         return {
             "success": True,
             "message": "Đã duyệt yêu cầu nạp tiền." if action == "Approved" else "Đã từ chối yêu cầu nạp tiền."
@@ -383,13 +591,30 @@ def get_user_transactions(zalo_id=None, from_date=None, to_date=None, limit=10, 
         
         user_name = user_data.name
         
-        # Build filters
+        # Existing callers may pass exact timestamps (keep inclusive bounds).
+        # A date-only upper bound denotes the whole chosen day, not midnight.
+        upper_op = "<="
+        upper = to_date
+        if isinstance(to_date, str) and len(to_date) == 10:
+            try:
+                upper = (date.fromisoformat(to_date) + timedelta(days=1)).isoformat() + " 00:00:00"
+            except (ValueError, OverflowError):
+                return {"success": False, "message": "Ngày tìm kiếm không hợp lệ."}
+            upper_op = "<"
         filters = {"zalo_user": user_name}
         
-        if from_date:
+        if from_date and to_date:
+            # A dict cannot hold both date predicates; preserve the existing
+            # inclusive bounds by passing their AND intersection to Frappe.
+            filters = [
+                ["zalo_user", "=", user_name],
+                ["date", ">=", from_date],
+                ["date", upper_op, upper],
+            ]
+        elif from_date:
             filters["date"] = [">=", from_date]
-        if to_date:
-            filters["date"] = ["<=", to_date]
+        elif to_date:
+            filters["date"] = [upper_op, upper]
         
         # Get transactions
         transactions = frappe.get_all(
@@ -401,10 +626,11 @@ def get_user_transactions(zalo_id=None, from_date=None, to_date=None, limit=10, 
                 "amount",
                 "description",
                 "date",
+                "creation",
                 "reference",
                 "session"
             ],
-            order_by="date desc, creation desc",
+            order_by="date desc, creation desc, name desc",
             limit=limit,
             start=offset
         )
@@ -427,7 +653,13 @@ def get_user_transactions(zalo_id=None, from_date=None, to_date=None, limit=10, 
             tx.amount_formatted = f"{tx.amount:,.0f} VNĐ"
             
             # Format date
-            tx.date_formatted = frappe.utils.format_datetime(tx.date, "dd/MM/yyyy HH:mm")
+            def readable_time(value):
+                if not value or str(value).startswith("0000-00-00"):
+                    return "Chưa ghi nhận thời gian"
+                return frappe.utils.format_datetime(value, "dd/MM/yyyy HH:mm")
+            tx.date_formatted = readable_time(tx.date)
+            tx.operation_time = tx.creation
+            tx.operation_time_formatted = readable_time(tx.creation)
         
         return {
             "success": True,

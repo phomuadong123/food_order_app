@@ -1,0 +1,34 @@
+<link rel="stylesheet" href="/assets/food_order_app/css/conference.css?v=3">
+<link rel="stylesheet" href="/assets/food_order_app/css/vptutq_events.css?v=1">
+<meta name="referrer" content="{{ 'same-origin' if native_handoff_document else 'no-referrer' }}">
+<div class="vpt-shell vpt-events">
+  {% include "templates/includes/vptutq_header.html" %}
+  <div class="vpt-wrap">
+    <nav class="vpt-tabs ev-nav" aria-label="Nghiệp vụ">
+      <a href="/trang-chu">Trang chủ</a>
+      {% if event_admin %}
+      <a href="/su-kien"{% if page_key == 'events' %} aria-current="page"{% endif %}>Sự kiện</a>
+      <a href="/khach-moi"{% if page_key == 'directory' %} aria-current="page"{% endif %}>Khách mời</a>
+      <a href="/nhom-khach-moi"{% if page_key == 'groups' %} aria-current="page"{% endif %}>Nhóm khách mời</a>
+      <a href="/com-hoi-nghi">Cơm hội nghị</a>
+      <a href="/bao-cao-su-kien"{% if page_key == 'reports' %} aria-current="page"{% endif %}>Báo cáo</a>
+      {% elif event_kitchen %}
+      <a href="/com-hoi-nghi">Cơm hội nghị</a>
+      <a href="/bao-cao-su-kien"{% if page_key == 'reports' %} aria-current="page"{% endif %}>Báo cáo cơm hội nghị</a>
+      {% else %}
+      <a href="/su-kien"{% if page_key == 'events' %} aria-current="page"{% endif %}>Giấy mời của tôi</a>
+      <a href="/lich-su-ca-nhan"{% if page_key == 'history' %} aria-current="page"{% endif %}>Lịch sử cá nhân</a>
+      {% endif %}
+    </nav>
+  </div>
+  <main class="vpt-wrap vpt-main" id="vpt-event-app" data-page="{{ page_key | e }}" data-admin="{{ 1 if event_admin else 0 }}" data-kitchen="{{ 1 if event_kitchen else 0 }}" data-dashboard-csrf="{{ event_dashboard_csrf | e }}" data-frappe-csrf="{{ event_frappe_csrf | e }}">
+    <p class="ev-status" id="vpt-event-status" role="status" aria-live="polite">Đang tải thông tin…</p>
+    <section id="vpt-event-content" aria-live="off" tabindex="-1"></section>
+    <dialog id="vpt-event-dialog" aria-labelledby="vpt-event-dialog-title"></dialog>
+  </main>
+  <footer class="vpt-footer"><div class="vpt-wrap">{% for line in brand.copyright_lines %}<p class="copyright">{{ line | e }}</p>{% endfor %}</div></footer>
+</div>
+<script defer src="/assets/food_order_app/js/vptutq_events_base.js?v=1"></script>
+<script defer src="/assets/food_order_app/js/vptutq_events_meals.js?v=1"></script>
+<script defer src="/assets/food_order_app/js/vptutq_events_admin.js?v=1"></script>
+<script defer src="/assets/food_order_app/js/vptutq_events_reports.js?v=1"></script>

@@ -1,0 +1,288 @@
+"""Event-to-meal orchestration; one new linked meal = one native session.
+
+All native registration/closing/correction/service rules remain in the
+existing conference module. New object grants limit only linked sessions.
+"""
+import frappe
+from frappe.utils import get_datetime, now_datetime
+
+from food_order_app.conference import api as native
+
+from . import api as a
+from . import domain as d
+from . import event_service as events
+from . import identity
+from . import linked_scope
+
+MEAL_NOTICE="VPTUTQ Meal Notice"
+
+
+def _guests(event,*,lock=False):
+    # Current locking reads after the event lock prevent a stale selected roster.
+    rows=frappe.db.sql("""
+        SELECT zalo_user,guest_name,position,organization,department FROM `tabVPTUTQ Event Guest`
+        WHERE event=%s AND is_current=1 ORDER BY zalo_user LIMIT %s
+    """+(" FOR UPDATE" if lock else ""),(event,d.MAX_SELECTION+1),as_dict=True)
+    if len(rows)>d.MAX_SELECTION or len({row.zalo_user for row in rows})!=len(rows):
+        a.fail("Danh sách khách mời cần được đối soát.")
+    return {row.zalo_user:row for row in rows}
+
+
+def meal_agencies():
+    identity.read_user(admin_only=True)
+    rows=frappe.get_all(native.AGENCY,filters={"active":1},fields=("name","agency_name"),
+                        order_by="agency_name,name",limit_page_length=10001)
+    if len(rows)>10000:
+        a.fail("Danh mục đơn vị cần được lọc.")
+    return [{"id":row.name,"name":row.agency_name} for row in rows]
+
+
+def event_meal_candidates(event_id):
+    user=identity.read_user(admin_only=True)
+    doc=events._event(event_id)
+    if not events._edit_allowed(doc,user):
+        identity.deny()
+    guests=_guests(doc.name)
+    return {"items":[{"id":row.zalo_user,"full_name":row.guest_name,"position":row.position or "",
+           "organization":row.organization or "","department":row.department or ""} for row in guests.values()]}
+
+
+def _created_rows(rows,*,repeated):
+    return {"items":[{"id":r.name,"conference_id":r.conference,"venue_category":r.venue_category,
+                      "meal_starts_on":str(r.meal_starts_on),"meal_ends_on":str(r.meal_ends_on)}
+                     for r in rows],"repeated":repeated}
+
+
+def _batch_rows(batch_key):
+    return frappe.db.sql("""
+        SELECT name,conference,event,venue_category,meal_starts_on,meal_ends_on,payload_digest,batch_position
+        FROM `tabVPTUTQ Event Meal` WHERE batch_key=%s ORDER BY batch_position LIMIT %s FOR UPDATE
+    """,(batch_key,d.MAX_MEALS_PER_REQUEST+1),as_dict=True)
+
+
+def create_meals():
+    user,body=a.post_payload()
+    a.checked_keys(body,{"event_id","request_id","meals"})
+    doc=events._event(body["event_id"],lock=True)
+    if not events._edit_allowed(doc,user,lock=True):
+        identity.deny()
+    request_id=events.canonical_request_id(body["request_id"])
+    specs=body["meals"]
+    if not isinstance(specs,list) or not 1<=len(specs)<=d.MAX_MEALS_PER_REQUEST:
+        a.fail("Số bữa ăn trong yêu cầu không hợp lệ.")
+    if any(not isinstance(item,dict) or set(item)!=set(d.MEAL_FIELDS) for item in specs):
+        a.fail("Thông tin bữa cơm không hợp lệ.")
+    batch_key=d.digest(["event-meals-v1",doc.name,user.name,request_id])
+    # Bind the exact input before resolving the event's current guest snapshot.
+    # A retry with guest_ids:null must reuse the previously stored roster even
+    # if the event has changed; never select new guests or recreate a meal.
+    payload_digest=d.digest(specs)
+    existing=_batch_rows(batch_key)
+    if existing:
+        if (len(existing)!=len(specs) or any(row.event!=doc.name or row.payload_digest!=payload_digest
+                or int(row.batch_position)!=index for index,row in enumerate(existing,1))):
+            a.fail("Mã yêu cầu đã được dùng cho danh sách bữa khác.")
+        return _created_rows(existing,repeated=True)
+    snapshot=_guests(doc.name,lock=True)
+    allowed=list(snapshot)
+    specs=[a.checked(d.meal_metadata,raw,allowed) for raw in specs]
+    if sum(len(spec["guest_ids"]) for spec in specs)>d.MAX_SELECTION or sum(
+            len(spec["notify_ids"])*len(spec["notify_times"]) for spec in specs)>50000:
+        a.fail("Yêu cầu có quá nhiều danh sách. Vui lòng chia thành các nhóm bữa nhỏ hơn.")
+    now=now_datetime()
+    if get_datetime(doc.ends_on)<=now:
+        a.fail("Sự kiện đã kết thúc. Chỉ được cập nhật thông tin được phép.")
+    # Validate complete batch before any native writes.
+    for spec in specs:
+        if not frappe.db.get_value(native.AGENCY,{"name":spec["organizer_agency"],"active":1},"name"):
+            a.fail("Đơn vị tổ chức cơm hội nghị không hợp lệ.")
+        if spec["open_registration"] and get_datetime(spec["deadline"])<=now:
+            a.fail("Hạn đăng ký phải còn hiệu lực để mở đăng ký.")
+        # Non-following or inactive guests cannot be newly forced into a native
+        # meal. Native _add_guests also checks the exact current map.
+    selected=sorted({name for spec in specs for name in spec["guest_ids"]})
+    for start in range(0,len(selected),250):
+        chunk=selected[start:start+250]
+        marks=", ".join(["%s"]*len(chunk))
+        eligible=frappe.db.sql(f"""
+            SELECT name FROM `tabZalo User Map` WHERE name IN ({marks})
+            AND COALESCE(zalo_id,'')<>'' AND (is_active=1 OR oa_follower=1)
+        """,tuple(chunk),as_dict=True)
+        if {row.name for row in eligible}!=set(chunk):
+            a.fail("Có khách mời không còn đủ điều kiện nhận đăng ký cơm.")
+    actor=f"Zalo: {identity.name_of(user)} ({user.name})"
+    created=[]
+    for position,spec in enumerate(specs,1):
+        start=get_datetime(spec["meal_starts_on"])
+        native_values={"conference_name":spec["title"],"organizer":spec["organizer_agency"],
+            "description":doc.summary,"starts_on":spec["meal_starts_on"],"ends_on":spec["meal_ends_on"],
+            "venue":spec["venue"],"registration_starts_on":spec["registration_starts_on"],"deadline":spec["deadline"],
+            "coordinator":identity.name_of(user),"contact":doc.contact,"message":"","notes":"",
+            "meals":[{"meal_date":start.date().isoformat(),"meal_period":spec["meal_period"],"venue":spec["venue"]}],
+            "zalo_users":list(spec["guest_ids"])}
+        conf_id=native._save_conference(native_values,actor=actor,guest_snapshots=snapshot)
+        row=a.insert(a.EVENT_MEAL,{"event":doc.name,"conference":conf_id,"creator_zalo":user.name,
+            "venue_category":spec["venue_category"],"meal_starts_on":spec["meal_starts_on"],
+            "meal_ends_on":spec["meal_ends_on"],"batch_key":batch_key,"creation_key":d.digest([batch_key,position]),
+            "payload_digest":payload_digest,"batch_position":position,"revision":1})
+        native_invites=frappe.db.sql("""
+            SELECT name,zalo_user FROM `tabConference Invitation` WHERE conference=%s ORDER BY zalo_user FOR UPDATE
+        """,(conf_id,),as_dict=True)
+        invites={x.zalo_user:x.name for x in native_invites}
+        if set(invites)!=set(spec["guest_ids"]) or len(invites)!=len(native_invites):
+            a.fail("Danh sách khách mời cơm không khớp lựa chọn.")
+        for time in spec["notify_times"]:
+            for recipient in spec["notify_ids"]:
+                a.insert(MEAL_NOTICE,{"event_meal":row.name,"invitation":invites[recipient],"recipient_zalo":recipient,
+                    "notice_key":d.digest(["event-meal-notice-v1",row.name,recipient,time]),"due_on":time,
+                    "state":"Needs review" if get_datetime(time)<now else "Planned"})
+        if spec["open_registration"]:
+            native._transition(conf_id,"open",zalo_user=user,actor=actor)
+        events._audit(doc.name,user,"Tạo cơm hội nghị",{"meal_id":row.name,"title":spec["title"],
+            "venue_category":spec["venue_category"],"guest_count":len(spec["guest_ids"]),
+            "deadline":spec["deadline"],"open_registration":spec["open_registration"]})
+        created.append(row)
+    return _created_rows(created,repeated=False)
+
+
+def event_meals(event_id,page=1,page_size=25):
+    user=identity.read_user()
+    doc=events._event(event_id)
+    page,size,offset=a.checked(d.pagination,page,page_size)
+    admin=identity.admin(user)
+    role=identity.role(user)
+    params=[doc.name]
+    scope=""
+    if not admin:
+        # Ordinary guests see their own native invitation. Assigned kitchen
+        # staff can see just the meals assigned to them, not the event roster.
+        has_event_invite=events._invite(doc.name,user.name)
+        assigned=False
+        if role=="Quản trị bếp":
+            assigned=bool(frappe.db.sql("""
+                SELECT 1 FROM `tabVPTUTQ Meal Assignment` a JOIN `tabVPTUTQ Event Meal` m ON m.name=a.event_meal
+                WHERE m.event=%s AND a.zalo_user=%s AND a.enabled=1 LIMIT 1
+            """,(doc.name,user.name)))
+        if not has_event_invite and not assigned:
+            identity.deny()
+        own="(c.status<>%s AND EXISTS (SELECT 1 FROM `tabConference Invitation` i WHERE i.conference=m.conference AND i.zalo_user=%s))"
+        params.extend((native.DRAFT,user.name))
+        if assigned:
+            own+=" OR EXISTS (SELECT 1 FROM `tabVPTUTQ Meal Assignment` a WHERE a.event_meal=m.name AND a.zalo_user=%s AND a.enabled=1)"
+            params.append(user.name)
+        scope=" AND ("+own+")"
+    rows=frappe.db.sql("""
+        SELECT m.name,m.conference,m.venue_category,m.meal_starts_on,m.meal_ends_on,m.revision,m.ended_on,
+               c.conference_name,c.deadline,c.registration_starts_on,c.status,c.coordinator,c.contact,c.notes,cm.meal_period,cm.venue,
+               (SELECT COUNT(*) FROM `tabConference Invitation` i WHERE i.conference=m.conference) AS invited_count
+        FROM `tabVPTUTQ Event Meal` m JOIN `tabMeal Conference` c ON c.name=m.conference
+        JOIN `tabConference Meal` cm ON cm.parent=c.name AND cm.parenttype='Meal Conference' AND cm.parentfield='meals'
+        WHERE m.event=%s
+    """+scope+" ORDER BY m.meal_starts_on,m.name LIMIT %s OFFSET %s",(*params,size+1,offset),as_dict=True)
+    results=[]
+    for row in rows:
+        permissions=linked_scope.permissions(user,row.conference)
+        results.append({"id":row.name,"conference_id":row.conference,"title":row.conference_name,
+            "venue_category":row.venue_category,"venue":row.venue,"meal_period":row.meal_period,
+            "meal_starts_on":str(row.meal_starts_on),"meal_ends_on":str(row.meal_ends_on),
+            "deadline":str(row.deadline),"registration_starts_on":str(row.registration_starts_on or ""),
+            "state":native._state(row),"can_manage":permissions["edit"],"can_service":permissions["service"],
+            "ended":get_datetime(row.meal_ends_on)<=now_datetime(),"ended_on":str(row.ended_on or ""),
+            "revision":int(row.revision),"can_edit_basic":bool(permissions["edit"] or permissions["service"]),
+            "basic":({"conference_name":row.conference_name,"coordinator":row.coordinator or "","contact":row.contact or "",
+                      "notes":row.notes or ""} if permissions["edit"] else
+                     {"notes":row.notes or ""} if permissions["service"] else {}),
+            "invited_count":int(row.invited_count) if permissions["read"] else None})
+    return a.page_result(results,page,size)
+
+
+def _link_row(event_meal_id,*,lock=False):
+    value=a.checked(d.identifier,event_meal_id)
+    row=frappe.db.get_value(a.EVENT_MEAL,value,("name","event","conference","revision","meal_ends_on",
+        "ended_on","venue_category"),as_dict=True,for_update=lock)
+    if not row:
+        identity.deny()
+    return row
+
+
+def update_meal_basic():
+    user,body=a.post_payload(admin_only=False)
+    a.checked_keys(body,{"event_meal_id","revision","changes"})
+    row=_link_row(body["event_meal_id"],lock=True)
+    scope=linked_scope.permissions(user,row.conference,mutation=True)
+    allowed={"conference_name","coordinator","contact","notes"} if scope["edit"] else {"notes"} if scope["service"] else set()
+    changes=body["changes"]
+    if not isinstance(changes,dict) or not changes or not set(changes).issubset(allowed):
+        identity.deny()
+    if a.checked(d.positive_int,body["revision"],maximum=2147483646)!=int(row.revision):
+        a.fail("Bữa cơm đã thay đổi. Vui lòng tải lại.")
+    values={key:a.checked(d.text,val,maximum=4000 if key=="notes" else 140,
+          required=key=="conference_name",multiline=key=="notes") for key,val in changes.items()}
+    conf=native._conference(row.conference,True)
+    before={key:conf.get(key) or "" for key in values}
+    changed={key:val for key,val in values.items() if before[key]!=val}
+    if changed:
+        if frappe.db.sql("SELECT name FROM `tabVPTUTQ Meal Notice` WHERE event_meal=%s AND state='Sending' LIMIT 1 FOR UPDATE",
+                         (row.name,)):
+            a.fail("Đang xử lý thông báo bữa ăn. Vui lòng thử lại sau.")
+        conf.update(changed)
+        conf.save(ignore_permissions=True)
+        frappe.db.set_value(a.EVENT_MEAL,row.name,"revision",int(row.revision)+1)
+        actor=f"Zalo: {identity.name_of(user)} ({user.name})"
+        details={"meal_id":row.name,"before":{key:before[key] for key in changed},"after":changed}
+        native._event(conf,"Cập nhật thông tin cơ bản",details,actor=actor)
+        events._audit(row.event,user,"Cập nhật thông tin cơ bản bữa cơm",details)
+    return {"id":row.name,"revision":int(row.revision)+int(bool(changed)),"changed":bool(changed)}
+
+
+def event_meal_notices(event_meal_id,page=1,page_size=25):
+    user=identity.read_user(admin_only=True)
+    row=_link_row(event_meal_id)
+    scope=linked_scope.require(user,row.conference,"read")
+    page,size,offset=a.checked(d.pagination,page,page_size)
+    rows=frappe.db.sql("""
+        SELECT n.name,n.due_on,n.state,n.attempt_count,n.failure_code,n.completed_on,i.guest_name
+        FROM `tabVPTUTQ Meal Notice` n JOIN `tabConference Invitation` i
+        ON i.name=n.invitation AND i.conference=%s
+        WHERE n.event_meal=%s ORDER BY n.due_on,n.name LIMIT %s OFFSET %s
+    """,(row.conference,row.name,size+1,offset),as_dict=True)
+    return a.page_result([{"id":r.name,"due_on":str(r.due_on),"state":r.state,
+        "recipient_name":r.guest_name,"attempt_count":int(r.attempt_count or 0),"completed_on":str(r.completed_on or ""),
+        "can_retry":bool(scope["edit"] and r.state=="Failed" and r.failure_code=="provider_rejected")} for r in rows],page,size)
+
+
+def finalize_due_meals():
+    """Independent end witness, never infer actual service or reopen a vote.
+
+    Native deadline closure still owns the authoritative registration snapshot.
+    At actual configured end, record the terminal observation once. Draft or
+    cancelled linked meals remain their genuine native state.
+    """
+    cutoff=now_datetime()
+    after=None
+    while True:
+        cursor="" if after is None else " AND (meal_ends_on>%s OR (meal_ends_on=%s AND name>%s))"
+        args=(cutoff,) if after is None else (cutoff,after[0],after[0],after[1])
+        rows=frappe.db.sql("""
+            SELECT name,meal_ends_on FROM `tabVPTUTQ Event Meal` WHERE meal_ends_on<=%s AND ended_on IS NULL
+        """+cursor+" ORDER BY meal_ends_on,name LIMIT 100",args,as_dict=True)
+        if not rows:
+            return
+        after=(rows[-1].meal_ends_on,rows[-1].name)
+        for candidate in rows:
+            try:
+                row=_link_row(candidate.name,lock=True)
+                if row.ended_on or get_datetime(row.meal_ends_on)>cutoff:
+                    frappe.db.rollback()
+                    continue
+                conf=native._conference(row.conference,True)
+                native._close_if_due_locked(conf)
+                frappe.db.set_value(a.EVENT_MEAL,row.name,{"ended_on":now_datetime(),"ended_native_state":conf.status})
+                a.insert(a.AUDIT,{"event":row.event,"action":"Ghi nhận kết thúc bữa cơm","details":d.canonical({
+                    "meal_id":row.name,"native_state":conf.status,"configured_end":str(row.meal_ends_on)})})
+                frappe.db.commit()
+            except Exception:
+                frappe.db.rollback()
+                frappe.logger("vptutq_event_meal").error("Không thể ghi nhận kết thúc bữa cơm; sẽ thử lại.")
+        if len(rows)<100:
+            return

@@ -5,60 +5,104 @@ from frappe.model.document import Document
 
 from food_order_app.lunch_extensions.audit import write_audit
 from food_order_app.lunch_extensions.feature_flags import lunch_extensions_enabled
+from food_order_app.lunch_extensions.vote_auth import revoke_map_sessions
 
 
-def _can_manage_zalo_user_map():
-    """Keep the pre-extension Desk authority for Lunch Management.
-
-    The extension still resolves the resulting business role from the current
-    map on every request.  This check only restores the established Desk
-    operation; it never trusts a role sent by the browser.
-    """
-
+def _can_change_map_authority():
+    """Desk record maintenance does not itself grant business-role authority."""
+    if frappe.session.user == "Administrator":
+        return True
     if frappe.session.user == "Guest":
         return False
-    roles = set(frappe.get_roles(frappe.session.user))
-    return bool(roles.intersection({"System Manager", "Lunch Management"}))
+    return "System Manager" in frappe.get_roles(frappe.session.user)
+
+
+def _authority(record):
+    if not record:
+        return ("User", False, False)
+    return (
+        (record.get("roles") or "User").strip() or "User",
+        str(record.get("is_active") or "0") == "1" or record.get("is_active") is True,
+        str(record.get("oa_follower") or "0") == "1" or record.get("oa_follower") is True,
+    )
+
+
+def _protected(record):
+    return _authority(record) != ("User", False, False)
+
+
+def _require_authority():
+    if not _can_change_map_authority():
+        frappe.throw(
+            "Chỉ System Manager được thay đổi liên kết định danh, quyền hoặc trạng thái bảo vệ.",
+            frappe.PermissionError,
+        )
+
+
+def _audit_map(document, action, details, *, link=True):
+    if lunch_extensions_enabled():
+        write_audit(action=action, outcome="Succeeded", target_zalo_user=document.name if link else None,
+                    details=details)
 
 
 class ZaloUserMap(Document):
     def validate(self):
         previous = self.get_doc_before_save()
-        previous_role = (previous.get("roles") if previous else "") or "User"
-        previous_active = bool(previous.get("is_active")) if previous else False
-        current_role = (self.get("roles") or "User").strip() or "User"
-        current_active = bool(self.get("is_active"))
-        changed = previous_role != current_role or previous_active != current_active
+        before, after = _authority(previous), _authority(self)
+        # Verified OAuth can create a first, inactive ordinary profile. Its
+        # existing Zalo identity may never be rebound as a routine Desk edit.
+        rebound = bool(previous and previous.get("zalo_id") != self.get("zalo_id"))
+        changed = before != after or rebound
+        if changed:
+            _require_authority()
         self.flags.lunch_extension_role_change = {
             "changed": changed,
-            "previous_role": previous_role,
-            "previous_active": previous_active,
+            "previous_role": before[0], "role": after[0],
+            "previous_is_active": before[1], "is_active": after[1],
+            "previous_oa_follower": before[2], "oa_follower": after[2],
+            "identity_changed": rebound,
         }
-        if changed and not _can_manage_zalo_user_map():
-            frappe.throw(
-                "Chỉ System Manager hoặc Lunch Management được thay đổi Quyền hoặc trạng thái kích hoạt.",
-                frappe.PermissionError,
-            )
 
     def on_update(self):
-        # The append-only audit DocType is part of the extension.  When the
-        # feature is off, retain the legacy Desk operation without requiring
-        # extension tables or hooks.
-        if not lunch_extensions_enabled():
-            return
         change = getattr(self.flags, "lunch_extension_role_change", None) or {}
-        if not change.get("changed"):
-            return
-        # The audit is append-only, while the active role itself remains the
-        # only authority source. No Grant/Identity snapshot is created.
-        write_audit(
-            action="Zalo User Map Role Changed",
-            outcome="Succeeded",
-            target_zalo_user=self.name,
-            details={
-                "previous_role": change.get("previous_role") or "User",
-                "role": (self.roles or "User").strip() or "User",
-                "previous_is_active": bool(change.get("previous_active")),
-                "is_active": bool(self.is_active),
-            },
-        )
+        if change.get("changed"):
+            # A role change, status change or rebind invalidates every scoped
+            # login to this map, regardless of the optional audit feature.
+            revoke_map_sessions([self.name])
+            # No actual external identifier, old or new, in audit details.
+            _audit_map(self, "Zalo User Map Role Changed", dict(change))
+
+    def before_rename(self, old, new, merge=False):
+        # Frappe links and the authorization session use the map document name.
+        # A merge/reassignment is not ordinary profile maintenance.
+        _require_authority()
+
+    def after_rename(self, old, new, merge=False):
+        # Frappe has now updated all Link fields, including session rows.
+        revoke_map_sessions([old, new])
+        _audit_map(self, "Zalo User Map Renamed", {"old_record": old, "merged": bool(merge)})
+
+    def on_trash(self):
+        if _protected(self):
+            _require_authority()
+            # Do not introduce a foreign-key link to a record being deleted.
+            _audit_map(self, "Zalo User Map Deleted", {"map_record": self.name}, link=False)
+        revoke_map_sessions([self.name])
+
+    def validate_share(self, share):
+        # The Frappe v15 DocShare controller calls the target document here.
+        if _protected(self):
+            _require_authority()
+            _audit_map(self, "Zalo User Map Sharing Changed",
+                       {"read": bool(share.get("read")), "write": bool(share.get("write")),
+                        "share": bool(share.get("share")), "everyone": bool(share.get("everyone"))})
+
+
+def guard_removed_share(doc, method=None):
+    """Only apply the map lifecycle policy to shares of a Zalo User Map."""
+    if doc.get("share_doctype") != "Zalo User Map":
+        return
+    record = frappe.get_doc("Zalo User Map", doc.get("share_name"))
+    if _protected(record):
+        _require_authority()
+        _audit_map(record, "Zalo User Map Sharing Removed", {"removed": True})

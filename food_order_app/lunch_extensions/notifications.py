@@ -36,11 +36,18 @@ def _request_context(request):
                request.reason, request.requested_at, request.processed_at,
                request.rejection_reason, request.operation_result, request.session,
                requester.full_name AS requester_name, requester.real_name AS requester_real_name,
-               session.date AS meal_date, processor.full_name AS processor_name
+               session.date AS meal_date,
+               COALESCE(
+                   NULLIF(processor_zalo.full_name, ''),
+                   NULLIF(processor_zalo.real_name, ''),
+                   CASE WHEN request.processed_by != 'Guest'
+                        THEN NULLIF(processor.full_name, '') END
+               ) AS processor_name
         FROM `tabLunch Adjustment Request` request
         LEFT JOIN `tabZalo User Map` requester ON requester.name = request.target_zalo_user
         LEFT JOIN `tabLunch Session` session ON session.name = request.session
         LEFT JOIN `tabUser` processor ON processor.name = request.processed_by
+        LEFT JOIN `tabZalo User Map` processor_zalo ON processor_zalo.name = request.processed_zalo_user
         WHERE request.name = %s
         """,
         (request,),

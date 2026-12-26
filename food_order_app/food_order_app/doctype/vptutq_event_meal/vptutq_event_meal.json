@@ -1,0 +1,132 @@
+{
+ "doctype": "DocType",
+ "name": "VPTUTQ Event Meal",
+ "module": "Food Order App",
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "track_changes": 1,
+ "field_order": [
+  "event",
+  "conference",
+  "creator_zalo",
+  "venue_category",
+  "meal_starts_on",
+  "meal_ends_on",
+  "batch_key",
+  "creation_key",
+  "payload_digest",
+  "batch_position",
+  "revision",
+  "ended_on",
+  "ended_native_state"
+ ],
+ "fields": [
+  {
+   "fieldname": "event",
+   "label": "Sự kiện",
+   "fieldtype": "Link",
+   "options": "VPTUTQ Event",
+   "reqd": 1,
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "conference",
+   "label": "Cơm hội nghị",
+   "fieldtype": "Link",
+   "options": "Meal Conference",
+   "reqd": 1,
+   "unique": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "creator_zalo",
+   "label": "Người tạo",
+   "fieldtype": "Link",
+   "options": "Zalo User Map",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "venue_category",
+   "label": "Địa điểm phục vụ",
+   "fieldtype": "Select",
+   "options": "Kitchen\nExternal",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "meal_starts_on",
+   "label": "Bắt đầu bữa ăn",
+   "fieldtype": "Datetime",
+   "reqd": 1,
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "meal_ends_on",
+   "label": "Kết thúc bữa ăn",
+   "fieldtype": "Datetime",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "batch_key",
+   "label": "Mã yêu cầu tạo các bữa",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "creation_key",
+   "label": "Mã tạo bữa duy nhất",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "unique": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "payload_digest",
+   "label": "Dấu vết yêu cầu",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "batch_position",
+   "label": "Vị trí bữa trong yêu cầu",
+   "fieldtype": "Int",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "revision",
+   "label": "Phiên bản",
+   "fieldtype": "Int",
+   "default": "1",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "ended_on",
+   "label": "Thời điểm ghi nhận kết thúc",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "ended_native_state",
+   "label": "Trạng thái cơm ghi nhận khi kết thúc",
+   "fieldtype": "Data",
+   "read_only": 1
+  }
+ ],
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1
+  }
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC"
+}

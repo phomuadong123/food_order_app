@@ -16,7 +16,7 @@
 {% if lunch_extensions_enabled %}
 <link rel="stylesheet" href="/assets/food_order_app/css/lunch_extensions_vote.css?v={{ frappe.utils.generate_hash(8) }}">
 {% endif %}
-<link rel="stylesheet" href="/assets/food_order_app/css/vptutq_theme.css?v=8">
+<link rel="stylesheet" href="/assets/food_order_app/css/vptutq_theme.css?v=10">
 <meta id="food-order-website-session" data-verified="{{ 1 if verified_web else 0 }}">
 <script src="/assets/food_order_app/js/verified_web.js?v=1"></script>
 {% endblock %}
@@ -66,7 +66,7 @@
 <aside id="lunch-extension-root" aria-live="polite"{% if conference_role %} data-conference-role="{{ conference_role | e }}"{% endif %}></aside>
 {% endif %}
 
-<div id="menu">Loading...</div>
+<div id="menu">Đang tải thực đơn…</div>
 
 <div class="vote-history">
     <h2>Danh sách đã đăng ký</h2>
@@ -113,10 +113,10 @@
         </div>
         <div class="history-modal-body">
             <div class="history-filter-row" style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-bottom:12px;">
-                <label style="display:flex;flex-direction:column;font-size:13px;">Từ ngày
+                <label style="display:flex;flex-direction:column;font-size:13px;">Từ ngày giao dịch
                     <input type="date" id="my-history-from-date" style="padding:6px 8px;border:1px solid #ccc;border-radius:4px;min-width:160px;" />
                 </label>
-                <label style="display:flex;flex-direction:column;font-size:13px;">Đến ngày
+                <label style="display:flex;flex-direction:column;font-size:13px;">Đến ngày giao dịch
                     <input type="date" id="my-history-to-date" style="padding:6px 8px;border:1px solid #ccc;border-radius:4px;min-width:160px;" />
                 </label>
                 <button id="my-history-search-btn" class="vote-btn vote-btn-secondary" type="button" style="height:38px;margin-top: 10px;">Tìm</button>
@@ -139,6 +139,39 @@
 <script src="/assets/food_order_app/js/lunch_extensions_vote.js?v={{ frappe.utils.generate_hash(8) }}"{% if presentation %} data-presentation="1"{% endif %}></script>
 {% endif %}
 <script>
+// Keep technical error payloads out of the public Vote page.
+function showVoteMenuFailure() {
+    const container = document.getElementById("menu");
+    if (container) {
+        const message = document.createElement("div");
+        message.style.cssText = "color:#d0002f;padding:10px";
+        message.textContent = "Không tải được thực đơn. Vui lòng tải lại trang để thử lại.";
+        container.replaceChildren(message);
+    }
+    if (window.frappe && frappe.msgprint) {
+        frappe.msgprint({
+            title: "Không tải được thực đơn",
+            message: "Vui lòng tải lại trang để thử lại.",
+            indicator: "red"
+        });
+    }
+}
+
+// The original ledger descriptions and IDs remain stored for reconciliation.
+// Show business descriptions in personal history, not technical audit IDs.
+function formatVoteHistoryDescription(value) {
+    const description = String(value || "");
+    if (/^Hoàn tác thao tác \S+ · giao dịch gốc \S+$/.test(description)) return "Đã hoàn tác một điều chỉnh theo quyết định quản trị.";
+    if (/^Hoàn tiền điều chỉnh qua yêu cầu \S+ \S+$/.test(description)) return "Hoàn tiền sau khi điều chỉnh yêu cầu.";
+    if (/^Điều chỉnh bổ sung qua yêu cầu \S+$/.test(description)) return "Điều chỉnh bổ sung theo yêu cầu đã duyệt.";
+    if (description.startsWith("Nạp tiền được duyệt bởi ")) {
+        // The payment request is a useful business reference; retain its
+        // value, but use a Vietnamese label instead of the technical DocType.
+        return description.replace(" - Payment Request: ", " - Mã yêu cầu: ");
+    }
+    return description || "-";
+}
+
 
     frappe.ready(async function () {
 
@@ -349,25 +382,8 @@
 
             } catch (error) {
 
-                if (!isPresentation) console.error("loadMenu error:", error)
-
-                const container = document.getElementById("menu")
-
-                if (container) {
-                    container.innerHTML = `
-                <div style="color:red;padding:10px">
-                    Failed to load menu
-                </div>
-            `
-                }
-
-                if (frappe && frappe.msgprint) {
-                    frappe.msgprint({
-                        title: "Menu Error",
-                        message: error.message,
-                        indicator: "red"
-                    })
-                }
+                if (!isPresentation) console.error("loadMenu request failed");
+                showVoteMenuFailure();
 
             }
 
@@ -636,7 +652,7 @@
                     renderWalletBalance(payload.wallet_balance || 0);
                 }
             } catch (error) {
-                if (!isPresentation) console.error("refreshWalletBalance error:", error);
+                if (!isPresentation) console.error("refreshWalletBalance request failed");
             }
         }
 
@@ -659,6 +675,10 @@
 
                 const payload = res && res.message ? res.message : null;
                 if (!payload || !payload.success) {
+                    if (payload && payload.code === "missing_meal_date") {
+                        container.innerHTML = '<div class="empty-text">Chưa đủ dữ liệu ngày bữa ăn để thống kê tháng.</div>';
+                        return;
+                    }
                     throw new Error((payload && payload.message) || "Chưa tải được danh sách đăng ký");
                 }
 
@@ -686,7 +706,7 @@
                                     <th class="text-center">Tiền nộp trong tháng<br><span class="sub">(6)</span></th>
                                     <th class="text-center">Số lượt trong tháng<br><span class="sub">(7)</span></th>
                                     <th class="text-center">Tiền ăn trong tháng<br><span class="sub">(8)</span></th>
-                                    <th class="text-center">Tiền còn lại<br><span class="sub formula">(9 = 5 + 6 - 8)</span></th>
+                                    <th class="text-center">Tiền còn lại trong tháng<br><span class="sub formula">(9 = 5 + 6 - 8)</span></th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -697,21 +717,23 @@
                     const zaloName = escapeHtml(row.zalo_name || "-");
                     const createdAt = escapeHtml(formatDateTime(row.created_at));
 
-                    const beginningBalanceNumber = Number(row.beginning_balance || 0);
-                    const monthlyDepositAmountNumber = Number(row.monthly_deposit_amount || 0);
-                    const monthlyOrderCountNumber = Number(row.monthly_order_count || 0);
-                    const monthlyFoodCostNumber = Number(row.monthly_food_cost || 0);
-                    const walletBalanceNumber = Number(row.wallet_balance || 0);
-
-                    const beginningBalance = beginningBalanceNumber.toLocaleString("vi-VN");
-                    const monthlyDepositAmount = monthlyDepositAmountNumber.toLocaleString("vi-VN");
-                    const monthlyOrderCount = monthlyOrderCountNumber.toLocaleString("vi-VN");
-                    const monthlyFoodCost = monthlyFoodCostNumber.toLocaleString("vi-VN");
-                    const walletBalance = walletBalanceNumber.toLocaleString("vi-VN");
+                    const periodEnd = row.period_end_balance;
+                    const formatAmount = (value) => value == null || !Number.isFinite(Number(value))
+                        ? "Chưa đủ dữ liệu" : Number(value).toLocaleString("vi-VN");
+                    const estimate = (value, flag) => value != null && Number(flag) > 0
+                        ? ' <small>(tạm tính)</small>' : '';
+                    const beginningBalance = formatAmount(row.beginning_balance);
+                    const monthlyDepositAmount = formatAmount(row.monthly_deposit_amount);
+                    const monthlyOrderCount = formatAmount(row.monthly_order_count);
+                    const monthlyFoodCost = formatAmount(row.monthly_food_cost);
+                    const periodBalance = formatAmount(periodEnd);
+                    const openingNote = estimate(row.beginning_balance, row.opening_balance_estimated);
+                    const foodNote = estimate(row.monthly_food_cost, row.monthly_legacy_price_orders);
+                    const periodNote = estimate(periodEnd, row.period_balance_estimated);
 
                     let balanceClass = "balance-zero";
-                    if (walletBalanceNumber > 0) balanceClass = "balance-positive";
-                    if (walletBalanceNumber < 0) balanceClass = "balance-negative";
+                    if (periodEnd != null && Number(periodEnd) > 0) balanceClass = "balance-positive";
+                    if (periodEnd != null && Number(periodEnd) < 0) balanceClass = "balance-negative";
 
                     tableHtml += `
                         <tr>
@@ -720,11 +742,11 @@
                             <td class="text-center name-cell">${zaloName}</td>
                             <td class="text-center text-small split-col">${createdAt}</td>
 
-                            <td class="text-center amount-cell">${beginningBalance}</td>
+                            <td class="text-center amount-cell">${beginningBalance}${openingNote}</td>
                             <td class="text-center amount-cell deposit-cell">${monthlyDepositAmount}</td>
                             <td class="text-center amount-cell order-count-cell">${monthlyOrderCount}</td>
-                            <td class="text-center amount-cell food-cost-cell">${monthlyFoodCost}</td>
-                            <td class="text-center amount-cell balance-cell ${balanceClass}">${walletBalance}</td>
+                            <td class="text-center amount-cell food-cost-cell">${monthlyFoodCost}${foodNote}</td>
+                            <td class="text-center amount-cell balance-cell ${balanceClass}">${periodBalance}${periodNote}</td>
                         </tr>
                     `;
                 });
@@ -770,7 +792,6 @@
                 if (myHistoryToDate) args.to_date = myHistoryToDate;
 
                 const res = await scopedVoteCall("get_my_session_transactions", args);
-                if (!isPresentation) console.log("get_my_session_transactions response:", res);
 
                 const payload = res && res.message ? res.message : null;
                 if (!payload || !payload.success) {
@@ -810,7 +831,7 @@
                                     <th class="text-center">Họ và tên</th>
                                     <th class="text-center">Tên Zalo</th>
                                     <th class="text-center">Loại giao dịch</th>
-                                    <th class="text-center">Thời gian đăng ký</th>
+                                    <th class="text-center">Thời gian giao dịch</th>
                                     <th class="text-center">Đã đăng ký</th>
                                     <th class="text-center">Mô tả</th>
                                     <th class="text-center">Số tiền</th>
@@ -819,6 +840,8 @@
                             <tbody>
                 `;
 
+                const historyTime = value => !value || String(value).startsWith("0000-00-00")
+                    ? "Chưa ghi nhận thời gian" : formatDateTime(value);
                 rows.forEach((row,index) => {
                     const stt = index + 1;
                     tableHtml += `
@@ -827,9 +850,12 @@
                             <td class="text-center history-name-cell">${escapeHtml(row.user_zalo_name || "-")}</td>
                             <td class="text-center history-name-cell">${escapeHtml(row.user_real_name || "-")}</td>
                             <td class="text-center">${escapeHtml(row.transaction_type_vn || "-")}</td>
-                            <td class="text-center text-small">${escapeHtml(formatDateTime(row.registration_time))}</td>
+                            <td class="text-center text-small">
+                                <div>Ghi nhận: ${escapeHtml(historyTime(row.operation_time))}</div>
+                                <small>Ngày giao dịch: ${escapeHtml(historyTime(row.registration_time))}</small>
+                            </td>
                             <td class="text-center history-menu-cell">${escapeHtml(row.menu_item_name || "-")}</td>
-                            <td class="history-description-cell">${escapeHtml(row.display_description || "-")}</td>
+                            <td class="history-description-cell">${escapeHtml(formatVoteHistoryDescription(row.display_description))}</td>
                             <td class="text-center amount-cell history-amount-cell">${formatCurrency(row.amount)} VND</td>
                         </tr>
                     `;
@@ -844,7 +870,7 @@
                 container.innerHTML = tableHtml;
                 renderMyHistoryPagination(total, page, pageSize);
             } catch (error) {
-                if (!isPresentation) console.error("loadMyTransactionHistoryContent error:", error);
+                if (!isPresentation) console.error("loadMyTransactionHistoryContent request failed");
                 container.innerHTML = `<div class="empty-text" style="color:#d0002f;">Không tải được lịch sử giao dịch.</div>`;
                 if (paginationContainer) paginationContainer.innerHTML = "";
             }

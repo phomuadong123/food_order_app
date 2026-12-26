@@ -4,7 +4,6 @@ import hashlib
 import hmac
 import json
 import os
-import re
 import secrets
 from datetime import timedelta
 from urllib.parse import parse_qs, urlencode, urlsplit
@@ -12,12 +11,12 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 import frappe
 from frappe.utils import get_datetime, now_datetime
 
+from food_order_app import qa_origin
 from food_order_app.conference import access
 from food_order_app.conference.demo import demo_site
 from food_order_app.lunch_extensions import vote_auth
 
 PROVIDER = "VPTUTQ presentation"
-HOST = re.compile(r"show-([a-f0-9]{16})\.localhost(?::8085)?")
 KEY = "vptutq_presentation"
 CONFERENCE_CODES = ("TN01", "TN02", "TN03", "TN04", "TN05", "TN06", "TN07", "TN08", "TN09")
 CONFERENCE_READ = frozenset({
@@ -29,12 +28,12 @@ CONFERENCE_WRITE = frozenset({"respond", "record_response", "transition", "add_g
 
 
 def enabled():
-    return demo_site() and os.environ.get("VPTUTQ_PRESENTATION") == "1"
+    return bool(demo_site() and os.environ.get("VPTUTQ_PRESENTATION") == "1" and qa_origin.current())
 
 
 def match_host():
     request = getattr(frappe.local, "request", None)
-    return HOST.fullmatch(request.host.lower()) if request else None
+    return qa_origin.match_slot(qa_origin.current(), request)
 
 
 def get_registry():
@@ -46,7 +45,10 @@ def token_for(registry, slot):
 
 
 def entry_url(registry, slot):
-    return f"http://show-{slot}.localhost:8085/trai-nghiem#{token_for(registry, slot)}"
+    origin = qa_origin.current()
+    if not origin:
+        _deny()
+    return f"{origin.slot_origin(slot)}/trai-nghiem#{token_for(registry, slot)}"
 
 
 def grant():
@@ -83,6 +85,9 @@ def _deny():
 def check_request():
     host = match_host()
     if not host:
+        request = getattr(frappe.local, "request", None)
+        if request and qa_origin.reserved(request.host):
+            _deny()
         return
     access.no_store()
     current = grant()
@@ -311,7 +316,7 @@ def _conference_grants():
 
 
 def issue(days=14):
-    if not demo_site() or frappe.session.user != "Administrator":
+    if not enabled() or frappe.session.user != "Administrator" or getattr(frappe.local, "request", None):
         _deny()
     days = int(days)
     if not 1 <= days <= 30:

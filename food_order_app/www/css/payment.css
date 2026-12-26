@@ -312,3 +312,24 @@ td {
 .disabled {
     opacity: 0.5; cursor: not-allowed;
 }
+
+/* The payment list already scrolls horizontally on narrow screens.
+ * Make that region reachable by keyboard and keep date labels with inputs. */
+#transaction-filters > label {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+}
+#transaction-filters input[type="date"] {
+    max-width: 100%;
+    box-sizing: border-box;
+}
+.payment-section:focus-visible {
+    outline: 3px solid #a50010;
+    outline-offset: 2px;
+}
+.payment-state {
+    display: inline-block;
+    line-height: 1.4;
+}

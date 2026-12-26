@@ -10,7 +10,13 @@
 .vpt-qa-payment .button-group { display: flex; align-items: end; gap: 10px; flex-wrap: wrap; }
 .vpt-qa-payment #transaction-filters { margin-bottom: 12px; }
 .vpt-qa-payment #transaction-filters label { display: grid; gap: 3px; }
-.vpt-qa-payment :is(#wallet-requests,#wallet-transactions) { overflow-x: auto; }
+/* Only the table scrolls; page navigation remains within reach at phone widths. */
+.vpt-qa-payment .vpt-table { overflow-x: auto; }
+.vpt-qa-payment :is(.vpt-table,.vpt-pager button):focus-visible {
+    outline: 2px solid var(--vpt-brand-deep, #a50010); outline-offset: 2px;
+}
+.vpt-qa-payment .vpt-pager button { min-height: 44px; }
+.vpt-qa-payment .vpt-pager button:disabled { cursor: default; }
 .vpt-qa-payment :is(.vpt-table,table) { width: 100%; }
 .vpt-qa-payment table :is(th,td) { padding: 8px; border-bottom: 1px solid #e0e5ea; text-align: left; }
 .vpt-qa-payment .vpt-actions button, .vpt-qa-payment .vpt-pager button { padding: 7px 10px; border: 1px solid #a9b0b8; border-radius: 6px; }

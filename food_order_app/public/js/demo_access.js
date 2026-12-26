@@ -55,8 +55,12 @@
     function localLink(raw) {
         try {
             const url = new URL(raw);
-            if (url.protocol === "http:" && /^show-[a-f0-9]{16}\.localhost$/.test(url.hostname)
-                && url.port === "8085" && url.pathname === "/trai-nghiem" && !url.search
+            const slotHost = /^show-[a-f0-9]{16}\.(.+)$/;
+            const current = slotHost.exec(location.hostname), target = slotHost.exec(url.hostname);
+            const loopback = current && (current[1] === "localhost" || current[1].endsWith(".localhost"));
+            if (current && target && current[1] === target[1] && url.protocol === location.protocol
+                && (url.protocol === "https:" || (url.protocol === "http:" && loopback))
+                && url.port === location.port && url.port !== "8085" && url.pathname === "/trai-nghiem" && !url.search
                 && !url.username && !url.password && /^#[a-f0-9]{64}$/.test(url.hash)) return url.href;
         } catch {
             // Ignore an unusable display link without exposing its contents.

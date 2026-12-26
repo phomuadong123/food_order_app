@@ -146,7 +146,7 @@ body { background: #f5f7f6; color: #202925; }
 .vpt-conference .vpt-state[data-conference-state="cancelled"] { color: #853438; background: #fbebec; border-color: #e7c5c8; }
 .vpt-conference .vpt-state[data-conference-state="upcoming"] { color: #6b500e; background: #fff8e4; border-color: #eadba7; }
 @media (prefers-reduced-motion: no-preference) {
-    .vpt-conference .vpt-state[data-conference-state="open"]::before { animation: vpt-conference-ring 1s ease-out infinite; }
+    .vpt-conference .vpt-state[data-conference-state="open"]::before { animation: vpt-conference-ring 1s ease-out 2; }
 }
 @keyframes vpt-conference-ring { from { box-shadow: 0 0 0 0 #dc262666; } to { box-shadow: 0 0 0 5px transparent; } }
 .vpt-conference .vpt-menu-items {

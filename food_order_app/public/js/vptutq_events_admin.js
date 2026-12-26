@@ -1,0 +1,539 @@
+/* Production event/directory/group UI. All data and permissions are server-scoped. */
+(function () {
+    "use strict";
+    const U=window.VPTUTQEvents;
+    if(!U || !["events","groups","directory"].includes(U.page))return;
+    const {el,clear,button,actions,title,card,field,input,select,check,badge,info,empty,table,pager,metrics,deflist,tabs,date,responseBadge,eventState}=U;
+    const states=[["all","Tất cả"],["Pending","Chưa phản hồi"],["Attend","Tham dự"],["Absent","Không tham dự"],["Substitute","Dự thay"]];
+    const milestones=[["creation","Ngay khi tạo sự kiện"],["before_24h","Trước khi bắt đầu 24 giờ"],["before_1h","Trước khi bắt đầu 01 giờ"],["start","Khi sự kiện bắt đầu"],["end","Khi sự kiện kết thúc và cảm ơn"]];
+    const milestoneNames=Object.fromEntries(milestones);
+    const purposeNames={Invitation:"Giấy mời",Reminder:"Nhắc xác nhận",Recap:"Tổng hợp người tạo",Status:"Thông báo trạng thái"};
+    const groupNames={Private:"Dùng riêng",Shared:"Dùng chung"};
+    const noticeNames={Planned:"Chờ đến lịch",Pending:"Chờ gửi",PastDue:"Mốc đã qua","Needs review":"Cần kiểm tra",Sent:"Đã gửi",Failed:"Không gửi được",Cancelled:"Đã hủy lịch gửi",Skipped:"Không gửi",Sending:"Đang gửi"};
+    const fieldsBasic=[["title","Tên sự kiện"],["summary","Tóm tắt nội dung"],["preparation","Lưu ý chuẩn bị"],["contact","Đầu mối liên hệ"]];
+    const identityName=p=>p.full_name||p.guest_name||"Người dùng";
+    const personMeta=p=>[p.position,p.organization,p.department].filter(Boolean).join(" · ");
+    const displayPerson=p=>el("div",{},el("strong",{},identityName(p)),el("small",{},personMeta(p)||"—"));
+    const write=(method,payload,options={})=>U.call(method,payload,{write:true,...options});
+    let listState={search:"",owner:U.admin?"all":"invited",page:1};
+    let directoryState={search:"",page:1};
+    let groupState={search:"",tab:"mine",page:1};
+    let navMode={view:"list",event:null};
+    const pageSize=25;
+    const validPageId=value=>typeof value==="string"&&value.length>0&&value.length<=140&&!/[\x00-\x1f\x7f]/.test(value);
+    function errNode(){return el("p",{role:"status","aria-live":"polite"});}
+    function personLine(p,selected,onChange,disabled=false){
+        return check(identityName(p),selected,onChange,disabled,personMeta(p)+(p.available===false?" · Không còn khả dụng":""));
+    }
+    function nav(view,event=null,replace=false){
+        if(U.page!=="events"||(!replace&&!U.allowLeave()))return;
+        if(view==="create"&&!U.admin)view="list";
+        if((view==="detail"||view==="meal-create"||view==="edit")&&!validPageId(event)){view="list";event=null;}
+        U.setDirty(false);
+        navMode={view,event};
+        const q=new URLSearchParams();
+        if(view==="create")q.set("view","create");
+        if(view==="meal-create"||view==="edit"){q.set("view",view);q.set("event",event);}
+        if(view==="detail"&&event)q.set("event",event);
+        const path="/su-kien"+(q.toString()?"?"+q.toString():"");
+        if(replace)history.replaceState(navMode,"",path);else history.pushState(navMode,"",path);
+        showEventRoute();
+    }
+    function readRoute(){
+        const q=new URLSearchParams(location.search);
+        if(q.getAll("event").length===1&&validPageId(q.get("event")))return {view:U.kitchen&&q.get("view")==="assigned-meals"?"assigned-meals":U.admin&&["meal-create","edit"].includes(q.get("view"))?q.get("view"):"detail",event:q.get("event")};
+        if(U.admin&&q.getAll("view").length===1&&q.get("view")==="create")return {view:"create",event:null};
+        return {view:"list",event:null};
+    }
+    function showEventRoute(){if(navMode.view==="assigned-meals"&&U.kitchen&&window.VPTUTQEventMeals)window.VPTUTQEventMeals.assigned(navMode.event);else if(navMode.view==="create")createEvent();else if(navMode.view==="edit"&&U.admin)editEvent(navMode.event);else if(navMode.view==="meal-create"&&U.admin&&window.VPTUTQEventMeals)window.VPTUTQEventMeals.create(navMode.event,id=>nav("detail",id,true),()=>nav("detail",navMode.event));else if(navMode.view==="detail")eventDetail(navMode.event);else eventList();}
+    function eventList(){
+        const token=U.start();
+        const area=el("section",{"aria-busy":"true"});
+        const s=input("search",listState.search,{placeholder:"Tìm tên, đơn vị hoặc mã sự kiện",maxlength:120});
+        const owner=U.admin?select("owner",[["all","Tất cả sự kiện"],["mine","Do tôi tạo"],["others","Quản trị khác"],["invited","Sự kiện tôi được mời"]],listState.owner):null;
+        const submit=button("Tìm kiếm",()=>{listState={search:s.value.trim(),owner:owner?owner.value:"invited",page:1};loadList()},true);
+        s.addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();submit.click()}});
+        const filter=card("",el("div",{class:"ev-filter"},field("Tìm kiếm",s),owner?field("Người tạo / danh mục",owner):null,
+            actions(submit,button("Xóa lọc",()=>{s.value="";if(owner)owner.value="all";submit.click();}))));
+        U.show(el("div",{},title(U.admin?"Quản lý sự kiện":"Giấy mời của tôi",U.admin?"Quản lý giấy mời và các sự kiện liên kết với cơm hội nghị.":"Xem thông tin sự kiện được mời và phản hồi của bạn.",
+            U.admin?button("＋ Tạo sự kiện",()=>nav("create"),true):null,U.admin?U.link("Tra cứu theo người / nhóm","/bao-cao-su-kien"):null),filter,area));
+        let seq=0;
+        async function loadList(){
+            const epoch=++seq;
+            area.setAttribute("aria-busy","true");
+            U.status("Đang tải danh sách…");
+            try{
+                const result=await U.call("list_events",{...listState,page_size:pageSize});
+                if(!U.alive(token)||epoch!==seq)return;
+                const rows=result.items.map(v=>[el("div",{},el("strong",{},v.title),el("small",{},v.event_type+" · "+v.organizer),el("small",{},v.event_code)),
+                    el("div",{},date(v.starts_on),el("small",{},"Đến "+date(v.ends_on))),eventState(v.state),U.admin?textCreator(v):null,
+                    button("Xem chi tiết",()=>nav("detail",v.id))].filter(x=>x!==null));
+                clear(area);area.append(table("Danh sách sự kiện",U.admin?["Sự kiện","Thời gian","Trạng thái","Người tạo","Thao tác"]:["Sự kiện","Thời gian","Trạng thái","Thao tác"],rows),
+                    pager(result,p=>{listState.page=p;loadList();}));
+                U.status("");
+            }catch(e){if(U.alive(token)&&epoch===seq){clear(area);area.append(info(e.message),button("Thử lại",loadList));U.status("",false);}}
+            finally{if(epoch===seq)area.removeAttribute("aria-busy")}
+        }
+        loadList();
+    }
+    function textCreator(v){return el("div",{},v.own?"Tôi":v.creator_name||"Người dùng")}
+    function directory(){
+        const token=U.start(),area=el("section",{}), search=input("search",directoryState.search,{maxlength:120,placeholder:"Họ tên, chức vụ, đơn vị, phòng ban"});
+        const run=button("Tìm kiếm",()=>{directoryState={search:search.value.trim(),page:1};load()},true);
+        search.addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();run.click()}});
+        U.show(el("div",{},title("Danh sách khách mời","Thông tin nghiệp vụ của tài khoản đang quan tâm Zalo OA.",U.link("Nhóm khách mời","/nhom-khach-moi")),
+            card("",el("div",{class:"ev-filter"},field("Tìm khách mời",search),actions(run,button("Xóa lọc",()=>{search.value="";run.click()})))),area));
+        let seq=0;
+        async function load(){
+            const id=++seq;area.setAttribute("aria-busy","true");
+            try{
+                const r=await U.call("directory",{...directoryState,page_size:pageSize});
+                if(!U.alive(token)||id!==seq)return;
+                clear(area);area.append(table("Khách mời OA",["Họ tên","Chức vụ","Đơn vị","Phòng ban","Trạng thái","Thao tác"],
+                    r.items.map(p=>[identityName(p),p.position||"—",p.organization||"—",p.department||"—",badge(p.available?"Đang quan tâm":"Không còn khả dụng",p.available?"ok":""),
+                        button("Cập nhật",()=>editPerson(p,load),false,{disabled:!p.available})])),pager(r,p=>{directoryState.page=p;load()}));
+            }catch(e){if(U.alive(token)&&id===seq){clear(area);area.append(info(e.message),button("Thử lại",load));}}
+            finally{if(id===seq)area.removeAttribute("aria-busy")}
+        }
+        load();
+    }
+    function editPerson(p,refresh){
+        const position=input("position",p.position||"",{maxlength:140}),organization=input("organization",p.organization||"",{maxlength:140}),department=input("department",p.department||"",{maxlength:140});
+        const form=el("div",{class:"ev-grid"},field("Chức vụ",position),field("Đơn vị công tác",organization),field("Phòng ban",department));
+        const save=button("Lưu thông tin",()=>U.guarded(save,async()=>{
+            await write("save_guest_profile",{guest_id:p.id,position:position.value,organization:organization.value,department:department.value});
+            U.closeModal(true);U.status("Đã cập nhật thông tin khách mời.");refresh();
+        },m.errors),true);
+        const m=U.modal("Cập nhật thông tin: "+identityName(p),form,actions(button("Hủy",U.closeModal),save),{dirty:()=>position.value!==(p.position||"")||organization.value!==(p.organization||"")||department.value!==(p.department||"")});
+    }
+    // A picker owns one unique Set; filter/tab/page changes never replace it.
+    function picker(config){
+        const selected=config.selected, known=new Map((config.known||[]).map(p=>[p.id,p])), unavailable=new Set();
+        let tab=config.groupMode?(config.groupId?"existing":"all"):"mine", group=null, search="", page=1, seq=0;
+        let groupCache=new Map(), selectionReviewPage=1;
+        let reviewTimer=null;
+        const root=el("div",{}), summary=el("div",{class:"ev-summary"}), bar=el("div",{}), body=el("div",{class:"ev-select-list"}), bottom=el("div",{}),
+            review=el("section",{class:"ev-card",hidden:true}), error=errNode();
+        root.append(summary,bar,error,body,bottom,review);
+        const coordinator=U.selectionCoordinator(selected,()=>{
+            if(config.changed)config.changed();
+            if(!review.hidden){
+                reviewSeq+=1;clear(review);review.append(el("h3",{},"Danh sách đã chọn"),empty("Đang cập nhật lựa chọn…"));
+                if(reviewTimer!==null)clearTimeout(reviewTimer);
+                reviewTimer=setTimeout(()=>{reviewTimer=null;if(root.isConnected&&!review.hidden)renderReview();},100);
+            }
+        });
+        function setBulkDisabled(value){root.querySelectorAll("[data-bulk-pick],[data-bulk-lock]").forEach(n=>n.disabled=value||n.dataset.baseDisabled==="1");}
+        function lockControl(node,base=false){node.dataset.bulkLock="1";node.dataset.baseDisabled=base?"1":"0";node.disabled=base||coordinator.busy();return node;}
+        function note(){clear(summary);summary.append(el("strong",{},selected.size+" "+(config.groupMode?"thành viên":"khách mời")+" đã chọn"),
+            actions(button("Xem danh sách đã chọn",()=>{review.hidden=!review.hidden;if(!review.hidden){selectionReviewPage=1;renderReview();}}),
+                !config.groupMode?button("＋ Tạo nhóm",()=>groupDialog(null,()=>{tab="mine";group=null;page=1;load();})):null));
+            coordinator.changed();
+        }
+        function setId(id,on){if(on)selected.add(id);else selected.delete(id);}
+        function makeBar(){
+            clear(bar);
+            const model=config.groupMode?(config.groupId?[["existing","Thành viên hiện có"],["all","Tất cả người quan tâm OA"]]:[["all","Tất cả người quan tâm OA"]]):
+                [["mine","Nhóm của tôi"],["shared","Nhóm dùng chung"],["all","Tất cả người quan tâm OA"]];
+            bar.append(tabs(model,tab,k=>{tab=k;group=null;search="";page=1;load();}));
+            if(group)bar.append(actions(button("← Danh sách nhóm",()=>{group=null;search="";page=1;load();}),
+                el("strong",{},group.title),button("Chọn hoặc bỏ toàn bộ thành viên đủ điều kiện của nhóm",()=>bulkGroup(group),false,{"data-bulk-pick":"1",disabled:coordinator.busy()})));
+            const q=input("picker_search",search,{maxlength:120,placeholder:group?"Tìm thành viên":tab==="all"||tab==="existing"?"Tìm họ tên, đơn vị, phòng ban":"Tìm nhóm"});
+            const b=button("Tìm kiếm",()=>{search=q.value.trim();page=1;load();});
+            q.addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();b.click()}});
+            bar.append(el("div",{class:"ev-filter"},field("Tìm kiếm",q),actions(b)));
+        }
+        async function bulkGroup(g){
+            if(coordinator.busy())return;
+            await coordinator.exclusive(async()=>{
+                setBulkDisabled(true);U.localStatus(error,"Đang đối chiếu thành viên…");
+                try{
+                    const r=await U.call("group_selection",{group_id:g.id});
+                    if(!root.isConnected)return;
+                    if(!Array.isArray(r.available_members))throw new Error("Không thể tải nhóm.");
+                    const ids=r.available_members,remove=ids.every(id=>selected.has(id));
+                    ids.forEach(id=>setId(id,!remove));groupCache.set(g.id,r);
+                    note();await load();U.localStatus(error,"Đã cập nhật lựa chọn.");
+                }catch(e){if(root.isConnected)U.localStatus(error,e.message,true);}
+                finally{setBulkDisabled(false);}
+            });
+        }
+        async function load(){
+            const epoch=++seq;
+            makeBar();note();body.setAttribute("aria-busy","true");clear(body);body.append(empty("Đang tải…"));clear(bottom);
+            try{
+                const groupsView=(!config.groupMode&&["mine","shared"].includes(tab)&&!group);
+                let r;
+                if(groupsView)r=await U.call("groups",{tab,search,page,page_size:pageSize});
+                else if(group)r=await U.call("group_members",{group_id:group.id,search,page,page_size:pageSize});
+                else if(tab==="existing")r=await U.call("group_members",{group_id:config.groupId,search,page,page_size:pageSize});
+                else r=await U.call("directory",{search,page,page_size:pageSize});
+                if(epoch!==seq||!root.isConnected)return;
+                clear(body);
+                if(groupsView){
+                    if(!r.items.length)body.append(empty("Chưa tìm thấy nhóm khách mời."));
+                    for(const g of r.items)body.append(el("div",{class:"ev-card"},el("strong",{},g.title),
+                        el("p",{class:"ev-subtle"},groupNames[g.visibility]+" · "+g.member_count+" thành viên · "+(g.own?"Nhóm của tôi":g.owner_name||"Quản trị khác")),
+                        actions(button("Xem thành viên",()=>{group=g;search="";page=1;load()}),
+                            button("Chọn hoặc bỏ thành viên nhóm",()=>bulkGroup(g),false,{"data-bulk-pick":"1",disabled:coordinator.busy()}))));
+                }else{
+                    const people=r.items;
+                    people.forEach(p=>{known.set(p.id,p);p.available===false?unavailable.add(p.id):unavailable.delete(p.id);});
+                    const eligible=people.filter(p=>p.available!==false), whole=eligible.length>0&&eligible.every(p=>selected.has(p.id));
+                    const all=check("Chọn tất cả khách mời đủ điều kiện trên trang hiện tại",whole,e=>{if(coordinator.busy())return;eligible.forEach(p=>setId(p.id,e.target.checked));note();redrawPeople();});
+                    function redrawPeople(){
+                        clear(body);body.append(all);const allControl=lockControl(all.querySelector("input"),eligible.length===0);allControl.checked=eligible.length>0&&eligible.every(p=>selected.has(p.id));
+                        if(!people.length)body.append(empty("Không tìm thấy khách mời."));
+                        for(const p of people){
+                            const disabled=p.available===false&&!(config.groupMode&&selected.has(p.id));
+                            const row=personLine(p,selected.has(p.id),e=>{if(coordinator.busy())return;setId(p.id,e.target.checked);note();allControl.checked=eligible.every(x=>selected.has(x.id));},disabled);
+                            lockControl(row.querySelector("input"),disabled);body.append(row);
+                        }
+                    }
+                    redrawPeople();
+                }
+                bottom.append(pager(r,v=>{page=v;load();}));
+            }catch(e){if(epoch===seq&&root.isConnected){clear(body);body.append(info(e.message),button("Thử lại",load));}}
+            finally{if(epoch===seq)body.removeAttribute("aria-busy")}
+        }
+        let reviewSeq=0;
+        async function renderReview(){
+            const rid=++reviewSeq, ids=[...selected], max=Math.max(1,Math.ceil(ids.length/pageSize));selectionReviewPage=Math.max(1,Math.min(selectionReviewPage,max));
+            const slice=ids.slice((selectionReviewPage-1)*pageSize,selectionReviewPage*pageSize);
+            clear(review);review.append(el("h3",{},"Danh sách đã chọn"),empty("Đang đối chiếu thông tin…"));
+            try{
+                const unknown=slice.filter(id=>!known.has(id));
+                if(unknown.length){
+                    const r=await write("selection_people",{guest_ids:unknown});
+                    for(const p of r.items||[])known.set(p.id,p);
+                    for(const id of r.unavailable_ids||[])unavailable.add(id);
+                }
+                if(rid!==reviewSeq||!root.isConnected)return;
+                clear(review);review.append(el("h3",{},"Danh sách đã chọn · "+selected.size+" người"));
+                for(const id of slice){
+                    const p=known.get(id);
+                    if(!p){
+                        review.append(info(config.groupMode?"Có thành viên không còn khả dụng. Xem tab Thành viên hiện có để nhận diện và bỏ đúng người.":"Có khách mời không còn khả dụng. Kiểm tra lại lựa chọn trước khi lưu."));
+                        continue;
+                    }
+                    review.append(el("div",{class:"ev-summary"},displayPerson(p),lockControl(button("Bỏ chọn",()=>{if(coordinator.busy())return;selected.delete(id);note();load();}))));
+                }
+                if(!slice.length)review.append(empty("Chưa chọn khách mời."));
+                const stale=[...selected].filter(id=>unavailable.has(id)&&!known.has(id));
+                if(!config.groupMode&&stale.length)review.append(lockControl(button("Bỏ "+stale.length+" khách mời không còn khả dụng",()=>{if(!coordinator.busy()&&window.confirm("Bỏ các khách mời không còn khả dụng khỏi sự kiện?")){stale.forEach(id=>selected.delete(id));note();load();}})));
+                review.append(pager({page:selectionReviewPage,has_next:selectionReviewPage<max},n=>{selectionReviewPage=n;renderReview()}));
+            }catch(e){if(rid===reviewSeq){clear(review);review.append(info(e.message),button("Thử lại",renderReview));}}
+        }
+        // The initial request runs after the constructed picker is mounted.
+        queueMicrotask(load);
+        return {root,selected,known,unavailable,load,review:renderReview,busy:coordinator.busy};
+    }
+    async function groupDialog(g,refresh,viewOnly=false){
+        if(g&&(!g.can_edit||viewOnly)){
+            const list=el("div",{});
+            const m=U.modal(g.title,el("div",{},el("p",{class:"ev-subtle"},groupNames[g.visibility]+" · "+(g.owner_name||"")),list),button("Đóng",U.closeModal));
+            let gp=1;
+            async function load(){try{const r=await U.call("group_members",{group_id:g.id,page:gp,page_size:pageSize});clear(list);list.append(table("Thành viên nhóm",["Họ tên","Trạng thái"],r.items.map(p=>[displayPerson(p),badge(p.available?"Đang quan tâm":"Không còn khả dụng",p.available?"ok":"")])),pager(r,n=>{gp=n;load()}));}catch(e){U.localStatus(m.errors,e.message,true);}}
+            load();return;
+        }
+        const chosen=new Set();
+        let revision=null;
+        if(g){try{const r=await U.call("group_selection",{group_id:g.id});r.members.forEach(id=>chosen.add(id));revision=r.revision;}catch(e){U.status(e.message,true);return;}}
+        const name=input("title",g?g.title:"",{maxlength:140,required:true});
+        const visibility=select("visibility",[["Private","Dùng riêng"],["Shared","Dùng chung"]],g?g.visibility:"Private");
+        const initial=JSON.stringify([...chosen].sort());
+        const picked=picker({selected:chosen,groupMode:true,groupId:g?g.id:null});
+        const body=el("div",{},el("div",{class:"ev-grid"},field("Tên nhóm *",name),field("Phạm vi sử dụng",visibility)),picked.root);
+        const save=button("Lưu nhóm",()=>U.guarded(save,async()=>{
+            if(!name.value.trim()||(!g&&!chosen.size))throw new U.RequestError("Nhập tên nhóm và chọn thành viên.",true);
+            await write("save_group",{group_id:g?g.id:null,revision:g?revision:null,title:name.value.trim(),visibility:visibility.value,members:[...chosen]});
+            U.closeModal(true);U.status("Đã lưu nhóm khách mời.");refresh();
+        },m.errors),true);
+        const m=U.modal(g?"Cập nhật nhóm":"Tạo nhóm khách mời",body,actions(button("Hủy",U.closeModal),save),{dirty:()=>name.value!==(g?g.title:"")||visibility.value!==(g?g.visibility:"Private")||JSON.stringify([...chosen].sort())!==initial});
+    }
+    function groupsPage(){
+        const token=U.start(), area=el("section",{}), q=input("search",groupState.search,{maxlength:120,placeholder:"Tên nhóm"});
+        const choice=el("div",{}), goFind=button("Tìm kiếm",()=>{groupState.search=q.value.trim();groupState.page=1;load();});
+        U.show(el("div",{},title("Nhóm khách mời","Nhóm do tôi tạo hoặc nhóm dùng chung của quản trị khác.",button("＋ Tạo nhóm",()=>groupDialog(null,load),true)),
+            card("",choice,el("div",{class:"ev-filter"},field("Tìm tên nhóm",q),actions(goFind))),area));
+        let seq=0;
+        async function load(){
+            const id=++seq;clear(choice);choice.append(tabs([["mine","Nhóm của tôi"],["shared","Nhóm dùng chung"]],groupState.tab,k=>{groupState.tab=k;groupState.page=1;load();}));
+            area.setAttribute("aria-busy","true");
+            try{
+                const r=await U.call("groups",{...groupState,page_size:pageSize});
+                if(!U.alive(token)||id!==seq)return;
+                clear(area);area.append(table("Nhóm khách mời",["Nhóm","Phạm vi","Người tạo","Số thành viên","Thao tác"],r.items.map(g=>[g.title,groupNames[g.visibility]||"—",g.own?"Tôi":g.owner_name,g.member_count,
+                    actions(button(g.can_edit?"Cập nhật":"Xem thành viên",()=>groupDialog(g,load,!g.can_edit)))])),pager(r,p=>{groupState.page=p;load()}));
+            }catch(e){if(U.alive(token)&&id===seq){clear(area);area.append(info(e.message),button("Thử lại",load));}}
+            finally{if(id===seq)area.removeAttribute("aria-busy")}
+        }
+        load();
+    }
+    function dateInput(name){return input(name,"",{type:"datetime-local",step:1,required:name!=="response_deadline"});}
+    async function editEvent(id){
+        const token=U.start();
+        try{
+            const data=await U.call("event_edit_data",{event_id:id});
+            if(U.alive(token))createEvent(data);
+        }catch(e){if(U.alive(token))U.show(el("div",{},info(e.message),button("Về chi tiết sự kiện",()=>nav("detail",id,true))));}
+    }
+    function createEvent(existing=null){
+        if(!U.admin){nav("list",null,true);return;}
+        const token=U.start();
+        const editing=Boolean(existing), selected=new Set(existing?.guest_ids||[]),recipients=new Set(existing?.notify_ids||[]);
+        let sendAll=editing&&selected.size>0&&recipients.size===selected.size, requestId=crypto.randomUUID(), lockedPayload=null, lockedFile=null, ambiguous=false;
+        const meta={
+            title:input("title","",{required:true,maxlength:140}),
+            event_type:select("event_type",[["Hội nghị","Hội nghị"],["Họp","Cuộc họp"],["Tập huấn","Tập huấn"],["Khác","Khác"]],"Hội nghị"),
+            organizer:input("organizer","",{required:true,maxlength:140}),
+            starts_on:dateInput("starts_on"),ends_on:dateInput("ends_on"),
+            summary:el("textarea",{name:"summary",maxlength:4000}),
+            venue:input("venue","",{maxlength:140}),
+            preparation:el("textarea",{name:"preparation",maxlength:4000}),
+            contact:input("contact","",{maxlength:250})
+        };
+        const responseDeadline=dateInput("response_deadline");responseDeadline.required=true;const file=input("invitation","",{type:"file"});
+        const attachmentAction=editing?select("attachment_action",[["keep",existing.has_attachment?"Giữ tệp giấy mời hiện có":"Không thay đổi tệp"],["replace","Thay tệp giấy mời"],["remove","Bỏ tệp giấy mời"]],"keep"):null;
+        function localValue(v){return v?String(v).replace(" ","T").slice(0,19):"";}
+        if(editing){
+            for(const [key,node] of Object.entries(meta))node.value=["starts_on","ends_on"].includes(key)?localValue(existing.metadata[key]):String(existing.metadata[key]||"");
+            responseDeadline.value=localValue(existing.response_deadline);
+            file.disabled=true;
+            attachmentAction.onchange=()=>{file.disabled=attachmentAction.value!=="replace";if(file.disabled)file.value="";U.setDirty(true);sync();};
+        }
+        const checks=Object.fromEntries(milestones.map(([k])=>[k,el("input",{type:"checkbox",name:k,checked:editing&&Boolean(existing.milestones[k])})]));
+        const chosenSummary=el("p",{class:"ev-summary"}), sendToggle=el("input",{type:"checkbox",onchange:e=>{sendAll=e.target.checked;recipients.clear();if(sendAll)selected.forEach(x=>recipients.add(x));sync();}});
+        const noticeStatus=el("p",{class:"ev-subtle"}),attachmentHint=el("p",{class:"ev-note",hidden:true}),reviewStatus=el("p",{class:"ev-summary"}),formErrors=errNode();
+        const pickerUI=picker({selected,groupMode:false,known:existing?.guest_items||[],changed:()=>{sync();U.setDirty(true);}});
+        function sync(){
+            for(const id of recipients)if(!selected.has(id))recipients.delete(id);
+            if(sendAll)selected.forEach(id=>recipients.add(id));
+            sendToggle.checked=sendAll;
+            noticeStatus.textContent=recipients.size+"/"+selected.size+" khách mời được chọn nhận thông báo";
+            chosenSummary.textContent=selected.size+" khách mời đã chọn";
+            reviewStatus.textContent=selected.size+" khách mời · "+recipients.size+" người nhận · "+Object.values(checks).filter(c=>c.checked).length+" mốc thông báo";
+            attachmentHint.hidden=!(recipients.size>0&&["creation","before_24h","before_1h"].some(k=>checks[k].checked)&&!file.files?.length&&!(editing&&existing.has_attachment&&attachmentAction.value==="keep"));attachmentHint.textContent="Nếu lịch có mốc gửi giấy mời hợp lệ thì cần đính kèm tệp. Hệ thống kiểm tra mốc thực tế trước khi lưu.";
+        }
+        async function chooseRecipients(){
+            try{U.requireSelectionReady(pickerUI.busy);}catch(e){U.localStatus(formErrors,e.message,true);return;}
+            const ids=[...selected], draft=new Set(recipients);
+            let page=1, seq=0;
+            const holder=el("div",{});
+            const save=button("Xác nhận",()=>{recipients.clear();draft.forEach(id=>recipients.add(id));sendAll=recipients.size===selected.size&&selected.size>0;sync();U.closeModal(true);},true);
+            const initial=JSON.stringify([...recipients].sort());
+            const m=U.modal("Chọn người nhận thông báo",holder,actions(button("Hủy",U.closeModal),save),{dirty:()=>JSON.stringify([...draft].sort())!==initial});
+            async function load(){
+                const v=++seq,slice=ids.slice((page-1)*pageSize,page*pageSize);
+                clear(holder);holder.append(empty("Đang tải danh sách…"));
+                try{
+                    const r=slice.length?await write("selection_people",{guest_ids:slice}):{items:[]};
+                    if(v!==seq||!holder.isConnected)return;
+                    clear(holder);
+                    const quantity=el("p",{class:"ev-summary"},draft.size+"/"+ids.length+" người nhận");holder.append(quantity);
+                    const currentPeople=new Map((r.items||[]).map(p=>[p.id,p]));
+                    for(const id of slice){
+                        const p=currentPeople.get(id)||pickerUI.known.get(id);
+                        if(!p){holder.append(info("Một khách mời không còn khả dụng. Xem lại danh sách khách mời trước khi lưu."));continue;}
+                        const available=currentPeople.has(id)&&currentPeople.get(id).available!==false;
+                        holder.append(personLine({...p,available},draft.has(id),e=>{e.target.checked?draft.add(id):draft.delete(id);quantity.textContent=draft.size+"/"+ids.length+" người nhận";},!available&&!draft.has(id)));
+                    }
+                    if(!slice.length)holder.append(empty("Chưa chọn khách mời."));
+                    holder.append(pager({page,has_next:page*pageSize<ids.length},n=>{page=n;load()}));
+                }catch(e){U.localStatus(m.errors,e.message,true);}
+            }
+            load();
+        }
+        function valid(){
+            Object.values(meta).forEach(e=>{if(e.reportValidity&&!e.reportValidity())throw new U.RequestError("Vui lòng kiểm tra thông tin sự kiện.",true);});
+            if(!meta.starts_on.value||!meta.ends_on.value||meta.starts_on.value>=meta.ends_on.value)throw new U.RequestError("Thời gian kết thúc phải sau thời gian bắt đầu.",true);
+            if(!responseDeadline.value)throw new U.RequestError("Vui lòng thiết lập hạn phản hồi.",true);
+            if(responseDeadline.value>meta.ends_on.value)throw new U.RequestError("Hạn phản hồi không được sau khi sự kiện kết thúc.",true);
+            if(!selected.size)throw new U.RequestError("Vui lòng chọn ít nhất một khách mời.",true);
+            if(editing&&attachmentAction.value==="replace"&&!file.files?.length)throw new U.RequestError("Chọn tệp giấy mời mới.",true);
+        }
+        function payload(){
+            U.requireSelectionReady(pickerUI.busy);valid();sync();const common={metadata:Object.fromEntries(Object.entries(meta).map(([k,v])=>[k,v.value.trim()])),
+                response_deadline:responseDeadline.value,guest_ids:[...selected],notify_ids:[...recipients],
+                milestones:Object.fromEntries(Object.entries(checks).map(([k,v])=>[k,Boolean(v.checked)]))};
+            return editing?{...common,event_id:existing.id,revision:existing.revision,attachment_action:attachmentAction.value}:{...common,request_id:requestId};
+        }
+        let form;
+        const save=button(editing?"Lưu thay đổi":"Lưu sự kiện",async()=>{
+            if(save.disabled)return;
+            if(editing&&ambiguous){U.setDirty(false);nav("detail",existing.id,true);return;}
+            try{
+                U.requireSelectionReady(pickerUI.busy);const body=lockedPayload||payload();
+                const confirmBtn=button(lockedPayload?"Thử lại cùng yêu cầu":"Xác nhận lưu",()=>U.guarded(confirmBtn,async()=>{
+                    const upload=lockedPayload?lockedFile:((!editing||attachmentAction.value==="replace")&&(file.files&&file.files[0]))||null;
+                    lockedPayload=body;lockedFile=upload;
+                    // Avoid ambiguous duplicate after an interrupted request: the
+                    // same immutable request ID+payload is reused in this tab.
+                    try{
+                        const r=await write(editing?"update_event":"create_event",lockedPayload,lockedFile?{file:lockedFile}:{});
+                        if(!U.alive(token))return;
+                        U.closeModal(true);U.setDirty(false);lockedPayload=null;lockedFile=null;
+                        U.status(editing?"Đã lưu thay đổi sự kiện.":"Đã tạo sự kiện. Số thông báo đã ghi nhận gửi: "+r.sent_count+".");
+                        nav("detail",r.id,true);
+                    }catch(e){
+                        if(e.definitive&&!ambiguous){lockedPayload=null;lockedFile=null;requestId=crypto.randomUUID();}
+                        else{ambiguous=true;form.querySelectorAll("input,select,textarea,button").forEach(n=>{if(n!==save)n.disabled=true});save.textContent=editing?"Mở chi tiết để đối soát":"Kiểm tra / thử lại cùng yêu cầu";}
+                        throw e;
+                    }
+                },m.errors),true);
+                const m=U.modal("Rà soát trước khi lưu",el("div",{},deflist([["Khách mời",body.guest_ids.length],["Người nhận thông báo",body.notify_ids.length],["Mốc thông báo",Object.values(body.milestones).filter(Boolean).length]]),
+                    editing?info("Bỏ "+existing.guest_ids.filter(id=>!selected.has(id)).length+" khách mời khỏi danh sách hiện tại. Nếu lời mời đã từng được hiển thị, lịch sử được giữ riêng. Không tự gửi thông báo rút; hệ thống kiểm tra xung đột với bữa cơm liên kết."):null,
+                    editing&&attachmentAction.value==="remove"?info("Tệp giấy mời sẽ được bỏ khỏi nội dung hiện hành sau khi lưu."):null,
+                    info(lockedPayload?"Yêu cầu trước chưa có kết quả xác nhận. Thử lại chỉ với đúng nội dung đã gửi.":editing?"Chỉ lịch chưa thực hiện được cập nhật theo phạm vi cho phép. Lịch sử và kết quả gửi trước được bảo toàn.":"Thông báo được thực hiện theo lịch đã cấu hình sau khi tạo thành công. Trạng thái gửi sẽ được ghi nhận riêng.")),actions(button("Quay lại",U.closeModal),confirmBtn));
+            }catch(e){U.localStatus(formErrors,e.message,true);}
+        },true);
+        form=el("div",{},
+            title(editing?"Chỉnh sửa sự kiện":"Tạo sự kiện","Thông tin giấy mời, khách mời và cấu hình lịch thông báo.",button(editing?"Về chi tiết sự kiện":"Danh sách sự kiện",()=>editing?nav("detail",existing.id):nav("list"))),
+            card("1. Thông tin sự kiện",el("div",{class:"ev-grid"},field("Tên sự kiện *",meta.title),field("Loại sự kiện *",meta.event_type),
+                field("Đơn vị tổ chức *",meta.organizer),field("Địa điểm",meta.venue),field("Bắt đầu *",meta.starts_on),field("Kết thúc *",meta.ends_on),
+                field("Hạn phản hồi *",responseDeadline,"Thiết lập hạn riêng, không sau thời điểm kết thúc sự kiện.")),field("Tóm tắt gửi khách mời",meta.summary),field("Lưu ý chuẩn bị",meta.preparation),field("Đầu mối liên hệ (nếu có)",meta.contact),editing?field("Thao tác với giấy mời",attachmentAction):null,field("Văn bản/giấy mời đính kèm",file,"Tệp được lưu riêng, chỉ người có quyền mới tải được."),attachmentHint),
+            card("2. Khách mời",chosenSummary,pickerUI.root),
+            card("3. Thông báo",el("label",{class:"ev-person"},sendToggle,el("span",{},"Gửi thông báo cho toàn bộ khách mời đã chọn",noticeStatus)),button("Chọn từng người nhận",chooseRecipients),
+                milestones.map(([k,t])=>el("label",{class:"ev-person"},checks[k],el("span",{},t))),info("Mỗi mốc độc lập. Hệ thống ghi nhận tình trạng mốc khi lưu và gửi thông tin tổng hợp cho người tạo theo cấu hình. Mốc đã qua được thông báo rõ, không tự gửi trùng.")),
+            card("4. Rà soát",reviewStatus,formErrors),
+            el("div",{class:"ev-footer"},actions(button("Hủy",()=>editing?nav("detail",existing.id):nav("list")),save)));
+        form.addEventListener("input",()=>{U.setDirty(true);sync()});
+        U.show(form);sync();U.setDirty(false);
+    }
+    function renderPaged(method,params,token,headers,row,label,filter){
+        const section=el("div",{},filter||null),area=el("div",{});
+        section.append(area);
+        let state={...params,page:1,page_size:pageSize}, seq=0;
+        const load=async(extra={})=>{
+            state={...state,...extra};
+            const v=++seq;area.setAttribute("aria-busy","true");
+            try{const r=await U.call(method,state);if(!U.alive(token)||v!==seq||!area.isConnected)return;clear(area);area.append(table(label,headers,r.items.map(row)),pager(r,n=>load({page:n})));}
+            catch(e){if(U.alive(token)&&v===seq){clear(area);area.append(info(e.message),button("Thử lại",()=>load()));}}
+            finally{if(v===seq)area.removeAttribute("aria-busy")}
+        };
+        queueMicrotask(()=>load());
+        return {node:section,load};
+    }
+    async function eventDetail(id){
+        const token=U.start();U.status("Đang mở thông tin sự kiện…");
+        try{
+            const d=await U.call("event_detail",{event_id:id});
+            if(!U.alive(token))return;
+            const heading=title(d.title,[d.event_code,d.event_type,d.organizer].filter(Boolean).join(" · "),
+                button(U.admin?"Danh sách sự kiện":"Giấy mời của tôi",()=>nav("list")),
+                U.admin&&d.can_edit_full?button("Chỉnh sửa sự kiện",()=>nav("edit",id),false):null,
+                U.admin&&d.can_edit_basic&&!d.can_edit_full?button("Cập nhật thông tin cơ bản",()=>editBasic(d,()=>eventDetail(id)),false):null,
+                U.admin&&d.can_edit_basic&&d.state!=="Ended"&&window.VPTUTQEventMeals?button("Tạo cơm hội nghị",()=>nav("meal-create",id),true):null);
+            const details=el("div",{},heading,el("p",{},eventState(d.state)),
+                deflist([["Bắt đầu",date(d.starts_on)],["Kết thúc",date(d.ends_on)],["Hạn phản hồi",date(d.effective_response_deadline)],["Địa điểm",d.venue||"—"],["Khởi tạo",date(d.creation)]]));
+            const overview=()=>el("div",{},card("Thông tin sự kiện",deflist([["Đơn vị tổ chức",d.organizer],["Tóm tắt",d.summary||"—"],["Lưu ý chuẩn bị",d.preparation||"—"],["Đầu mối liên hệ",d.contact||"—"]]),
+                d.attachment?button("Tải giấy mời: "+d.attachment.name,()=>downloadInvitation(d),false):null,
+                d.state!=="Upcoming"&&U.admin?info("Thời gian, tập khách mời và các mốc gửi đã khóa. Chỉ cập nhật thông tin cơ bản trong phạm vi được cấp."):null),
+                d.invitation?guestResponse(d):null,
+                U.admin&&d.response_counts?metrics(Object.entries(d.response_counts).map(([k,n])=>[U.responseNames[k]||k,n])):null);
+            if(!U.admin){
+                U.show(el("div",{class:"ev-guest"},details,overview(),window.VPTUTQEventMeals?window.VPTUTQEventMeals.list(d,token,null):null));
+            }else{
+                const tabArea=el("div",{}), navArea=el("div",{});
+                const tabList=[["overview","Tổng quan"],["guests","Khách mời & phản hồi"],["meals","Cơm hội nghị"],["notices","Thông báo"],["audit","Nhật ký"]];
+                function tab(t){
+                    clear(navArea);navArea.append(tabs(tabList,t,tab));
+                    clear(tabArea);
+                    if(t==="overview")tabArea.append(overview());
+                    if(t==="guests"){
+                        const search=input("search","",{maxlength:120,placeholder:"Họ tên, đơn vị, phòng ban"}),resp=select("response",states,"all");
+                        const f=el("div",{class:"ev-filter"},field("Tìm khách mời",search),field("Phản hồi",resp),
+                            button("Tìm kiếm",()=>list.load({search:search.value.trim(),response:resp.value,page:1}),true));
+                        const list=renderPaged("event_guests",{event_id:id,search:"",response:"all"},token,["Khách mời","Phản hồi","Dự thay","Thời điểm","Được chọn gửi"],p=>[displayPerson(p),responseBadge(p.response_state),
+                            p.substitute_name?[p.substitute_name,p.substitute_organization].filter(Boolean).join(" · "):"—",date(p.responded_on),p.notify_selected?"Có":"Không"],"Phản hồi khách mời",f);
+                        tabArea.append(metrics(Object.entries(d.response_counts||{}).map(([k,n])=>[U.responseNames[k]||k,n])),list.node,
+                            info("Đăng ký tham dự không đồng nghĩa với có mặt thực tế."));
+                    }
+                    if(t==="meals"&&window.VPTUTQEventMeals)tabArea.append(window.VPTUTQEventMeals.list(d,token,()=>nav("meal-create",id)));
+                    if(t==="notices"){
+                        const notices=renderPaged("event_notices",{event_id:id},token,["Mốc / Nội dung","Người nhận","Thời điểm dự kiến","Trạng thái","Số lần gửi","Hoàn tất","Thao tác"],p=>[
+                            el("div",{},milestoneNames[p.milestone]||"Mốc thông báo",el("small",{},purposeNames[p.purpose]||"Thông báo")),
+                            p.recipient_name||"—",date(p.due_on),badge(noticeNames[p.state]||"Chưa xác định",p.state==="Sent"?"ok":p.state==="Failed"?"bad":"pending"),
+                            p.attempt_count??"—",date(p.completed_on),p.can_retry===true?button("Yêu cầu gửi lại",()=>retryNotice(p,()=>notices.load())):"—"],"Lịch thông báo");
+                        tabArea.append(notices.node,info("Trạng thái gửi thông báo và phản hồi của khách mời là riêng biệt. Chỉ yêu cầu gửi lại những thông báo đủ điều kiện."));
+                    }
+                    if(t==="audit")tabArea.append(renderPaged("event_audit",{event_id:id},token,["Ngày giờ","Người thực hiện","Thao tác","Nội dung"],p=>[date(p.creation),p.actor_name||"—",p.action||"—",auditDetails(p.details)],"Nhật ký sự kiện").node);
+                }
+                U.show(el("div",{},details,navArea,tabArea));tab("overview");
+            }
+            U.status("");
+        }catch(e){if(U.alive(token)){U.show(el("div",{},info(e.message),button("Thử lại",()=>eventDetail(id)),button("Về danh sách",()=>nav("list"))));U.status("");}}
+    }
+    function auditDetails(value){
+        if(!value||typeof value!=="object"||Array.isArray(value))return "—";
+        const labels={title:"Tên sự kiện",summary:"Tóm tắt",preparation:"Lưu ý",contact:"Đầu mối",
+            response_state:"Phản hồi",substitute_name:"Tên người dự thay",substitute_organization:"Đơn vị người dự thay",
+            responded_on:"Thời điểm phản hồi",guest_count:"Khách mời",notify_count:"Người nhận thông báo",
+            reason:"Lý do gửi lại",attempt_count:"Số lần gửi",has_attachment:"Có giấy mời",state:"Trạng thái",source:"Nguồn tiếp nhận",response_source:"Nguồn phản hồi",venue_category:"Phân loại địa điểm",deadline:"Hạn đăng ký",open_registration:"Mở đăng ký"};
+        const publicPairs=x=>Object.entries(x||{}).filter(([k,v])=>labels[k]&&(typeof v==="string"||typeof v==="number"||typeof v==="boolean"))
+            .map(([k,v])=>el("div",{class:"ev-line"},el("strong",{},labels[k]+": "),k==="response_state"?(U.responseNames[v]||"Chưa xác định"):typeof v==="boolean"?(v?"Có":"Không"):String(v)));
+        const before=publicPairs(value.before),after=publicPairs(value.after),rest=publicPairs(value);
+        const list=el("div",{},rest,before.length?el("div",{},el("strong",{},"Trước"),before):null,after.length?el("div",{},el("strong",{},"Sau"),after):null);
+        if(!list.childNodes.length)return "—";
+        return el("details",{},el("summary",{},"Xem nội dung"),list);
+    }
+    function retryNotice(row,refresh){
+        if(row.can_retry!==true)return;
+        const reason=el("textarea",{required:true,maxlength:500});
+        const save=button("Xác nhận yêu cầu gửi lại",()=>U.guarded(save,async()=>{
+            if(!reason.value.trim())throw new U.RequestError("Nhập lý do gửi lại thông báo.",true);
+            const r=await write("retry_notice",{notice_type:"event",notice_id:row.id,reason:reason.value.trim()});
+            if(r.state!=="Planned")throw new U.RequestError("Chưa xác nhận được trạng thái yêu cầu gửi lại.");
+            U.closeModal(true);U.status("Đã ghi nhận yêu cầu gửi lại, đang chờ xử lý. Chưa xác nhận gửi thành công.");refresh();
+        },m.errors),true);
+        const m=U.modal("Yêu cầu gửi lại thông báo",el("div",{},
+            el("p",{},"Người nhận: "+(row.recipient_name||"—")),el("p",{},"Mốc: "+(milestoneNames[row.milestone]||"Thông báo")),
+            field("Lý do gửi lại *",reason),info("Chỉ yêu cầu gửi lại thông báo đã thất bại đủ điều kiện; hệ thống sẽ ghi nhật ký. Không xác nhận đã gửi.")),actions(button("Hủy",U.closeModal),save),{dirty:()=>Boolean(reason.value.trim())});
+    }
+    async function downloadInvitation(d){
+        try{
+            const file=await U.call("download_invitation",{event_id:d.id},{download:true});
+            U.saveBlob(file,d.attachment.name);
+        }catch(e){U.status(e.message,true);}
+    }
+    function editBasic(d,refresh){
+        const values=Object.fromEntries(fieldsBasic.map(([k])=>[k,k==="summary"||k==="preparation"?el("textarea",{maxlength:4000},d[k]||""):
+            input(k,d[k]||"",{maxlength:k==="title"?140:250,required:k==="title"})]));
+        const body=el("div",{},info("Chỉ cập nhật thông tin cơ bản được cấp quyền; không thay giờ, danh sách khách mời hoặc lịch thông báo."),
+            fieldsBasic.map(([k,label])=>field(label,values[k])));
+        const save=button("Lưu thay đổi",()=>U.guarded(save,async()=>{
+            if(!values.title.value.trim())throw new U.RequestError("Nhập tên sự kiện.",true);
+            await write("update_basic",{event_id:d.id,revision:d.revision,changes:Object.fromEntries(fieldsBasic.map(([k])=>[k,values[k].value.trim()]))});
+            U.closeModal(true);U.status("Đã cập nhật thông tin cơ bản và lưu nhật ký.");refresh();
+        },m.errors),true);
+        const m=U.modal("Cập nhật thông tin cơ bản",body,actions(button("Hủy",U.closeModal),save),{dirty:()=>fieldsBasic.some(([k])=>values[k].value!==(d[k]||""))});
+    }
+    function guestResponse(d){
+        const inv=d.invitation;
+        const body=el("div",{},responseBadge(inv.response_state),el("p",{class:"ev-subtle"},inv.responded_on?"Đã phản hồi: "+date(inv.responded_on):"Chưa phản hồi"),
+            inv.response_state==="Substitute"?deflist([["Người dự thay",inv.substitute_name],["Đơn vị người dự thay",inv.substitute_organization]]):null);
+        if(d.can_respond){
+            body.append(el("p",{class:"ev-subtle"},"Hạn phản hồi: "+date(d.effective_response_deadline)),actions(...["Attend","Absent","Substitute"].map(v=>button(U.responseNames[v],()=>respond(d,v),v==="Attend"))));
+        }else body.append(info(d.state==="Ended"?"Sự kiện đã kết thúc. Bạn chỉ có thể xem thông tin.":"Chưa mở hoặc đã hết hạn phản hồi. Bạn chỉ có thể xem thông tin."));
+        body.append(el("p",{class:"ev-subtle"},"Nếu sử dụng Zalo máy tính, làm theo cú pháp xác nhận được ghi trong tin nhắn giấy mời. Các phản hồi được ghi nhận theo đúng sự kiện."));
+        return card("Phản hồi tham dự",body);
+    }
+    function respond(d,value){
+        const name=input("substitute_name",d.invitation?.substitute_name||"",{maxlength:140,required:true});
+        const org=input("substitute_organization",d.invitation?.substitute_organization||"",{maxlength:140,required:true});
+        const body=value==="Substitute"?el("div",{},field("Họ tên người dự thay *",name),field("Đơn vị người dự thay *",org),info("Một suất tính cho một khách mời.")):
+            el("p",{},"Xác nhận lựa chọn “"+U.responseNames[value]+"” cho sự kiện này?");
+        const save=button("Xác nhận",()=>U.guarded(save,async()=>{
+            if(value==="Substitute"&&(!name.value.trim()||!org.value.trim()))throw new U.RequestError("Nhập họ tên và đơn vị người dự thay.",true);
+            await write("respond",{event_id:d.id,state:value,substitute_name:value==="Substitute"?name.value.trim():"",substitute_organization:value==="Substitute"?org.value.trim():""});
+            U.closeModal(true);U.status("Đã ghi nhận phản hồi.");eventDetail(d.id);
+        },m.errors),true);
+        const m=U.modal("Xác nhận phản hồi",body,actions(button("Quay lại",U.closeModal),save),{dirty:()=>value==="Substitute"&&(name.value!==(d.invitation?.substitute_name||"")||org.value!==(d.invitation?.substitute_organization||""))});
+    }
+    if(U.page==="directory")directory();
+    if(U.page==="groups")groupsPage();
+    if(U.page==="events"){
+        navMode=readRoute();showEventRoute();
+        window.addEventListener("popstate",()=>{if(!U.allowLeave()){const q=new URLSearchParams();if(navMode.view==="create")q.set("view","create");if(["meal-create","edit","assigned-meals"].includes(navMode.view))q.set("view",navMode.view);if(navMode.event)q.set("event",navMode.event);history.pushState(navMode,"","/su-kien"+(q.toString()?"?"+q:""));return;}U.setDirty(false);navMode=readRoute();showEventRoute();});
+    }
+})();

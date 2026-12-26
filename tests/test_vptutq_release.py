@@ -69,9 +69,9 @@ class WebsiteIdentityTests(unittest.TestCase):
              "DAILY_PROVIDER": "Zalo OAuth callback", "PAYMENT_PROVIDER": "Zalo payment OAuth callback",
              "strict_web_enabled": lambda: True, "production_origin": lambda: "https://stage.example.test",
              "now_datetime": lambda: self.when,
-             "access": SimpleNamespace(no_store=lambda: None, profile=lambda _: self.profile),
+             "access": SimpleNamespace(no_store=lambda: None, profile=lambda _, lock=False: self.profile),
              "vote_auth": SimpleNamespace(is_vote_oauth_origin=bool, _current_session_row=lambda payment=False: self.rows[payment],
-                                         require_vote_csrf=lambda payment: self.csrf.append(payment))},
+                                         require_vote_csrf=lambda payment, return_row=False: self.csrf.append(payment) or self.rows[payment])},
         )
 
     @staticmethod

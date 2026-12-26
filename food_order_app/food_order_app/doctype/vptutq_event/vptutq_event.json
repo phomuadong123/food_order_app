@@ -1,0 +1,155 @@
+{
+ "doctype": "DocType",
+ "name": "VPTUTQ Event",
+ "module": "Food Order App",
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "track_changes": 1,
+ "field_order": [
+  "event_code",
+  "title",
+  "event_type",
+  "organizer",
+  "creator_zalo",
+  "starts_on",
+  "ends_on",
+  "response_deadline",
+  "revision",
+  "summary",
+  "venue",
+  "preparation",
+  "contact",
+  "invitation_file",
+  "attachment_digest",
+  "milestones",
+  "creation_key",
+  "payload_digest"
+ ],
+ "fields": [
+  {
+   "fieldname": "event_code",
+   "label": "Mã sự kiện",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "unique": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "title",
+   "label": "Tên sự kiện",
+   "fieldtype": "Data",
+   "reqd": 1
+  },
+  {
+   "fieldname": "event_type",
+   "label": "Loại sự kiện",
+   "fieldtype": "Select",
+   "options": "Hội nghị\nHọp\nTập huấn\nKhác",
+   "reqd": 1
+  },
+  {
+   "fieldname": "organizer",
+   "label": "Đơn vị tổ chức",
+   "fieldtype": "Data",
+   "reqd": 1
+  },
+  {
+   "fieldname": "creator_zalo",
+   "label": "Người tạo",
+   "fieldtype": "Link",
+   "options": "Zalo User Map",
+   "reqd": 1,
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "starts_on",
+   "label": "Bắt đầu",
+   "fieldtype": "Datetime",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "ends_on",
+   "label": "Kết thúc",
+   "fieldtype": "Datetime",
+   "reqd": 1
+  },
+  {
+   "fieldname": "response_deadline",
+   "label": "Hạn phản hồi tham dự",
+   "fieldtype": "Datetime",
+   "reqd": 1
+  },
+  {
+   "fieldname": "revision",
+   "label": "Phiên bản",
+   "fieldtype": "Int",
+   "default": "1",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "summary",
+   "label": "Tóm tắt nội dung",
+   "fieldtype": "Long Text"
+  },
+  {
+   "fieldname": "venue",
+   "label": "Địa điểm",
+   "fieldtype": "Data"
+  },
+  {
+   "fieldname": "preparation",
+   "label": "Lưu ý chuẩn bị",
+   "fieldtype": "Long Text"
+  },
+  {
+   "fieldname": "contact",
+   "label": "Đầu mối liên hệ",
+   "fieldtype": "Small Text"
+  },
+  {
+   "fieldname": "invitation_file",
+   "label": "Tệp giấy mời",
+   "fieldtype": "Link",
+   "options": "File",
+   "read_only": 1
+  },
+  {
+   "fieldname": "attachment_digest",
+   "label": "Dấu vết tệp giấy mời",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "milestones",
+   "label": "Cấu hình lịch thông báo",
+   "fieldtype": "Long Text",
+   "read_only": 1
+  },
+  {
+   "fieldname": "creation_key",
+   "label": "Mã yêu cầu tạo duy nhất",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "unique": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "payload_digest",
+   "label": "Dấu vết yêu cầu",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "read_only": 1
+  }
+ ],
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1
+  }
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC"
+}

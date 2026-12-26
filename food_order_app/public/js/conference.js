@@ -446,6 +446,21 @@
         })) : el("p", {}, "Chưa có lịch sử đăng ký."), 8);
     }
 
+    function sealedCorrectionHistory(details) {
+        const previous = new Map((details.before?.meals || []).map(row => [row.name, row.quantity]));
+        const changed = (details.after?.meals || []).filter(row => previous.has(row.name)
+            && previous.get(row.name) !== row.quantity);
+        const revision = Number(details.revision);
+        return el("details", {},
+            el("summary", {}, [details.guest_name, revision > 1 ? "Lần điều chỉnh " + (revision - 1) : ""]
+                .filter(Boolean).join(" · ") || "Xem điều chỉnh"),
+            details.source ? el("p", {}, "Nguồn xác nhận · " + details.source) : null,
+            details.note ? el("p", {}, "Lý do · " + details.note) : null,
+            changed.length ? el("ul", {}, changed.map(row => el("li", {},
+                mealLabel(row), " · Trước: ", previous.get(row.name), " suất · Sau: ", row.quantity, " suất")))
+                : el("p", {}, "Số suất không thay đổi."));
+    }
+
     function administrationHistory(events, meals) {
         const search = el("input", { placeholder: "Tìm người thực hiện, khách mời hoặc ghi chú", "aria-label": "Tìm lịch sử" });
         const action = select("", [["", "Tất cả thao tác"], ...new Set(events.map(event => event.action))]);
@@ -464,6 +479,7 @@
                         event.action === "Ghi nhận phản hồi" ? el("details", {},
                             el("summary", {}, details.guest_name || "Xem thay đổi"),
                             historyEntries([{ ...details, actor: event.actor, creation: event.creation }], details.meals || meals))
+                            : event.action === "Điều chỉnh danh sách đã chốt" ? sealedCorrectionHistory(details)
                             : description];
                 })), 8));
         }
@@ -544,8 +560,30 @@
         });
     }
 
+    function responseAction(conf, office) {
+        if (!office) return "";
+        if (conf.status === "Đang lấy ý kiến") return "Ghi nhận thay";
+        if (conf.status === "Hết hạn lấy ý kiến" || (conf.status === "Đã chốt" && conf.can_adjust_closed)) {
+            return "Điều chỉnh sau chốt";
+        }
+        return "";
+    }
+
+    function canReopenConference(conf, office) {
+        return Boolean(office && conf.status === "Đã chốt"
+            && Object.values(conf.service).every(item => item.status === "Chờ phục vụ"));
+    }
+
+    function canCompleteConference(conf, office) {
+        return Boolean(office && conf.status === "Đã chốt"
+            && conf.meals.every(meal => conf.service[meal.name]?.status === "Đã phục vụ"));
+    }
+
     async function conferenceDetail(name, office) {
         const conf = await api("detail", { name });
+        const canReadOffice = office;
+        if (conf.linked_event_meal) office = Boolean(office && conf.can_manage);
+        const canEditStructure = office && !conf.linked_event_meal;
         const refresh = guestPage;
         const draft = conf.status === "Bản nháp";
         const open = conf.status === "Đang lấy ý kiến";
@@ -554,6 +592,7 @@
         const canInvite = draft || sending;
         const expired = conf.status === "Hết hạn lấy ý kiến";
         const closed = conf.status === "Đã chốt";
+        const responseCommand = responseAction(conf, office);
         const counts = conf.summary.totals;
         const selected = new Set();
         const transition = async (action, note = "", accept_pending = false, deadline = null) => {
@@ -586,9 +625,9 @@
         const commands = el("div", { class: "vpt-actions" },
             menu("Điều hướng", el("a", { href: "/com-hoi-nghi" }, "Danh sách hội nghị"),
                 el("a", { href: "/com-hoi-nghi?view=service" }, "Tổng hợp phục vụ")),
-            office && draft ? button("Sửa hội nghị", () => conferenceForm(conf)) : null,
+            canEditStructure && draft ? button("Sửa hội nghị", () => conferenceForm(conf)) : null,
             office && draft ? button("Mở đăng ký", () => transition("open"), { class: "vpt-primary" }) : null,
-            office && canInvite ? menu("Quản lý khách mời", button("Thêm khách mời", () => chooseGuests(conf, refresh)),
+            canEditStructure && canInvite ? menu("Quản lý khách mời", button("Thêm khách mời", () => chooseGuests(conf, refresh)),
                 upload("invite", refresh, name), excel("Mẫu danh sách mời", "invite_template")) : null,
             office && conf.can_notify ? menu("Gửi thông báo",
                 sending ? sendButton("all", "Gửi thông báo đăng ký") : null,
@@ -606,15 +645,15 @@
                 ]), table(["Bữa ăn", "Địa điểm", "Số suất"], conf.summary.meals.map(
                     row => [mealLabel(row), row.venue, row.quantity]))], () => transition("close", "", true), "Xác nhận chốt");
             }, { class: "vpt-primary" }) : null,
-            menu("Trạng thái hội nghị", office && closed ? button("Mở lại", () => modal("Mở lại hội nghị", [
+            menu("Trạng thái hội nghị", !conf.linked_event_meal && canReopenConference(conf, office) ? button("Mở lại", () => modal("Mở lại hội nghị", [
                 field(["note", "Lý do", "textarea", true]),
                 field(["deadline", "Hạn xác nhận mới", "datetime-local"], conf.deadline),
             ], form => {
                 const data = values(form);
                 return transition("reopen", data.note, false, data.deadline);
             }, "Mở lại")) : null,
-            office && closed ? button("Hoàn thành", () => transition("complete")) : null,
-            office && (canInvite || expired) ? button("Hủy hội nghị", () => requestNote("Hủy hội nghị", "cancel")) : null),
+            canCompleteConference(conf, office) ? button("Hoàn thành", () => transition("complete")) : null,
+            office && canInvite ? button("Hủy hội nghị", () => requestNote("Hủy hội nghị", "cancel")) : null),
             menu("Báo cáo và chia sẻ", excel("Xuất báo cáo hội nghị", "conference", name), copyTracking(conf.tracking_url)));
         const tally = summary([
             ["Khách mời", counts.invited], ["Tham gia", counts.yes], ["Không tham gia", counts.no],
@@ -665,7 +704,7 @@
                         ])),
                         office ? button("Xem trước thông báo", async () => modal("Nội dung thông báo",
                             el("p", { class: "vpt-message" }, await api("preview", { conference: name, invitation: row.name })))) : null,
-                        office && (open || expired) ? button("Ghi nhận thay", () => modal("Ghi nhận thay",
+                        responseCommand ? button(responseCommand, () => modal(responseCommand,
                             [el("p", {}, el("strong", {}, row.guest_name)), el("p", {}, conf.conference_name),
                                 el("p", {}, "Hiện tại · " + (registered.map(mealLabel).join(", ") || responseLabel(row, conf.meals))),
                                 ...answerFields(conf.meals, row.answers),
@@ -676,7 +715,7 @@
                                 await refresh();
                                 status("Đã cập nhật đăng ký.");
                             })) : null,
-                        office && canInvite && row.delivery === "Chưa gửi" && !row.responded_on ? button("Xóa khỏi danh sách mời",
+                        canEditStructure && canInvite && row.delivery === "Chưa gửi" && !row.responded_on ? button("Xóa khỏi danh sách mời",
                             () => modal("Xóa khỏi danh sách mời", el("p", {}, row.guest_name), async () => {
                             await api("remove_guest", { conference: name, invitation: row.name }, true);
                             await refresh();
@@ -698,7 +737,7 @@
         ])),
         el("h2", {}, "Khách mời"), el("div", { class: "vpt-filters" }, search, agency, response, meal, office ? delivery : null),
         office && sending ? selectedCount : null, invites,
-        office ? el("div", { class: "vpt-actions" },
+        canReadOffice ? el("div", { class: "vpt-actions" },
             button("Lịch sử gửi thông báo", () => modal("Lịch sử gửi thông báo", paginate(messages, page =>
                 table(["Người nhận", "Trạng thái", "Thời gian"], page.map(event => [event.details.recipient,
                     display(event.action), datetime(event.creation)]))))),
@@ -757,7 +796,7 @@
                         el("a", { href: conferenceUrl(row.conference) }, row.conference_name), date(row.meal_date),
                         row.meal_period, row.venue, row.quantity + (row.forecast ? " dự kiến" : " đã chốt"),
                         row.coordinator, display(row.status),
-                        row.conference_status === "Đã chốt" ? button("Cập nhật", () => modal("Cập nhật phục vụ", [
+                        row.conference_status === "Đã chốt" && row.can_update_service !== false ? button("Cập nhật", () => modal("Cập nhật phục vụ", [
                             el("p", {}, el("strong", {}, row.conference_name)),
                             el("p", {}, [mealLabel(row), row.venue, row.quantity + " suất đã chốt"].filter(Boolean).join(" · ")),
                             el("p", {}, "Hiện tại · " + row.status),

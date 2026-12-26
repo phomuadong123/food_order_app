@@ -1,0 +1,432 @@
+"""Scoped directory and guest-group APIs, using current Zalo dashboard session.
+
+No arbitrary Doctype queries, Frappe Desk grant, provider credentials or sends.
+All writes use the framework's request transaction, not explicit commits.
+"""
+import json
+
+import frappe
+
+from . import domain as d
+from . import identity
+
+MAP = "Zalo User Map"
+PROFILE = "VPTUTQ Guest Profile"
+GROUP = "VPTUTQ Guest Group"
+MEMBER = "VPTUTQ Group Member"
+EVENT = "VPTUTQ Event"
+GUEST = "VPTUTQ Event Guest"
+NOTICE = "VPTUTQ Event Notice"
+AUDIT = "VPTUTQ Event Audit"
+EVENT_MEAL = "VPTUTQ Event Meal"
+MAX_FORM_BYTES = 8 * 1024 * 1024
+
+
+def fail(message):
+    frappe.flags.disable_traceback = True
+    frappe.throw(message)
+
+
+def checked(function, *args, **kwargs):
+    try:
+        return function(*args, **kwargs)
+    except d.Invalid as exc:
+        fail(str(exc))
+
+
+def checked_keys(value, keys):
+    if not isinstance(value, dict) or set(value) != set(keys):
+        fail("Thông tin yêu cầu không hợp lệ.")
+    return value
+
+
+def parse_object(value):
+    def no_duplicates(pairs):
+        result = {}
+        for key, item in pairs:
+            if key in result:
+                raise ValueError("Duplicate field")
+            result[key] = item
+        return result
+    try:
+        result = json.loads(value, object_pairs_hook=no_duplicates)
+        if not isinstance(result, dict):
+            raise ValueError("Object required")
+        return result
+    except (ValueError, TypeError, RecursionError):
+        fail("Thông tin yêu cầu không hợp lệ.")
+
+
+def post_payload(*, admin_only=True):
+    request = getattr(frappe.local, "request", None)
+    if (not request or request.method != "POST" or request.args
+            or request.mimetype != "application/x-www-form-urlencoded"
+            or type(request.content_length) is not int
+            or not 0 < request.content_length <= MAX_FORM_BYTES):
+        identity.deny()
+    form = request.form.to_dict(flat=False)
+    if set(form) not in ({"payload", "dashboard_csrf"}, {"payload", "dashboard_csrf", "csrf_token"}):
+        identity.deny()
+    if any(type(parts) is not list or len(parts) != 1 or not isinstance(parts[0], str)
+           for parts in form.values()):
+        identity.deny()
+    user = identity.write_user(form["dashboard_csrf"][0], admin_only=admin_only)
+    return user, parse_object(form["payload"][0])
+
+
+def insert(doctype, values):
+    return frappe.get_doc({"doctype": doctype, **values}).insert(ignore_permissions=True)
+
+
+def page_result(rows, page, size):
+    return {"items": rows[:size], "page": page, "page_size": size, "has_next": len(rows) > size}
+
+
+_DIRECTORY_COLUMNS = """
+    u.name, COALESCE(NULLIF(u.real_name,''), NULLIF(u.full_name,''), 'Người dùng') AS full_name,
+    COALESCE(p.name,'') AS metadata_id,
+    CASE WHEN p.name IS NOT NULL THEN COALESCE(p.position,'') ELSE COALESCE(u.official_name,'') END AS position,
+    COALESCE(p.organization,'') AS organization,
+    CASE WHEN p.name IS NOT NULL THEN COALESCE(p.department,'') ELSE COALESCE(u.department,'') END AS department,
+    CASE WHEN u.oa_follower=1 AND COALESCE(u.zalo_id,'')<>'' THEN 1 ELSE 0 END AS available
+"""
+_DIRECTORY_JOIN = """
+    LEFT JOIN `tabVPTUTQ Guest Profile` p ON p.zalo_user=u.name
+"""
+_DIRECTORY_FILTER = """(
+    COALESCE(u.real_name,'') LIKE %s ESCAPE '!' OR COALESCE(u.full_name,'') LIKE %s ESCAPE '!'
+    OR (CASE WHEN p.name IS NOT NULL THEN COALESCE(p.position,'') ELSE COALESCE(u.official_name,'') END) LIKE %s ESCAPE '!'
+    OR COALESCE(p.organization,'') LIKE %s ESCAPE '!'
+    OR (CASE WHEN p.name IS NOT NULL THEN COALESCE(p.department,'') ELSE COALESCE(u.department,'') END) LIKE %s ESCAPE '!'
+)"""
+_FOLLOWER = "u.oa_follower=1 AND COALESCE(u.zalo_id,'')<>''"
+
+
+def _public_person(row):
+    return {"id": row.name, "full_name": row.full_name, "position": row.position or "",
+            "organization": row.organization or "", "department": row.department or "",
+            "available": bool(row.available)}
+
+
+def _people(names, *, require_all=True):
+    """Resolve exactly the selected current OA followers in bounded batches."""
+    result = {}
+    for start in range(0, len(names), 250):
+        chunk = names[start:start + 250]
+        if not chunk:
+            continue
+        marks = ", ".join(["%s"] * len(chunk))
+        rows = frappe.db.sql(f"""
+            SELECT {_DIRECTORY_COLUMNS} FROM `tabZalo User Map` u
+            {_DIRECTORY_JOIN}
+            WHERE {_FOLLOWER} AND u.name IN ({marks})
+        """, tuple(chunk), as_dict=True)
+        for row in rows:
+            result[row.name] = _public_person(row)
+    if require_all and set(result) != set(names):
+        fail("Một hoặc nhiều khách mời không còn trong danh sách OA. Vui lòng cập nhật lựa chọn.")
+    return result
+
+
+@frappe.whitelist(allow_guest=True, methods=["GET"])
+def directory(search="", page=1, page_size=25):
+    identity.read_user(admin_only=True)
+    page, size, offset = checked(d.pagination, page, page_size)
+    value = checked(d.like_term, search)
+    rows = frappe.db.sql(f"""
+        SELECT {_DIRECTORY_COLUMNS} FROM `tabZalo User Map` u
+        {_DIRECTORY_JOIN} WHERE {_FOLLOWER} AND {_DIRECTORY_FILTER}
+        ORDER BY full_name, u.name LIMIT %s OFFSET %s
+    """, (*([value] * 5), size + 1, offset), as_dict=True)
+    return page_result([_public_person(row) for row in rows], page, size)
+
+
+@frappe.whitelist(allow_guest=True, methods=["POST"])
+def selection_people():
+    """Resolve only the explicit selected IDs, never retrieve an entire OA list."""
+    user,body=post_payload()
+    checked_keys(body,{"guest_ids"})
+    names=checked(d.selected_ids,body["guest_ids"],minimum=1,maximum=100)
+    current=_people(names,require_all=False)
+    return {"items":[current[name] for name in names if name in current],
+            "unavailable_ids":[name for name in names if name not in current]}
+
+
+@frappe.whitelist(allow_guest=True, methods=["POST"])
+def save_guest_profile():
+    user, body = post_payload()
+    checked_keys(body, {"guest_id", "position", "organization", "department"})
+    guest_id = checked(d.identifier, body["guest_id"])
+    _people((guest_id,))
+    values = {name: checked(d.text, body[name], maximum=140)
+              for name in ("position", "organization", "department")}
+    values["updated_by_zalo"] = user.name
+    # Metadata is a separate overlay: never modify inherited Zalo role, map,
+    # OA follower status, wallet, or daily ordering fields here.
+    name = frappe.db.get_value(PROFILE, {"zalo_user": guest_id}, "name", for_update=True)
+    if name:
+        row = frappe.get_doc(PROFILE, name, for_update=True)
+        row.update(values)
+        row.save(ignore_permissions=True)
+    else:
+        insert(PROFILE, {"zalo_user": guest_id, **values})
+    return _people((guest_id,))[guest_id]
+
+
+def _group_row(group_id, user, *, edit=False, lock=False):
+    group_id = checked(d.identifier, group_id)
+    # An earlier auth hint may already establish a REPEATABLE READ snapshot.
+    # Authorize and check revision from the *locking* current row, not a
+    # subsequent ordinary snapshot read after locking only the ID.
+    row = frappe.db.get_value(GROUP, group_id,
+          ["name", "group_title", "creator_zalo", "visibility", "archived", "revision"],
+          as_dict=True, for_update=lock)
+    if not row or not d.can_read_group(user.name, row.creator_zalo, row.visibility, row.archived):
+        identity.deny()
+    if edit and not d.can_edit_group(user.name, row.creator_zalo, row.archived):
+        identity.deny()
+    return row
+
+
+def _public_group(row, user):
+    return {"id": row.name, "title": row.group_title, "visibility": row.visibility,
+            "owner_name": row.get("owner_name") or "",
+            "own": row.creator_zalo == user.name,
+            "can_edit": d.can_edit_group(user.name, row.creator_zalo, row.archived),
+            "revision": int(row.revision),
+            "member_count": int(row.get("member_count") or 0)}
+
+
+@frappe.whitelist(allow_guest=True, methods=["GET"])
+def groups(tab="mine", search="", page=1, page_size=25):
+    user = identity.read_user(admin_only=True)
+    if tab not in ("mine", "shared"):
+        fail("Danh mục nhóm không hợp lệ.")
+    page, size, offset = checked(d.pagination, page, page_size)
+    value = checked(d.like_term, search)
+    scope = "g.creator_zalo=%s" if tab == "mine" else "g.creator_zalo<>%s AND g.visibility='Shared'"
+    rows = frappe.db.sql(f"""
+        SELECT g.name,g.group_title,g.creator_zalo,g.visibility,g.archived,g.revision,
+               COALESCE(NULLIF(u.real_name,''),NULLIF(u.full_name,''),'Người dùng') AS owner_name,
+               (SELECT COUNT(*) FROM `tabVPTUTQ Group Member` m WHERE m.guest_group=g.name) AS member_count
+        FROM `tabVPTUTQ Guest Group` g
+        LEFT JOIN `tabZalo User Map` u ON u.name=g.creator_zalo
+        WHERE COALESCE(g.archived,0)=0 AND ({scope}) AND g.group_title LIKE %s ESCAPE '!'
+        ORDER BY g.group_title,g.name LIMIT %s OFFSET %s
+    """, (user.name, value, size + 1, offset), as_dict=True)
+    return page_result([_public_group(row, user) for row in rows], page, size)
+
+
+@frappe.whitelist(allow_guest=True, methods=["GET"])
+def group_members(group_id, search="", page=1, page_size=25):
+    user = identity.read_user(admin_only=True)
+    group = _group_row(group_id, user)
+    page, size, offset = checked(d.pagination, page, page_size)
+    value = checked(d.like_term, search)
+    rows = frappe.db.sql(f"""
+        SELECT {_DIRECTORY_COLUMNS} FROM `tabVPTUTQ Group Member` m
+        INNER JOIN `tabVPTUTQ Guest Group` g ON g.name=m.guest_group
+        INNER JOIN `tabZalo User Map` u ON u.name=m.zalo_user {_DIRECTORY_JOIN}
+        WHERE m.guest_group=%s AND COALESCE(g.archived,0)=0
+              AND (g.creator_zalo=%s OR g.visibility='Shared') AND {_DIRECTORY_FILTER}
+        ORDER BY full_name,u.name LIMIT %s OFFSET %s
+    """, (group.name, user.name, *([value] * 5), size + 1, offset), as_dict=True)
+    group.member_count = frappe.db.count(MEMBER, filters={"guest_group": group.name})
+    result = page_result([_public_person(row) for row in rows], page, size)
+    result["group"] = _public_group(group, user)
+    return result
+
+
+@frappe.whitelist(allow_guest=True, methods=["GET"])
+def group_selection(group_id):
+    """Return the group's whole stable membership for selecting across pages.
+
+    Former followers remain in group history but are never eligible for a new
+    invitation. The UI can explicitly display and remove those unavailable IDs.
+    """
+    user = identity.read_user(admin_only=True)
+    group = _group_row(group_id, user)
+    rows = frappe.db.sql("""
+        SELECT m.zalo_user AS id,
+               CASE WHEN u.oa_follower=1 AND COALESCE(u.zalo_id,'')<>'' THEN 1 ELSE 0 END AS available
+        FROM `tabVPTUTQ Group Member` m
+        INNER JOIN `tabVPTUTQ Guest Group` g ON g.name=m.guest_group
+        INNER JOIN `tabZalo User Map` u ON u.name=m.zalo_user
+        WHERE m.guest_group=%s AND COALESCE(g.archived,0)=0
+              AND (g.creator_zalo=%s OR g.visibility='Shared')
+        ORDER BY m.zalo_user LIMIT %s
+    """, (group.name, user.name, d.MAX_SELECTION + 1), as_dict=True)
+    if len(rows) > d.MAX_SELECTION:
+        fail("Nhóm vượt giới hạn lựa chọn.")
+    result = {"id": group.name, "revision": int(group.revision),
+              "members": [row.id for row in rows],
+              "available_members": [row.id for row in rows if row.available]}
+    return result
+
+
+def _member_rows(group_id):
+    rows = frappe.db.sql("""
+        SELECT name,zalo_user FROM `tabVPTUTQ Group Member` WHERE guest_group=%s
+        ORDER BY zalo_user,name LIMIT %s FOR UPDATE
+    """, (group_id,d.MAX_SELECTION + 1), as_dict=True)
+    if len(rows) > d.MAX_SELECTION or len({row.zalo_user for row in rows}) != len(rows):
+        fail("Dữ liệu nhóm cần được đối soát.")
+    return {row.zalo_user: row.name for row in rows}
+
+
+@frappe.whitelist(allow_guest=True, methods=["POST"])
+def save_group():
+    user, body = post_payload()
+    checked_keys(body, {"group_id", "revision", "title", "visibility", "members"})
+    group_id = body["group_id"]
+    values = checked(d.group_metadata, body["title"], body["visibility"], body["members"],
+                     minimum=1 if group_id is None else 0)
+    members = values.pop("members")
+    if group_id is None:
+        if body["revision"] is not None:
+            fail("Phiên bản nhóm không hợp lệ.")
+        existing = {}
+        _people(members)
+        group = insert(GROUP, {**values, "creator_zalo": user.name, "revision": 1})
+    else:
+        old = _group_row(group_id, user, edit=True, lock=True)
+        if checked(d.positive_int, body["revision"], maximum=2147483646) != int(old.revision):
+            fail("Nhóm đã thay đổi. Vui lòng tải lại.")
+        existing = _member_rows(old.name)
+        # Already retained members may have left OA. Only new additions must
+        # be currently eligible; removal stays an explicit operator choice.
+        _people(tuple(name for name in members if name not in existing))
+        group = frappe.get_doc(GROUP, old.name, for_update=True)
+        group.update({**values, "revision": int(old.revision) + 1})
+        group.save(ignore_permissions=True)
+    selected = set(members)
+    for name in members:
+        if name not in existing:
+            insert(MEMBER, {"guest_group": group.name, "zalo_user": name,
+                            "membership_key": d.digest(["group-member-v1", group.name, name])})
+    for name, member_id in existing.items():
+        if name not in selected:
+            frappe.delete_doc(MEMBER, member_id, ignore_permissions=True)
+    return {"id": group.name, "revision": int(group.revision), "member_count": len(selected)}
+
+
+@frappe.whitelist(allow_guest=True, methods=["POST"])
+def archive_group():
+    user, body = post_payload()
+    checked_keys(body, {"group_id", "revision"})
+    old = _group_row(body["group_id"], user, edit=True, lock=True)
+    if checked(d.positive_int, body["revision"], maximum=2147483646) != int(old.revision):
+        fail("Nhóm đã thay đổi. Vui lòng tải lại.")
+    group = frappe.get_doc(GROUP, old.name, for_update=True)
+    group.archived = 1
+    group.revision = int(old.revision) + 1
+    group.save(ignore_permissions=True)
+    return {"id": group.name, "archived": True}
+
+
+@frappe.whitelist(allow_guest=True, methods=["POST"])
+def create_event():
+    from .event_service import create_event as execute
+    return execute()
+
+
+@frappe.whitelist(allow_guest=True, methods=["GET"])
+def list_events(search="", owner="all", page=1, page_size=25):
+    from .event_service import list_events as execute
+    return execute(search, owner, page, page_size)
+
+
+@frappe.whitelist(allow_guest=True, methods=["GET"])
+def event_detail(event_id):
+    from .event_service import event_detail as execute
+    return execute(event_id)
+
+
+@frappe.whitelist(allow_guest=True, methods=["GET"])
+def event_guests(event_id, search="", response="all", page=1, page_size=25):
+    from .event_service import event_guests as execute
+    return execute(event_id, search, response, page, page_size)
+
+
+@frappe.whitelist(allow_guest=True, methods=["GET"])
+def event_notices(event_id, page=1, page_size=25):
+    from .event_service import event_notices as execute
+    return execute(event_id, page, page_size)
+
+
+@frappe.whitelist(allow_guest=True, methods=["GET"])
+def event_audit(event_id, page=1, page_size=25):
+    from .event_service import event_audit as execute
+    return execute(event_id, page, page_size)
+
+
+@frappe.whitelist(allow_guest=True, methods=["POST"])
+def update_basic():
+    from .event_service import update_basic as execute
+    return execute()
+
+
+@frappe.whitelist(allow_guest=True, methods=["POST"])
+def respond():
+    from .event_service import respond as execute
+    return execute()
+
+
+@frappe.whitelist(allow_guest=True, methods=["GET"])
+def download_invitation(event_id):
+    from .event_service import download_invitation as execute
+    return execute(event_id)
+
+
+@frappe.whitelist(allow_guest=True, methods=["GET"])
+def meal_agencies():
+    from .meal_service import meal_agencies as execute
+    return execute()
+
+
+@frappe.whitelist(allow_guest=True, methods=["GET"])
+def event_meal_candidates(event_id):
+    from .meal_service import event_meal_candidates as execute
+    return execute(event_id)
+
+
+@frappe.whitelist(allow_guest=True, methods=["POST"])
+def create_meals():
+    from .meal_service import create_meals as execute
+    return execute()
+
+
+@frappe.whitelist(allow_guest=True, methods=["GET"])
+def event_meals(event_id,page=1,page_size=25):
+    from .meal_service import event_meals as execute
+    return execute(event_id,page,page_size)
+
+
+@frappe.whitelist(allow_guest=True, methods=["POST"])
+def retry_notice():
+    from .event_notifications import retry_notice as execute
+    return execute()
+
+
+@frappe.whitelist(allow_guest=True, methods=["GET"])
+def event_edit_data(event_id):
+    from .event_service import event_edit_data as execute
+    return execute(event_id)
+
+
+@frappe.whitelist(allow_guest=True, methods=["POST"])
+def update_event():
+    from .event_service import update_event as execute
+    return execute()
+
+
+@frappe.whitelist(allow_guest=True, methods=["POST"])
+def update_meal_basic():
+    from .meal_service import update_meal_basic as execute
+    return execute()
+
+
+@frappe.whitelist(allow_guest=True, methods=["GET"])
+def event_meal_notices(event_meal_id,page=1,page_size=25):
+    from .meal_service import event_meal_notices as execute
+    return execute(event_meal_id,page,page_size)

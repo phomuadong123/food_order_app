@@ -1,0 +1,139 @@
+{
+ "doctype": "DocType",
+ "name": "VPTUTQ Event Notice",
+ "module": "Food Order App",
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "track_changes": 1,
+ "field_order": [
+  "event",
+  "invitation",
+  "recipient_zalo",
+  "kind",
+  "purpose",
+  "notice_key",
+  "milestone",
+  "due_on",
+  "state",
+  "completed_on",
+  "delivery_progress",
+  "attempt_count",
+  "failure_code",
+  "retry_requested_on"
+ ],
+ "fields": [
+  {
+   "fieldname": "event",
+   "label": "Sự kiện",
+   "fieldtype": "Link",
+   "options": "VPTUTQ Event",
+   "reqd": 1,
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "invitation",
+   "label": "Khách mời",
+   "fieldtype": "Link",
+   "options": "VPTUTQ Event Guest",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "recipient_zalo",
+   "label": "Người nhận",
+   "fieldtype": "Link",
+   "options": "Zalo User Map",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "kind",
+   "label": "Loại thông báo",
+   "fieldtype": "Select",
+   "options": "Guest\nCreator",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "purpose",
+   "label": "Mục đích gửi",
+   "fieldtype": "Select",
+   "options": "Invitation\nReminder\nStatus\nRecap",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "notice_key",
+   "label": "Mã thông báo duy nhất",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "unique": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "milestone",
+   "label": "Mốc thông báo",
+   "fieldtype": "Select",
+   "options": "creation\nbefore_24h\nbefore_1h\nstart\nend",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "due_on",
+   "label": "Thời điểm cấu hình",
+   "fieldtype": "Datetime",
+   "reqd": 1,
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "state",
+   "label": "Trạng thái",
+   "fieldtype": "Select",
+   "options": "Planned\nNeeds review\nSending\nSent\nFailed\nCancelled",
+   "reqd": 1,
+   "read_only": 1,
+   "default": "Planned"
+  },
+  {
+   "fieldname": "completed_on",
+   "label": "Đã xử lý",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "delivery_progress",
+   "label": "Tiến độ gửi",
+   "fieldtype": "Long Text",
+   "read_only": 1
+  },
+  {
+   "fieldname": "attempt_count",
+   "label": "Lần xử lý",
+   "fieldtype": "Int",
+   "default": "0",
+   "read_only": 1
+  },
+  {
+   "fieldname": "failure_code",
+   "label": "Lý do trạng thái",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "retry_requested_on",
+   "label": "Yêu cầu gửi lại",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  }
+ ],
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1
+  }
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC"
+}

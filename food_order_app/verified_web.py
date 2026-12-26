@@ -6,7 +6,8 @@ from frappe.utils import now_datetime
 
 from food_order_app.conference import access
 from food_order_app.lunch_extensions import vote_auth
-from food_order_app.release_policy import isolated_demo, production_origin, strict_web_enabled
+from food_order_app import qa_origin
+from food_order_app.release_policy import production_origin, strict_web_enabled
 
 DAILY_PROVIDER = "Zalo OAuth callback"
 PAYMENT_PROVIDER = "Zalo payment OAuth callback"
@@ -18,30 +19,82 @@ def require_profile(scope, session=None, *, methods=("GET",), allow_inactive=Fal
     if not request or request.method not in methods or not vote_auth.is_vote_oauth_origin(production_origin()):
         _deny()
     is_payment = scope == "payment"
-    row = vote_auth._current_session_row(payment=is_payment)
+    mutation = request.method == "POST"
+    if mutation and request.headers.get("Sec-Fetch-Site") not in (None, "same-origin"):
+        _deny()
+    row = (vote_auth.require_vote_csrf(payment=is_payment, return_row=True) if mutation
+           else vote_auth._current_session_row(payment=is_payment))
     provider = PAYMENT_PROVIDER if is_payment else DAILY_PROVIDER
     if (not row or row.provider != provider or row.status != "Authenticated" or not row.vote_expires_at
             or row.vote_expires_at <= now_datetime() or row.lunch_session != session
             or (not is_payment and not session) or (not allow_inactive and not row.is_active)):
         _deny()
-    person = access.profile(row.zalo_user)
+    person = access.profile(row.zalo_user, lock=mutation)
     if not person or not person.zalo_id or (not allow_inactive and not person.is_active):
         _deny()
-    if request.method == "POST":
-        if request.headers.get("Sec-Fetch-Site") not in (None, "same-origin"):
-            _deny()
-        vote_auth.require_vote_csrf(payment=is_payment)
     return person
+
+
+def _qa_request_kind():
+    """Explicit site binding AND trusted origin; broad demo flags are never authority."""
+    site = getattr(frappe.local, "site", None)
+    if (not site or site == "vptutq.localhost" or frappe.conf.get("vptutq_qa_site") != site):
+        return None
+    origin = qa_origin.configured(site, frappe.conf)
+    if not origin:
+        return None
+    request = getattr(frappe.local, "request", None)
+    if request is None:
+        return "bootstrap" if getattr(frappe.session, "user", None) == "Administrator" else None
+    if qa_origin.local_mock_request(origin, request):
+        return "loopback"
+    if qa_origin.match_slot(origin, request) and getattr(frappe.flags, "vptutq_presentation", None):
+        # The flag is assigned by the server's authenticated presentation request hook.
+        return "slot"
+    return None
+
+
+def _qa_daily_id(scope, session, supplied, mutation):
+    kind = _qa_request_kind()
+    if scope != "daily" or not session or not kind:
+        _deny()
+    if kind == "slot":
+        from food_order_app.demo_vote import _identity
+        user = _identity(session, mutation=mutation)
+        # Internal adapters may pass the same already-verified account; never use
+        # a mismatched or caller-chosen one. Principal and scope come from the server.
+        if not user or not user.zalo_id or (supplied is not None and supplied != user.zalo_id):
+            _deny()
+        return user.zalo_id
+    if kind == "bootstrap":
+        from food_order_app.demo_access import enabled
+        from food_order_app.demo_fixtures import synthetic_daily_participant_ids
+        if not mutation or not enabled() or not isinstance(supplied, str) or supplied not in synthetic_daily_participant_ids():
+            _deny()
+        return supplied
+    if kind != "loopback" or supplied is not None:
+        _deny()
+    request = frappe.local.request
+    if request.method != ("POST" if mutation else "GET"):
+        _deny()
+    row = vote_auth._current_session_row()
+    principal = vote_auth.get_current_vote_principal(required=True)
+    if (not row or row.provider != "Local daily demo" or not principal or principal.vote_session != row.name
+            or principal.lunch_session != session):
+        _deny()
+    person = access.profile(principal.zalo_user)
+    if not access.eligible(person) or not person.zalo_id:
+        _deny()
+    if mutation:
+        if request.headers.get("Sec-Fetch-Site") != "same-origin":
+            _deny()
+        vote_auth.require_vote_csrf()
+    return person.zalo_id
 
 
 def derive_id(scope, session=None, supplied=None, *, mutation=False, allow_inactive=False):
     if not strict_web_enabled():
-        # A caller-supplied legacy identity is accepted only on the isolated
-        # localhost QA site.  A non-demo site with missing secure-web settings
-        # fails closed instead of authorizing an identity from its URL.
-        if isolated_demo():
-            return supplied
-        _deny()
+        return _qa_daily_id(scope, session, supplied, mutation)
     if supplied is not None:
         _deny()
     methods = ("POST",) if mutation else ("GET",)
@@ -50,9 +103,22 @@ def derive_id(scope, session=None, supplied=None, *, mutation=False, allow_inact
 
 def site_page(scope, path, session=None, *, allow_inactive=False):
     if not strict_web_enabled():
-        if isolated_demo():
-            return False
-        _deny()
+        kind = _qa_request_kind()
+        request = getattr(frappe.local, "request", None)
+        if scope != "daily" or not session or not request or request.method != "GET":
+            _deny()
+        if kind == "slot":
+            _qa_daily_id(scope, session, None, False)
+        elif kind == "loopback":
+            if "zalo_id" in request.args:
+                _deny()
+            if frappe.session.user != "Guest":
+                _qa_daily_id(scope, session, None, False)
+                return True  # cookie-only JS transport; no URL identity
+        else:
+            _deny()
+        # The isolated payment demo uses its own signed mock gateway, not /payment.
+        return False
     access.no_store()
     request = frappe.local.request
     if not vote_auth.is_vote_oauth_origin(production_origin()):

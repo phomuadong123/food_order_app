@@ -12,6 +12,7 @@
   "qr_code",
   "bank_info",
   "transaction_id",
+  "preview_id",
   "approved_by",
   "approved_at",
   "notes"
@@ -63,6 +64,15 @@
    "fieldname": "transaction_id",
    "fieldtype": "Data",
    "label": "Transaction ID"
+  },
+  {
+   "fieldname": "preview_id",
+   "fieldtype": "Data",
+   "label": "Mã phiếu xem trước",
+   "read_only": 1,
+   "hidden": 1,
+   "unique": 1,
+   "set_only_once": 1
   },
   {
    "fieldname": "approved_by",

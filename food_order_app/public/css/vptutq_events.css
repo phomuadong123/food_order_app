@@ -1,0 +1,56 @@
+/* Production event pages extend the existing F18e VPTUTQ tokens. */
+.vpt-events .ev-nav a[aria-current="page"],.vpt-events .ev-tab[aria-selected="true"] { color:var(--vpt-brand-deep);background:#fce9e7;border-color:#eab8b2;font-weight:700 }
+.vpt-events .ev-title {display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin:0 0 16px;flex-wrap:wrap}
+.vpt-events .ev-title h1 {margin:0 0 5px;font-size:28px;line-height:1.25}
+.vpt-events .ev-subtle {color:var(--vpt-muted,#535650);font-size:13px}
+.vpt-events .ev-actions {display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.vpt-events .ev-card {min-width:0;background:#fff;border:1px solid var(--vpt-line,#e5e0d7);border-radius:8px;padding:16px;margin:12px 0}
+.vpt-events .ev-card h2,.vpt-events .ev-card h3 {margin-top:0}
+.vpt-events .ev-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:12px}
+.vpt-events .ev-filter {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:10px;align-items:end}
+.vpt-events .ev-field {min-width:0;display:block}
+.vpt-events .ev-field>span {font-weight:650;display:block;margin-bottom:4px}
+.vpt-events .ev-field>small {display:block;margin-top:4px;color:var(--vpt-muted,#535650)}
+.vpt-events .ev-table {overflow:auto;max-width:100%;border:1px solid var(--vpt-line,#e5e0d7);border-radius:7px;background:#fff}
+.vpt-events .ev-table table {width:100%;border-collapse:collapse;min-width:540px}
+.vpt-events .ev-table th,.vpt-events .ev-table td {padding:11px 12px;border-bottom:1px solid var(--vpt-line,#e5e0d7);vertical-align:top;text-align:left;overflow-wrap:anywhere}
+.vpt-events .ev-table th {background:#f5f5f1;white-space:nowrap;font-size:13px}
+.vpt-events .ev-table td:last-child {min-width:100px}
+.vpt-events .ev-table tbody tr:last-child td {border-bottom:0}
+.vpt-events .ev-table small {color:var(--vpt-muted,#535650);display:block}
+.vpt-events .ev-page {display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:10px;font-size:13px}
+.vpt-events .ev-badge {display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:650;border-radius:20px;padding:5px 9px;background:var(--vpt-slate-soft,#edf1f2);color:var(--vpt-slate,#36464e)}
+.vpt-events .ev-badge::before {content:"";width:7px;height:7px;border-radius:50%;background:currentColor;flex:none}
+.vpt-events .ev-badge[data-tone="ok"]{background:var(--vpt-success-soft,#e8f3ec);color:var(--vpt-success,#246147)}
+.vpt-events .ev-badge[data-tone="pending"]{background:var(--vpt-pending-soft,#fbf1d9);color:var(--vpt-pending,#70501c)}
+.vpt-events .ev-badge[data-tone="bad"]{background:var(--vpt-danger-soft,#fdf1f2);color:var(--vpt-danger,#8b2634)}
+.vpt-events .ev-status:not(:empty){padding:8px 10px;background:var(--vpt-slate-soft,#edf1f2);border-radius:5px}
+.vpt-events .ev-status[data-error="1"]{background:#fdf1f2;color:#8b2634}
+.vpt-events .ev-note {border-left:4px solid #b48b46;background:#fff7df;padding:11px 12px;margin:12px 0}
+.vpt-events .ev-summary {display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;background:var(--vpt-warm,#fff7df);border:1px solid #efe2b7;border-radius:7px;padding:10px 12px;margin:10px 0}
+.vpt-events .ev-list {padding:0;list-style:none;margin:0}
+.vpt-events .ev-person {display:grid;grid-template-columns:22px minmax(0,1fr);gap:9px;align-items:start;border-bottom:1px solid var(--vpt-line,#e5e0d7);padding:10px 4px;cursor:pointer}
+.vpt-events .ev-person:last-child {border-bottom:0}
+.vpt-events .ev-person input {margin:3px 0;accent-color:#c90013}
+.vpt-events .ev-person small {display:block;color:var(--vpt-muted,#535650);overflow-wrap:anywhere}
+.vpt-events .ev-select-list {border:1px solid var(--vpt-line,#e5e0d7);border-radius:7px;padding:0 10px;min-height:70px}
+.vpt-events .ev-choose {display:flex;gap:8px;flex-wrap:wrap;border-bottom:1px solid var(--vpt-line,#e5e0d7);padding-bottom:7px;margin-bottom:10px}
+.vpt-events .ev-tab {min-height:44px;padding:9px 13px}
+.vpt-events .ev-dialog {padding:0}
+.vpt-events #vpt-event-dialog {padding:0;width:min(680px,calc(100% - 20px));max-height:90dvh;border:1px solid var(--vpt-line,#e5e0d7);border-radius:8px;color:var(--vpt-ink,#292923)}
+.vpt-events #vpt-event-dialog::backdrop {background:#25282a88}
+.vpt-events .ev-dialog-head,.vpt-events .ev-dialog-footer {display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:12px 16px;border-bottom:1px solid var(--vpt-line,#e5e0d7)}
+.vpt-events .ev-dialog-head h2 {margin:0}
+.vpt-events .ev-dialog-body {padding:16px;max-height:64dvh;overflow:auto}
+.vpt-events .ev-dialog-footer {border-bottom:0;border-top:1px solid var(--vpt-line,#e5e0d7)}
+.vpt-events .ev-empty {padding:24px 10px;text-align:center;color:var(--vpt-muted,#535650)}
+.vpt-events .ev-metric {padding:13px;border:1px solid var(--vpt-line,#e5e0d7);border-top:3px solid var(--vpt-brand-red,#c90013);border-radius:7px;background:white}
+.vpt-events .ev-metric strong {display:block;font-size:24px;line-height:1.3;font-variant-numeric:tabular-nums}
+.vpt-events .ev-def dt {color:var(--vpt-muted,#535650);font-size:13px}
+.vpt-events .ev-def dd {margin:3px 0 10px;white-space:pre-wrap;overflow-wrap:anywhere}
+.vpt-events .ev-footer {position:sticky;bottom:0;padding:12px 0;background:var(--vpt-paper,#fffdfa);border-top:1px solid var(--vpt-line,#e5e0d7);z-index:2}
+.vpt-events .ev-step {font-weight:bold;color:var(--vpt-brand-deep,#a50010)}
+.vpt-events .ev-guest {max-width:820px;margin-inline:auto}
+.vpt-events .ev-line {white-space:pre-wrap;overflow-wrap:anywhere}
+.vpt-events .ev-choose button:disabled,.vpt-events button:disabled {cursor:not-allowed}
+@media(max-width:600px){.vpt-events .vpt-wrap{padding-inline:12px}.vpt-events .ev-title h1{font-size:23px}.vpt-events .ev-grid,.vpt-events .ev-filter{grid-template-columns:minmax(0,1fr)}.vpt-events .ev-card{padding:12px}.vpt-events .ev-actions{align-items:stretch}.vpt-events .ev-actions>*{max-width:100%}.vpt-events .ev-dialog-body{padding:12px}.vpt-events .ev-footer{position:static}.vpt-events .ev-footer .ev-actions>*{flex:1}.vpt-events .ev-table table{min-width:540px}.vpt-events .ev-nav a{padding:8px 9px}}

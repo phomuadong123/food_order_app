@@ -8,6 +8,7 @@ from frappe.utils import get_datetime, now_datetime
 
 from food_order_app.conference import access, notifications
 from food_order_app.lunch_extensions.vote_auth import require_vote_csrf
+from food_order_app.vptutq_events import linked_scope
 
 AGENCY = "Conference Agency"
 GUEST = "Conference Guest"
@@ -23,6 +24,7 @@ EXPIRED = "Hết hạn lấy ý kiến"
 CLOSED = "Đã chốt"
 DONE = "Hoàn thành"
 CANCELLED = "Đã huỷ"
+AUTO_ACTOR = "Hệ thống (tự động)"
 PERIODS = ("Sáng", "Trưa", "Tối")
 CATALOGS = {
     "agency": (AGENCY, ("agency_code", "agency_name", "abbreviation", "active", "notes")),
@@ -54,9 +56,9 @@ def _data(value, default):
     return json.loads(value) if value else default
 
 
-def _event(conf, action, details, invite=None, **values):
+def _event(conf, action, details, invite=None, *, actor=None, **values):
     return _insert(EVENT, conference=conf.name, invitation=invite, action=action,
-                   actor=access.actor(), details=frappe.as_json(details), **values)
+                   actor=actor if actor is not None else access.actor(), details=frappe.as_json(details), **values)
 
 
 def _conference(name, lock=False):
@@ -70,9 +72,9 @@ def _conference(name, lock=False):
     return frappe.get_doc(CONFERENCE, name, for_update=lock)
 
 
-def _state(conf):
+def _state(conf, now=None):
     if conf.status == OPEN:
-        now = now_datetime()
+        now = now if now is not None else now_datetime()
         if get_datetime(conf.deadline) <= now:
             return EXPIRED
         if conf.registration_starts_on and get_datetime(conf.registration_starts_on) > now:
@@ -99,6 +101,8 @@ def _response_history(conf, invitation):
 
 
 def _display_actor(actor):
+    if actor == AUTO_ACTOR:
+        return AUTO_ACTOR
     if actor and actor.startswith("Zalo: "):
         return actor.removeprefix("Zalo: ").rsplit(" (", 1)[0]
     return (frappe.db.get_value("User", actor, "full_name") or "Quản trị") if actor else "—"
@@ -109,7 +113,9 @@ def _public_event(event):
     if data.get("transport"):
         data = {key: data.get(key) for key in ("recipient", "transport", "kind")}
     elif event.action == "Lưu danh sách chốt":
-        data = {"summary": data.get("summary", {})}
+        data = {key: data[key] for key in ("summary", "note", "deadline") if key in data}
+    elif event.action == "Điều chỉnh danh sách đã chốt":
+        data = {key: data[key] for key in ("guest_name", "note", "source", "before", "after", "revision") if key in data}
     return dict(event, actor=_display_actor(event.actor), details=data)
 
 
@@ -197,12 +203,13 @@ def save_catalog(kind, values, name=None):
 @frappe.whitelist(allow_guest=True, methods=["GET"])
 def conferences():
     access.no_store()
-    access.check_management("kitchen")
+    user = access.check_management("kitchen")
     rows = frappe.get_all(CONFERENCE, fields=("name", *CONFERENCE_FIELDS, "status"),
                           order_by="starts_on desc, name")
     from food_order_app.conference.demo import visible_in_presentation
 
-    rows = [row for row in rows if visible_in_presentation(row)]
+    visible = linked_scope.visible_conferences(user, [row.name for row in rows])
+    rows = [row for row in rows if row.name in visible and visible_in_presentation(row)]
     counts = {}
     for invite in frappe.get_all(INVITE, fields=("conference", "responded_on")):
         stats = counts.setdefault(invite.conference, [0, 0])
@@ -224,7 +231,12 @@ def conferences():
 def detail(name):
     access.no_store()
     user = access.check_management("kitchen")
-    return _detail(_conference(name), access.capabilities(user)["office"])
+    scope = linked_scope.require(user, name, "read")
+    result = _detail(_conference(name), access.capabilities(user)["office"])
+    if scope["linked"]:
+        result.update(linked_event_meal=True, can_manage=scope["edit"], can_service=scope["service"],
+                      can_notify=False, can_adjust_closed=bool(scope["edit"] and result["can_adjust_closed"]))
+    return result
 
 
 def _detail(conf, office):
@@ -238,6 +250,7 @@ def _detail(conf, office):
                 events=[_public_event(event) for event in events],
                 can_notify=bool(office and notifications.transport_mode()),
                 closure=_data(conf.closure, {}), service=_data(conf.service, {}),
+                can_adjust_closed=bool(office and _can_adjust_closed(conf)),
                 tracking_url=access.auth_path(conf.name))
 
 
@@ -251,7 +264,13 @@ def _meal_date(value):
 
 @frappe.whitelist(allow_guest=True, methods=["POST"])
 def save_conference(values, name=None):
-    access.check_management("office", mutation=True)
+    user = access.check_management("office", mutation=True)
+    if name:
+        linked_scope.require(user, name, "structural", mutation=True)
+    return _save_conference(values, name)
+
+
+def _save_conference(values, name=None, *, actor=None, guest_snapshots=None):
     values = frappe.parse_json(values)
     conf = _conference(name, True) if name else frappe.new_doc(CONFERENCE)
     _check(not name or conf.status == DRAFT, "Chỉ chỉnh sửa nội dung hội nghị ở trạng thái bản nháp.")
@@ -280,13 +299,13 @@ def save_conference(values, name=None):
         conf.append("meals", dict(meal_date=key[0], meal_period=key[1], venue=meal.get("venue")))
     conf.save(ignore_permissions=True)
     _event(conf, "Chỉnh sửa hội nghị" if name else "Tạo hội nghị",
-           dict(meals=_meals(conf), title=conf.conference_name))
+           dict(meals=_meals(conf), title=conf.conference_name), actor=actor)
     if "zalo_users" in values:
-        _add_guests(conf, values["zalo_users"])
+        _add_guests(conf, values["zalo_users"], actor=actor, guest_snapshots=guest_snapshots)
     return conf.name
 
 
-def _add_guests(conf, names):
+def _add_guests(conf, names, *, actor=None, guest_snapshots=None):
     _check(_state(conf) in INVITABLE, "Danh sách khách mời đã khóa.")
     _check(isinstance(names, list) and all(isinstance(name, str) for name in names),
            "Danh sách người dùng Zalo không hợp lệ.")
@@ -302,10 +321,17 @@ def _add_guests(conf, names):
 
             _require(allowed_presentation_guest(user))
         key = sha256(f"{conf.name}:zalo:{user.name}".encode()).hexdigest()
+        if guest_snapshots is None:
+            guest_name, position, agency_name = access.name_of(user), user.official_name, user.department
+        else:
+            snapshot = guest_snapshots.get(user.name)
+            _check(snapshot, "Khách mời không thuộc danh sách sự kiện.")
+            guest_name, position = snapshot.guest_name, snapshot.position
+            agency_name = snapshot.organization or snapshot.department
         invite = _insert(INVITE, conference=conf.name, zalo_user=user.name, invitation_key=key,
-                guest_name=access.name_of(user), position=user.official_name, agency_name=user.department,
+                guest_name=guest_name, position=position, agency_name=agency_name,
                 delivery="Chưa gửi")
-        _event(conf, "Thêm khách mời", dict(guest_name=invite.guest_name), invite.name)
+        _event(conf, "Thêm khách mời", dict(guest_name=invite.guest_name), invite.name, actor=actor)
         added += 1
     return added
 
@@ -325,7 +351,8 @@ def zalo_users():
 
 @frappe.whitelist(allow_guest=True, methods=["POST"])
 def add_guests(conference, guests):
-    access.check_management("office", mutation=True)
+    user = access.check_management("office", mutation=True)
+    linked_scope.require(user, conference, "structural", mutation=True)
     return _add_guests(_conference(conference, True), frappe.parse_json(guests))
 
 
@@ -337,7 +364,8 @@ def _invitation(conf, name):
 
 @frappe.whitelist(allow_guest=True, methods=["POST"])
 def remove_guest(conference, invitation):
-    access.check_management("office", mutation=True)
+    user = access.check_management("office", mutation=True)
+    linked_scope.require(user, conference, "structural", mutation=True)
     conf = _conference(conference, True)
     invite = _invitation(conf, invitation)
     _check(_state(conf) in INVITABLE and invite.delivery == "Chưa gửi" and not invite.answers,
@@ -368,7 +396,8 @@ def _message(conf, recipient, link=""):
 @frappe.whitelist(allow_guest=True, methods=["GET"])
 def preview(conference, invitation):
     access.no_store()
-    access.check_management("office")
+    user = access.check_management("office")
+    linked_scope.require(user, conference, "read")
     conf = _conference(conference)
     row = frappe.db.get_value(INVITE, {"name": invitation, "conference": conf.name},
                               ("guest_name",), as_dict=True)
@@ -378,7 +407,9 @@ def preview(conference, invitation):
 
 @frappe.whitelist(allow_guest=True, methods=["POST"])
 def send(conference, invitations=None, mode="all", expected_count=None):
-    access.check_management("office", mutation=True)
+    user = access.check_management("office", mutation=True)
+    # Linked meals have their own explicit recipient/time notice plans.
+    linked_scope.require(user, conference, "structural", mutation=True)
     transport = notifications.require_transport()
     conf = _conference(conference, True)
     _check(_state(conf) in (OPEN, SCHEDULED), "Hội nghị chưa mở đăng ký hoặc đã hết hạn.")
@@ -418,7 +449,8 @@ def send(conference, invitations=None, mode="all", expected_count=None):
 
 @frappe.whitelist(allow_guest=True, methods=["POST"])
 def send_tracking(conference, expected_count=None):
-    access.check_management("office", mutation=True)
+    user = access.check_management("office", mutation=True)
+    linked_scope.require(user, conference, "structural", mutation=True)
     transport = notifications.require_transport()
     conf = _conference(conference, True)
     counts = notifications.delivery_counts()
@@ -475,6 +507,11 @@ def vote(conference):
     _require(user or permissions["kitchen"])
     conf = _conference(conference)
     name = _own_invite(conf, user) if user else None
+    scope = linked_scope.permissions(user, conference)
+    if scope["linked"]:
+        permissions = dict(office=permissions["office"] and scope["read"], kitchen=scope["read"])
+        if conf.status == DRAFT and not scope["read"]:
+            _require(False)
     _require(name or permissions["kitchen"])
     registration = frappe.db.get_value(INVITE, name, ("answers", "responded_on"), as_dict=True) if name else None
     status = _state(conf)
@@ -514,17 +551,104 @@ def respond(conference, answers=None, selected_meals=None, decline=False):
 
 @frappe.whitelist(allow_guest=True, methods=["POST"])
 def record_response(conference, invitation, answers, source, note):
-    access.check_management("office", mutation=True)
+    user = access.check_management("office", mutation=True)
+    linked_scope.require(user, conference, "edit", mutation=True)
+    return _record_response(conference, invitation, answers, source, note)
+
+
+def _can_adjust_closed(conf):
+    """Only correct a sealed list before any kitchen service has started."""
+    if conf.status != CLOSED:
+        return False
+    snapshot = _data(conf.get("closure"), {})
+    return (
+        bool(snapshot.get("summary")) and "invites" in snapshot
+        and all(item.get("status") == "Chờ phục vụ"
+                for item in _data(conf.get("service"), {}).values())
+    )
+
+
+def _is_due(conf, now):
+    # Include explicitly stored historic EXPIRED rows as well as computed expiry.
+    return conf.status in (OPEN, EXPIRED) and bool(conf.deadline) and get_datetime(conf.deadline) <= now
+
+
+def _snapshot(conf):
+    # Use a locking read after acquiring the enclosing conference lock, not a
+    # stale repeatable-read snapshot from before a competing accepted response.
+    invites = [dict(row, answers=_data(row.answers, {})) for row in _invites(conf, lock=True)]
+    return dict(summary=_summary(_meals(conf), invites), invites=invites)
+
+
+def _finalize_locked(conf, status, *, automatic=False, accept_pending=False, zalo_user=None, note=""):
+    """Create the one authoritative closure; caller holds conference row lock."""
+    snapshot = _snapshot(conf)
+    _check(automatic or str(accept_pending).lower() in ("true", "1")
+           or not snapshot["summary"]["totals"]["incomplete"],
+           "Vẫn còn khách chưa phản hồi đủ. Xác nhận để tiếp tục chốt.")
+    actor = AUTO_ACTOR if automatic else access.actor()
+    conf.status = CLOSED
+    conf.closed_by = None if automatic or zalo_user else frappe.session.user
+    conf.closed_by_zalo = zalo_user.name if zalo_user and not automatic else None
+    conf.closed_on = now_datetime()
+    note = "Tự động chốt khi hết hạn đăng ký." if automatic else note
+    snapshot.update(closed_by=actor, closed_on=conf.closed_on, deadline=conf.deadline, revision=1)
+    if automatic:
+        snapshot["note"] = note
+    conf.closure = frappe.as_json(snapshot)
+    conf.service = None
+    conf.save(ignore_permissions=True)
+    _event(conf, "Lưu danh sách chốt", snapshot, actor=actor)
+    _event(conf, "Đổi trạng thái", dict(before=status, after=CLOSED, note=note, deadline=conf.deadline), actor=actor)
+    return CLOSED
+
+
+def _close_if_due_locked(conf):
+    if not _is_due(conf, now_datetime()):
+        return False
+    _finalize_locked(conf, EXPIRED, automatic=True)
+    return True
+
+
+def _record_response(conference, invitation, answers, source, note):
     conf = _conference(conference, True)
-    _check(_state(conf) in (OPEN, EXPIRED), "Hội nghị chưa mở hoặc danh sách đã khóa.")
+    _check(_state(conf) in (OPEN, EXPIRED, CLOSED), "Hội nghị chưa mở hoặc danh sách đã khóa.")
     _check(source in ("Điện thoại", "Văn bản", "Trực tiếp", "Khác") and str(note or "").strip(),
            "Chọn nguồn xác nhận và nhập ghi chú.")
-    _save_answers(conf, _invitation(conf, invitation), frappe.parse_json(answers), source, note.strip())
+    # Where a manager arrives before the minute worker, seal the due snapshot
+    # first. It must retain its original pre-correction guest replies and counts.
+    _close_if_due_locked(conf)
+    closed = conf.status == CLOSED
+    if closed:
+        _check(_can_adjust_closed(conf), "Không thể điều chỉnh danh sách đã chốt khi bếp đã bắt đầu phục vụ.")
+    else:
+        _check(_state(conf) == OPEN, "Hội nghị chưa mở hoặc danh sách đã khóa.")
+    invite = _invitation(conf, invitation)
+    if not _save_answers(conf, invite, frappe.parse_json(answers), source, note.strip()):
+        return
+    if closed:
+        previous = _data(conf.closure, {})
+        latest = dict(previous, **_snapshot(conf))
+        revision = int(previous.get("revision") or 1) + 1
+        latest.update(revision=revision, adjusted_by=access.actor(), adjusted_on=now_datetime())
+        conf.closure = frappe.as_json(latest)
+        conf.save(ignore_permissions=True)
+        _event(conf, "Điều chỉnh danh sách đã chốt", dict(
+            guest_name=invite.guest_name, source=source, note=note.strip(),
+            before=previous["summary"], after=latest["summary"], revision=revision,
+            snapshot=latest), invite.name)
 
 
 @frappe.whitelist(allow_guest=True, methods=["POST"])
 def transition(conference, action, note="", accept_pending=False, deadline=None):
     user = access.check_management("office", mutation=True)
+    scope = linked_scope.require(user, conference, "edit", mutation=True)
+    if scope["linked"]:
+        _check(action != "reopen", "Bữa cơm liên kết đã chốt không mở lại cho khách mời.")
+    return _transition(conference, action, note, accept_pending, deadline, zalo_user=user)
+
+
+def _transition(conference, action, note="", accept_pending=False, deadline=None, *, zalo_user, actor=None):
     conf = _conference(conference, True)
     status = _state(conf)
     if action == "open":
@@ -532,23 +656,12 @@ def transition(conference, action, note="", accept_pending=False, deadline=None)
                "Chỉ mở lấy ý kiến cho bản nháp còn hạn xác nhận.")
         conf.status = OPEN
     elif action == "close":
-        _check(status in (SCHEDULED, OPEN, EXPIRED), "Hội nghị chưa ở trạng thái có thể chốt.")
-        # A locking read is required after taking the conference row lock.  In
-        # MariaDB's repeatable-read mode a normal select may retain the older
-        # request snapshot from before a competing response committed.
-        invites = [dict(row, answers=_data(row.answers, {})) for row in _invites(conf, lock=True)]
-        summary = _summary(_meals(conf), invites)
-        _check(str(accept_pending).lower() in ("true", "1")
-               or not summary["totals"]["incomplete"],
-               "Vẫn còn khách chưa phản hồi đủ. Xác nhận để tiếp tục chốt.")
-        conf.status = CLOSED
-        conf.closed_by = None if user else frappe.session.user
-        conf.closed_by_zalo = user.name if user else None
-        conf.closed_on = now_datetime()
-        snapshot = dict(summary=summary, invites=invites, closed_by=access.actor(), closed_on=conf.closed_on)
-        conf.closure = frappe.as_json(snapshot)
-        conf.service = None
-        _event(conf, "Lưu danh sách chốt", snapshot)
+        # If deadline already passed, the system owns the closure, regardless of
+        # whether a scheduler tick or an authorized manager is first to the row.
+        if _close_if_due_locked(conf):
+            return CLOSED
+        _check(status in (SCHEDULED, OPEN), "Hội nghị chưa ở trạng thái có thể chốt.")
+        return _finalize_locked(conf, status, accept_pending=accept_pending, zalo_user=zalo_user, note=note)
     elif action == "reopen":
         _check(status == CLOSED and str(note or "").strip(), "Nhập lý do mở lại hội nghị đã chốt.")
         _check(not any(item.get("status") != "Chờ phục vụ"
@@ -565,12 +678,13 @@ def transition(conference, action, note="", accept_pending=False, deadline=None)
                "Cập nhật tất cả bữa ăn đã phục vụ trước khi hoàn thành.")
         conf.status = DONE
     elif action == "cancel":
-        _check(status in (*INVITABLE, EXPIRED) and str(note or "").strip(), "Nhập lý do hủy hội nghị.")
+        _check(status in INVITABLE, "Hội nghị đã hết hạn hoặc đã khóa, không thể hủy.")
+        _check(str(note or "").strip(), "Nhập lý do hủy hội nghị.")
         conf.status = CANCELLED
     else:
         frappe.throw("Thao tác không hợp lệ.")
     conf.save(ignore_permissions=True)
-    _event(conf, "Đổi trạng thái", dict(before=status, after=conf.status, note=note, deadline=conf.deadline))
+    _event(conf, "Đổi trạng thái", dict(before=status, after=conf.status, note=note, deadline=conf.deadline), actor=actor)
     return _state(conf)
 
 
@@ -581,7 +695,9 @@ STATE_LABELS = {OPEN: "Đang mở đăng ký", EXPIRED: "Đã hết hạn đăng
 @frappe.whitelist(allow_guest=True, methods=["GET"])
 def service_plan(start=None, end=None, conference=None, period=None, venue=None, status=None, forecast=False):
     access.no_store()
-    access.check_management("kitchen")
+    user = access.check_management("kitchen")
+    if conference:
+        linked_scope.require(user, conference, "read")
     rows = []
     forecast = str(forecast).lower() in ("true", "1")
     filters = {"status": ["in", (CLOSED, DONE, OPEN) if forecast else (CLOSED, DONE)]}
@@ -589,11 +705,14 @@ def service_plan(start=None, end=None, conference=None, period=None, venue=None,
         filters["name"] = conference
     from food_order_app.conference.demo import visible_in_presentation
 
-    for conf in frappe.get_all(CONFERENCE, filters=filters,
+    candidates = frappe.get_all(CONFERENCE, filters=filters,
                                fields=["name", "conference_name", "coordinator", "closure", "service", "status",
-                                       "deadline", "registration_starts_on", "conference_code", "notes"]):
-        if not conference and not visible_in_presentation(conf):
+                                       "deadline", "registration_starts_on", "conference_code", "notes"])
+    visible = linked_scope.visible_conferences(user, [row.name for row in candidates])
+    for conf in candidates:
+        if conf.name not in visible or (not conference and not visible_in_presentation(conf)):
             continue
+        scope = linked_scope.permissions(user, conf.name)
         predicted = conf.status == OPEN
         service = _data(conf.service, {})
         if predicted:
@@ -613,12 +732,19 @@ def service_plan(start=None, end=None, conference=None, period=None, venue=None,
                              coordinator=conf.coordinator, conference_status=_state(conf), status=state,
                              forecast=predicted,
                              note=service.get(meal["name"], {}).get("note", "")))
+            if scope["linked"]:
+                rows[-1]["can_update_service"] = scope["service"]
     return sorted(rows, key=lambda row: (row["meal_date"], PERIODS.index(row["meal_period"])))
 
 
 @frappe.whitelist(allow_guest=True, methods=["POST"])
 def update_service(conference, meal, status, note=""):
-    access.check_management("kitchen", mutation=True)
+    user = access.check_management("kitchen", mutation=True)
+    linked_scope.require(user, conference, "service", mutation=True)
+    return _update_service(conference, meal, status, note)
+
+
+def _update_service(conference, meal, status, note=""):
     conf = _conference(conference, True)
     _check(conf.status == CLOSED and meal in {row.name for row in conf.meals} and status in SERVICE_STATES,
            "Không thể cập nhật bữa ăn này.")
@@ -647,19 +773,39 @@ def daily_totals(start=None, end=None, kind=None, conference=None, period=None, 
             bucket["conference"] += row["quantity"]
             bucket["conferences"][row["conference"]] = row["conference_name"]
     if kind != "conference" and not (conference or period or venue):
-        session_filters = {}
+        # Apply the date range in SQL and return one count per service day,
+        # not every Lunch Session and active order in the entire site.
+        where = ["ord.is_active = 1", "ses.date IS NOT NULL"]
+        params = []
+        if start:
+            where.append("ses.date >= %s")
+            params.append(start)
+        if end:
+            where.append("ses.date <= %s")
+            params.append(end)
         if frappe.flags.vptutq_presentation:
             from food_order_app.demo_fixtures import SESSION_NAMES
 
-            session_filters["session_name"] = ["in", list(SESSION_NAMES.values())]
-        sessions = {row.name: str(row.date) for row in frappe.get_all("Lunch Session", filters=session_filters,
-                                                                    fields=["name", "date"])}
-        orders = frappe.get_all("Lunch Order", filters={"is_active": 1, "session": ["in", list(sessions)]}, fields=["session"])
-        for order in orders:
-            day = sessions.get(order.session)
-            if day and (not start or day >= start) and (not end or day <= end):
-                key = (day, "Cơm hằng ngày" if breakdown else "")
-                totals.setdefault(key, dict(daily=0, conference=0, conferences={}))["daily"] += 1
+            names = sorted(set(SESSION_NAMES.values()))
+            if names:
+                placeholders = ", ".join(["%s"] * len(names))
+                where.append(f"ses.session_name IN ({placeholders})")
+                params.extend(names)
+            else:
+                where.append("1 = 0")
+        rows = frappe.db.sql(
+            f"""
+            SELECT ses.date AS meal_date, COUNT(*) AS servings
+            FROM `tabLunch Session` ses
+            JOIN `tabLunch Order` ord ON ord.session = ses.name
+            WHERE {" AND ".join(where)}
+            GROUP BY ses.date
+            """,
+            tuple(params), as_dict=True,
+        )
+        for row in rows:
+            key = (str(row.meal_date), "Cơm hằng ngày" if breakdown else "")
+            totals.setdefault(key, dict(daily=0, conference=0, conferences={}))["daily"] += row.servings
     return [dict(date=day, period=meal, **values, total=values["daily"] + values["conference"])
             for (day, meal), values in sorted(totals.items(), key=lambda item: (
                 item[0][0], PERIODS.index(item[0][1]) if item[0][1] in PERIODS else -1))]

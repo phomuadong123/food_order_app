@@ -521,7 +521,7 @@ def submit_cancellation_request(session, lunch_orders, idempotency_key, reason=N
 
     reason = (reason or "").strip()
     if not reason:
-        frappe.throw("Cancellation requests require a reason.")
+        frappe.throw("Bắt buộc nhập lý do yêu cầu hủy suất ăn.")
     order_names = _parse_list(lunch_orders, "Lunch Order")
     savepoint = "lunch_extension_submit_cancel"
     frappe.db.savepoint(savepoint)

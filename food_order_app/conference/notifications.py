@@ -5,6 +5,7 @@ from hashlib import sha256
 import frappe
 from frappe.utils import get_datetime, now_datetime
 
+from food_order_app import qa_origin
 from food_order_app.conference import access
 from food_order_app.lunch_extensions.notifications import active_manager_recipients
 from food_order_app.payment import direct_message_payload
@@ -12,7 +13,6 @@ from food_order_app.payment import direct_message_payload
 MOCKED = "Đã gửi giả lập"
 UNLINKED = "Chưa liên kết"
 FAILED = "Gửi giả lập thất bại"
-MOCK_ORIGIN = "http://localhost:8085"
 
 
 def require_mock():
@@ -74,10 +74,14 @@ def deliver_mock(conf, user, recipient, message, invitation=None, kind=None):
     zalo_id = user.zalo_id if access.eligible(user) else None
     if zalo_id:
         status = FAILED if zalo_id.startswith("demo-fail-") else MOCKED
-        if status == MOCKED:
+        origin = qa_origin.current()
+        if not origin:
+            frappe.throw("Chưa cấu hình origin QA riêng.", frappe.PermissionError)
+        # Mock ticket redemption is deliberately loopback-only; do not leak an unusable ticket to HTTPS.
+        if status == MOCKED and origin.loopback:
             ticket = secrets.token_urlsafe(32)
             ticket_hash = digest(ticket)
-            link = f"{MOCK_ORIGIN}{access.VOTE_PATH}#{ticket}"
+            link = f"{origin.scheme}://{origin.authority}{access.VOTE_PATH}#{ticket}"
     text = message(link or "")
     details = dict(recipient=recipient, zalo_id=zalo_id, message=text, link=link, transport="mock", kind=kind)
     if zalo_id:

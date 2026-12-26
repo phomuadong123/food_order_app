@@ -9,4 +9,4 @@ def get_context(context):
         raise frappe.DoesNotExistError
     context.no_cache = 1
     context.brand = brand()
-    context.title = "Trải nghiệm hệ thống bếp ăn"
+    context.title = "Hệ thống quản lý Bếp ăn"

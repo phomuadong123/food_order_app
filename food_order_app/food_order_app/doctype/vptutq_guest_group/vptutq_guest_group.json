@@ -1,0 +1,62 @@
+{
+ "doctype": "DocType",
+ "name": "VPTUTQ Guest Group",
+ "module": "Food Order App",
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "track_changes": 1,
+ "field_order": [
+  "group_title",
+  "creator_zalo",
+  "visibility",
+  "archived",
+  "revision"
+ ],
+ "fields": [
+  {
+   "fieldname": "group_title",
+   "label": "Tên nhóm",
+   "fieldtype": "Data",
+   "reqd": 1
+  },
+  {
+   "fieldname": "creator_zalo",
+   "label": "Người tạo",
+   "fieldtype": "Link",
+   "options": "Zalo User Map",
+   "reqd": 1,
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "visibility",
+   "label": "Phạm vi chia sẻ",
+   "fieldtype": "Select",
+   "options": "Private\nShared",
+   "reqd": 1
+  },
+  {
+   "fieldname": "archived",
+   "label": "Đã lưu trữ",
+   "fieldtype": "Check",
+   "read_only": 1,
+   "default": "0"
+  },
+  {
+   "fieldname": "revision",
+   "label": "Phiên bản",
+   "fieldtype": "Int",
+   "reqd": 1,
+   "read_only": 1,
+   "default": "1"
+  }
+ ],
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1
+  }
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC"
+}

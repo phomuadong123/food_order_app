@@ -1,0 +1,56 @@
+{
+ "doctype": "DocType",
+ "name": "VPTUTQ Guest Profile",
+ "module": "Food Order App",
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "track_changes": 1,
+ "field_order": [
+  "zalo_user",
+  "position",
+  "organization",
+  "department",
+  "updated_by_zalo"
+ ],
+ "fields": [
+  {
+   "fieldname": "zalo_user",
+   "label": "Khách mời",
+   "fieldtype": "Link",
+   "options": "Zalo User Map",
+   "reqd": 1,
+   "unique": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "position",
+   "label": "Chức vụ",
+   "fieldtype": "Data"
+  },
+  {
+   "fieldname": "organization",
+   "label": "Đơn vị công tác",
+   "fieldtype": "Data"
+  },
+  {
+   "fieldname": "department",
+   "label": "Phòng ban",
+   "fieldtype": "Data"
+  },
+  {
+   "fieldname": "updated_by_zalo",
+   "label": "Người cập nhật",
+   "fieldtype": "Link",
+   "options": "Zalo User Map",
+   "read_only": 1
+  }
+ ],
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1
+  }
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC"
+}

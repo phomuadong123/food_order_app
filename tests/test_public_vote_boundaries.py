@@ -56,35 +56,21 @@ class PublicVoteBoundaryTests(unittest.TestCase):
                 get_context(ctx)
                 self.assertIs(ctx.full_agency_tools, expected)
 
-    def test_non_demo_site_never_uses_a_supplied_url_identity(self):
-        denied = []
-
-        def deny():
-            denied.append(True)
+    def test_nonproduction_mode_delegates_to_strict_qa_identity_check(self):
+        calls = []
+        def require_qa(*args):
+            calls.append(args)
             raise PermissionError("denied")
-
-        derive_id = function(
-            "verified_web.py", "derive_id",
-            {"strict_web_enabled": lambda: False, "isolated_demo": lambda: False,
-             "_deny": deny, "require_profile": lambda **_: self.fail("must not read a profile")},
-        )
+        derive_id = function("verified_web.py", "derive_id",
+                             {"strict_web_enabled": lambda: False, "_qa_daily_id": require_qa})
         with self.assertRaises(PermissionError):
-            derive_id("daily", "session", supplied="forged-zalo-id")
-        self.assertEqual(denied, [True])
-
-    def test_isolated_qa_keeps_only_the_legacy_compatibility_branch(self):
-        derive_id = function(
-            "verified_web.py", "derive_id",
-            {"strict_web_enabled": lambda: False, "isolated_demo": lambda: True,
-             "_deny": lambda: self.fail("isolated QA should retain compatibility"),
-             "require_profile": lambda **_: self.fail("strict auth is off")},
-        )
-        self.assertEqual(derive_id("daily", "session", supplied="qa-zalo-id"), "qa-zalo-id")
+            derive_id("daily", "session", supplied="unknown", mutation=True)
+        self.assertEqual(calls, [("daily", "session", "unknown", True)])
 
     def test_configured_site_rejects_identity_even_when_one_is_supplied(self):
         derive_id = function(
             "verified_web.py", "derive_id",
-            {"strict_web_enabled": lambda: True, "isolated_demo": lambda: False,
+            {"strict_web_enabled": lambda: True,
              "_deny": lambda: (_ for _ in ()).throw(PermissionError("denied")),
              "require_profile": lambda *_args, **_kwargs: SimpleNamespace(zalo_id="server-issued")},
         )

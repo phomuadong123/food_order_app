@@ -1,0 +1,155 @@
+{
+ "doctype": "DocType",
+ "name": "VPTUTQ Event Guest",
+ "module": "Food Order App",
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "track_changes": 1,
+ "field_order": [
+  "event",
+  "zalo_user",
+  "invite_key",
+  "guest_name",
+  "position",
+  "organization",
+  "department",
+  "notify_selected",
+  "response_state",
+  "substitute_name",
+  "substitute_organization",
+  "responded_on",
+  "response_source",
+  "is_current",
+  "guest_visible",
+  "withdrawn_on",
+  "withdrawn_snapshot"
+ ],
+ "fields": [
+  {
+   "fieldname": "event",
+   "label": "Sự kiện",
+   "fieldtype": "Link",
+   "options": "VPTUTQ Event",
+   "reqd": 1,
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "zalo_user",
+   "label": "Khách mời",
+   "fieldtype": "Link",
+   "options": "Zalo User Map",
+   "reqd": 1,
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "invite_key",
+   "label": "Mã giấy mời duy nhất",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "unique": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "guest_name",
+   "label": "Họ tên",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "position",
+   "label": "Chức vụ",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "organization",
+   "label": "Đơn vị công tác",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "department",
+   "label": "Phòng ban",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "notify_selected",
+   "label": "Nhận thông báo",
+   "fieldtype": "Check",
+   "read_only": 1,
+   "default": "0"
+  },
+  {
+   "fieldname": "response_state",
+   "label": "Phản hồi",
+   "fieldtype": "Select",
+   "options": "Pending\nAttend\nAbsent\nSubstitute",
+   "reqd": 1,
+   "read_only": 1,
+   "default": "Pending"
+  },
+  {
+   "fieldname": "substitute_name",
+   "label": "Họ tên người dự thay",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "substitute_organization",
+   "label": "Đơn vị người dự thay",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "responded_on",
+   "label": "Thời điểm phản hồi",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "response_source",
+   "label": "Nguồn phản hồi",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "is_current",
+   "label": "Thuộc danh sách hiện tại",
+   "fieldtype": "Check",
+   "default": "1",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "guest_visible",
+   "label": "Đã công bố giấy mời cho khách",
+   "fieldtype": "Check",
+   "default": "1",
+   "read_only": 1
+  },
+  {
+   "fieldname": "withdrawn_on",
+   "label": "Thời điểm rút giấy mời",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "withdrawn_snapshot",
+   "label": "Nội dung giấy mời khi rút",
+   "fieldtype": "Long Text",
+   "read_only": 1
+  }
+ ],
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1
+  }
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC"
+}

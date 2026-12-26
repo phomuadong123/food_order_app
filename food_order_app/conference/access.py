@@ -77,10 +77,41 @@ def no_store():
     frappe.flags.conference_no_store = True
 
 
+def _native_handoff_request(request):
+    # Only actual HTML entry routes with native dashboard.enter form actions,
+    # including Frappe's website home/index and .html aliases. API and leaf
+    # paths must never receive this exception.
+    if not request or request.method not in ("GET", "HEAD"):
+        return False
+    path = (request.path or "").strip("/")
+    if path.endswith(".html"):
+        path = path[:-5]
+    return path in ("", "index", "trang-chu", "su-kien", "lich-su-ca-nhan")
+
+
+def mark_native_handoff_document():
+    # Called explicitly by authorized website controllers once they have
+    # constructed their native form entry context, never by API functions.
+    if (not getattr(frappe.flags, "conference_no_store", False)
+            or not _native_handoff_request(getattr(frappe.local, "request", None))):
+        return False
+    frappe.flags.conference_native_handoff_document = True
+    return True
+
+
 def protect_response(request, response):
     if frappe.flags.conference_no_store:
         response.headers["Cache-Control"] = "no-store"
-        response.headers["Referrer-Policy"] = "no-referrer"
+        handoff_document = (
+            getattr(frappe.flags, "conference_native_handoff_document", False)
+            and _native_handoff_request(request)
+            and getattr(response, "status_code", None) == 200
+            and getattr(response, "mimetype", None) == "text/html"
+        )
+        # no-referrer makes a native same-origin form POST send Origin: null;
+        # same-origin retains the legitimate origin but still suppresses any
+        # cross-origin referrer. Server-side Origin/CSRF checks stay strict.
+        response.headers["Referrer-Policy"] = "same-origin" if handoff_document else "no-referrer"
 
 
 def redirect(path):

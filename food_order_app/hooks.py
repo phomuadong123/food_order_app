@@ -14,7 +14,20 @@ doc_events = {
     },
     "Transaction": {
         "after_insert": "food_order_app.api.update_wallet_on_transaction"
-    }
+    },
+    "DocShare": {
+        "on_trash": "food_order_app.food_order_app.doctype.zalo_user_map.zalo_user_map.guard_removed_share"
+    },
+}
+
+# Conference deadlines are independent of the disabled legacy daily renewal
+# and reminders below. Frappe's scheduler/worker must be enabled for this site.
+scheduler_events = {
+    "cron": {
+        "* * * * *": ["food_order_app.conference.scheduler.close_due_conferences",
+                      "food_order_app.vptutq_events.event_notifications.scheduled_notices",
+                      "food_order_app.vptutq_events.meal_service.finalize_due_meals"],
+    },
 }
 
 # scheduler_events = {
@@ -94,7 +107,8 @@ doctype_list_js = {
 # Home Pages
 # ----------
 
-# application home page (will override Website Settings)
+# Website home for public Zalo users; preserve native Frappe Desk/user home.
+get_website_user_home_page = "food_order_app.dashboard_web.guest_dashboard_home"
 # home_page = "login"
 
 # website user home page (by Role)
@@ -230,6 +244,7 @@ doctype_list_js = {
 # ----------------
 before_request = [
     "food_order_app.lunch_extensions.feature_flags.disable_vote_page_cache",
+    "food_order_app.dashboard_web.disable_dashboard_page_cache",
     "food_order_app.demo_access.check_request",
 ]
 after_request = ["food_order_app.conference.access.protect_response"]

@@ -36,19 +36,12 @@ def month_bounds(month=None, year=None):
     return first, date(parsed_year, parsed_month, calendar.monthrange(parsed_year, parsed_month)[1])
 
 
-def _is_after_cutoff(row):
+def _operation_result(row):
     try:
         result = json.loads(row.operation_result or "{}")
     except (TypeError, ValueError):
         result = {}
-    after_cutoff = result.get("after_cutoff")
-    if after_cutoff is None:
-        after_cutoff = (
-            row.source == "User Request"
-            or row.request_type == "Cancellation"
-            or bool(row.end_date and row.processed_at and row.processed_at >= row.end_date)
-        )
-    return bool(after_cutoff), result
+    return result if isinstance(result, dict) else {}
 
 
 def _pagination(page, page_size, total_records):
@@ -183,12 +176,27 @@ def get_monthly_statistics(
         adjustment_page_size = page_size
     adjustment_page = adjustment_page or 1
     adjustment_page_size = adjustment_page_size or 20
+    # New decisions store their cutoff flag at the actual financial transition.
+    # A later session edit (including early close) must not change that history.
+    # Keep the previous narrow inference only for legacy rows without a saved
+    # flag (missing/null/unreadable JSON). Invalid present non-boolean flags
+    # are not counted. Use this identical SQL predicate for count, page and sums.
     adjustment_where = period_where + """
         AND (
-            (request.status = 'Approved' AND (
-                request.source = 'User Request'
-                OR request.request_type = 'Cancellation'
-                OR (session.end_date IS NOT NULL AND request.processed_at >= session.end_date)
+            (request.status = 'Approved' AND COALESCE(
+                CASE WHEN JSON_VALID(request.operation_result) THEN
+                    CASE
+                        WHEN JSON_TYPE(JSON_EXTRACT(request.operation_result, '$.after_cutoff')) = 'BOOLEAN'
+                            THEN JSON_UNQUOTE(JSON_EXTRACT(request.operation_result, '$.after_cutoff')) = 'true'
+                        WHEN JSON_TYPE(JSON_EXTRACT(request.operation_result, '$.after_cutoff')) IS NULL
+                            OR JSON_TYPE(JSON_EXTRACT(request.operation_result, '$.after_cutoff')) = 'NULL'
+                            THEN NULL
+                        ELSE 0
+                    END
+                END,
+                (request.source = 'User Request'
+                 OR request.request_type = 'Cancellation'
+                 OR (session.end_date IS NOT NULL AND request.processed_at >= session.end_date))
             ))
             OR (request.status = 'Undo' AND request.after_cutoff = 1)
         )
@@ -275,9 +283,9 @@ def get_monthly_statistics(
     }
     for row in adjustment_rows:
         is_undo = row.status == "Undo"
-        after_cutoff, result = (True, {}) if is_undo else _is_after_cutoff(row)
-        if not after_cutoff:
-            continue
+        # The shared SQL predicate already selected the correct history rows.
+        # Do not filter the fetched page again using a different rule.
+        result = {} if is_undo else _operation_result(row)
         servings = cint(result.get("quantity") or row.quantity)
         if row.request_type == "Cancellation":
             servings = len(result.get("orders") or []) or servings

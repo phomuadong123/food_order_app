@@ -3,7 +3,8 @@
     const form = document.querySelector("#wallet-credit");
     const amountInput = form.elements.amount;
     const amountError = document.querySelector("#wallet-amount-error");
-    const money = value => new Intl.NumberFormat("vi-VN").format(Number(value || 0)) + "\u00a0₫";
+    const numberFormat = new Intl.NumberFormat("vi-VN");
+    const money = value => numberFormat.format(Number(value || 0)) + "\u00a0₫";
     const timestamp = value => value ? value.slice(11, 16) + ", " + value.slice(0, 10).split("-").reverse().join("/") : "";
     const names = { Pending: "Chờ duyệt", Approved: "Đã duyệt", Rejected: "Đã từ chối", Deposit: "Nạp tiền", Pay: "Thanh toán", Refund: "Hoàn tiền" };
     async function call(method, args) {
@@ -14,55 +15,72 @@
         if (!response.ok) throw new Error();
         return (await response.json()).message;
     }
-    function draw(container, headings, rows, emptyMessage = "Chưa có dữ liệu.") {
+    function draw(container, headings, rows, rowValues, tableLabel, emptyMessage = "Chưa có dữ liệu.") {
         const pageSize = 10;
+        if (!rows.length) {
+            container.textContent = emptyMessage;
+            return;
+        }
         let page = 0;
+        const pages = Math.ceil(rows.length / pageSize);
+        const tableWrap = document.createElement("div");
+        tableWrap.className = "vpt-table";
+        tableWrap.tabIndex = 0;
+        tableWrap.setAttribute("role", "region");
+        tableWrap.setAttribute("aria-label", tableLabel);
+        const table = document.createElement("table");
+        const header = table.createTHead().insertRow();
+        for (const title of headings) {
+            const column = document.createElement("th");
+            column.scope = "col";
+            column.textContent = title;
+            header.append(column);
+        }
+        const body = table.createTBody();
+        tableWrap.append(table);
+        container.replaceChildren(tableWrap);
 
-        function render() {
-            if (!rows.length) {
-                container.classList.remove("vpt-table");
-                container.textContent = emptyMessage;
-                return;
+        const pager = document.createElement("div");
+        pager.className = "vpt-pager";
+        pager.setAttribute("role", "group");
+        pager.setAttribute("aria-label", "Phân trang: " + tableLabel);
+        const previous = document.createElement("button");
+        previous.type = "button";
+        previous.textContent = "Trang trước";
+        const summary = document.createElement("span");
+        summary.setAttribute("role", "status");
+        const next = document.createElement("button");
+        next.type = "button";
+        next.textContent = "Trang sau";
+
+        function renderPage() {
+            // Build only the visible page, especially for queues with two actions per request.
+            const batch = document.createDocumentFragment();
+            for (const record of rows.slice(page * pageSize, (page + 1) * pageSize)) {
+                const row = document.createElement("tr");
+                for (const value of rowValues(record)) row.insertCell().append(value);
+                batch.append(row);
             }
-            const pages = Math.ceil(rows.length / pageSize);
-            const tableWrap = document.createElement("div");
-            tableWrap.className = "vpt-table";
-            const table = document.createElement("table");
-            const header = table.createTHead().insertRow();
-            for (const title of headings) {
-                const column = document.createElement("th");
-                column.textContent = title;
-                header.append(column);
-            }
-            const body = table.createTBody();
-            for (const values of rows.slice(page * pageSize, (page + 1) * pageSize)) {
-                const row = body.insertRow();
-                for (const value of values) row.insertCell().append(value);
-            }
-            tableWrap.append(table);
-            container.replaceChildren(tableWrap);
-            if (pages > 1) {
-                const pager = document.createElement("div");
-                pager.className = "vpt-pager";
-                const previous = document.createElement("button");
-                previous.type = "button";
-                previous.textContent = "Trang trước";
-                previous.disabled = page === 0;
-                previous.addEventListener("click", () => { page -= 1; render(); });
-                const summary = document.createElement("span");
-                summary.setAttribute("aria-live", "polite");
-                summary.textContent = `Trang ${page + 1}/${pages}`;
-                const next = document.createElement("button");
-                next.type = "button";
-                next.textContent = "Trang sau";
-                next.disabled = page + 1 === pages;
-                next.addEventListener("click", () => { page += 1; render(); });
-                pager.append(previous, summary, next);
-                container.append(pager);
-            }
+            body.replaceChildren(batch);
+            previous.disabled = page === 0;
+            next.disabled = page + 1 === pages;
+            summary.textContent = `Trang ${page + 1}/${pages}`;
         }
 
-        render();
+        function turn(delta, trigger, alternative) {
+            const moveFocus = document.activeElement === trigger;
+            page += delta;
+            renderPage();
+            // Disabling the last-used button would otherwise drop the keyboard position.
+            if (moveFocus && trigger.disabled) alternative.focus();
+        }
+        if (pages > 1) {
+            previous.addEventListener("click", () => turn(-1, previous, next));
+            next.addEventListener("click", () => turn(1, next, previous));
+            pager.append(previous, summary, next);
+            container.append(pager);
+        }
+        renderPage();
     }
 
     function transactionDescription(row) {
@@ -102,7 +120,7 @@
             data.person + " · Số dư " + money(data.balance);
         form.hidden = data.approve;
         draw(document.querySelector("#wallet-requests"), ["Người yêu cầu", "Số tiền", "Thời gian", "Trạng thái", "Thao tác"],
-            data.requests.filter(inRange).map(row => {
+            data.requests.filter(inRange), row => {
                 const actions = document.createElement("div");
                 actions.className = "vpt-actions";
                 if (data.approve && row.status === "Pending") {
@@ -142,9 +160,9 @@
                 state.className = "vpt-state";
                 state.dataset.state = row.status;
                 return [row.full_name, money(row.amount), timestamp(row.creation), state, actions];
-            }), "Chưa có yêu cầu nạp tiền.");
+            }, "Lịch sử yêu cầu nạp tiền", "Chưa có yêu cầu nạp tiền.");
         draw(document.querySelector("#wallet-transactions"), ["Loại", "Số tiền", "Thời gian", "Nội dung"],
-            data.transactions.filter(inRange).map(row => [names[row.type] || "Giao dịch", money(row.amount), timestamp(row.creation), transactionDescription(row)]),
+            data.transactions.filter(inRange), row => [names[row.type] || "Giao dịch", money(row.amount), timestamp(row.creation), transactionDescription(row)], "Lịch sử giao dịch",
             "Chưa có giao dịch.");
     }
     async function refresh() {
