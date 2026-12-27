@@ -13,7 +13,9 @@ window.foodOrderWebsiteCall = function (options, scope) {
         return frappe.call(options);
     }
     const input = { ...(options.args || {}) };
-    delete input.zalo_id;
+    // The session-roster endpoint inherits the session-only contract.
+    // Other verified endpoints accept a matching ID assertion, never authority.
+    if (method === "food_order_app.api.get_session_votes") delete input.zalo_id;
     delete input.isAdmin;
     const query = new URLSearchParams();
     for (const [name, value] of Object.entries(input)) {

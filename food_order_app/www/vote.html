@@ -17,11 +17,21 @@
 <link rel="stylesheet" href="/assets/food_order_app/css/lunch_extensions_vote.css?v={{ frappe.utils.generate_hash(8) }}">
 {% endif %}
 <link rel="stylesheet" href="/assets/food_order_app/css/vptutq_theme.css?v=10">
+<meta name="referrer" content="{{ 'same-origin' if native_payment_handoff and verified_web and not presentation else 'no-referrer' }}">
 <meta id="food-order-website-session" data-verified="{{ 1 if verified_web else 0 }}">
-<script src="/assets/food_order_app/js/verified_web.js?v=1"></script>
+<script src="/assets/food_order_app/js/verified_web.js?v=3"></script>
 {% endblock %}
 
 {% block page_content %}
+{% if native_payment_handoff and verified_web and not presentation %}
+<form id="vote-payment-handoff" method="post" action="/api/method/food_order_app.api.payment_from_vote" hidden>
+    <input type="hidden" name="session" value="{{ payment_handoff_session | e }}">
+    <input type="hidden" name="zalo_id" value="{{ payment_handoff_zalo_id | e }}">
+    <input type="hidden" name="vote_csrf" value="{{ payment_handoff_vote_csrf | e }}">
+    <input type="hidden" name="csrf_token" value="{{ payment_handoff_csrf | e }}">
+    <input type="hidden" name="dashboard_csrf" value="{{ payment_handoff_dashboard_csrf | e }}">
+</form>
+{% endif %}
 <div class="vpt-vote-layout">
 <div class="vpt-vote-content">
     <div class="vote-page-header">
@@ -206,7 +216,8 @@ function formatVoteHistoryDescription(value) {
         {% else %}
         const isPresentation = false;
         const verifiedWeb = {{ 1 if verified_web else 0 }} === 1;
-        const zalo_id = verifiedWeb ? null : urlParams.get("zalo_id");
+        // Matching verified URL ID is an assertion; the native cookie remains authoritative.
+        const zalo_id = urlParams.get("zalo_id");
         const hasVoteIdentity = verifiedWeb || Boolean(zalo_id);
         function scopedVoteCall(method, values = {}) {
             return window.foodOrderWebsiteCall({
@@ -228,12 +239,26 @@ function formatVoteHistoryDescription(value) {
         let myHistoryFromDate = ""
         let myHistoryToDate = ""
 
+        {% if native_payment_handoff and verified_web and not presentation %}
+        window.addEventListener("pageshow", () => {
+            const form = document.getElementById("vote-payment-handoff");
+            if (form) delete form.dataset.submitting;
+        });
+        {% endif %}
         window.openDepositModal = async function() {
             {% if presentation %}
             window.location.href = "/nap-tien-trai-nghiem";
             {% else %}
-            if (verifiedWeb) window.location.href = "/api/method/food_order_app.api.payment_request";
-            else if (hasVoteIdentity) window.location.href = `/payment?zalo_id=${zalo_id}`;
+            if (verifiedWeb) {
+                const form = document.getElementById("vote-payment-handoff");
+                if (!form) {
+                    frappe.msgprint("Vui lòng mở lại đường dẫn đặt cơm để tiếp tục nạp tiền.");
+                    return;
+                }
+                if (form.dataset.submitting === "1") return;
+                form.dataset.submitting = "1";
+                form.requestSubmit();
+            } else if (hasVoteIdentity) window.location.href = `/payment?zalo_id=${zalo_id}`;
             {% endif %}
         };
 
@@ -261,7 +286,7 @@ function formatVoteHistoryDescription(value) {
                     messageEl.innerHTML = `${defaultText}: <a href="${escapeHtml(groupLink)}" target="_blank" rel="noopener noreferrer">${escapeHtml(groupLink)}</a>`;
                 }
             } catch (error) {
-                if (!isPresentation) console.error("updateInactiveSupportText error:", error);
+                if (!isPresentation) console.error("updateInactiveSupportText error");
             }
         }
 
@@ -288,8 +313,7 @@ function formatVoteHistoryDescription(value) {
 
         async function checkUserActivation() {
             try {
-                const res = await scopedVoteCall("get_user_activation_status");
-                if (!isPresentation) console.log('check active', res);
+                const res = await scopedVoteCall("get_user_activation_status", {session});
 
                 const payload = res && res.message ? res.message : null;
                 if (!payload || !payload.success) {
@@ -303,7 +327,7 @@ function formatVoteHistoryDescription(value) {
                     await showInactiveLockModal();
                 }
             } catch (error) {
-                if (!isPresentation) console.error("checkUserActivation error:", error);
+                if (!isPresentation) console.error("checkUserActivation error");
                 userIsActive = false;
                 await showInactiveLockModal();
             }
@@ -311,7 +335,6 @@ function formatVoteHistoryDescription(value) {
 
         async function loadMenu() {
 
-            if (!isPresentation) console.log("loadMenu start", { session })
 
             try {
 
@@ -322,7 +345,6 @@ function formatVoteHistoryDescription(value) {
                     }
                 })
 
-                if (!isPresentation) console.log("API response:", res)
 
                 if (!res || !res.message) {
                     throw new Error("Invalid API response")
@@ -330,7 +352,6 @@ function formatVoteHistoryDescription(value) {
 
                 const payload = res.message
 
-                if (!isPresentation) console.log("Payload:", payload)
 
                 if (!payload.success) {
                     throw new Error(payload.message || "API returned error")
@@ -342,13 +363,11 @@ function formatVoteHistoryDescription(value) {
                     throw new Error("Menu data is not an array")
                 }
 
-                if (!isPresentation) console.log("Menu items:", items)
 
                 let html = ""
 
                 items.forEach(i => {
 
-                    if (!isPresentation) console.log("Render item:", i)
 
                     html += `
                     <div class="menu-card">
@@ -375,7 +394,6 @@ function formatVoteHistoryDescription(value) {
                 container.innerHTML = html
                 applyVotePermission();
 
-                if (!isPresentation) console.log("Menu render success")
 
                 await updateOrderStatus();
                 await loadSessionVotes();
@@ -395,7 +413,6 @@ function formatVoteHistoryDescription(value) {
                 return;
             }
 
-            if (!isPresentation) console.log("Vote clicked:", menu_item);
 
             try {
                 
@@ -407,7 +424,6 @@ function formatVoteHistoryDescription(value) {
 
                 const res = await scopedVoteCall("vote", { session, menu_item, quantity: number });
 
-                if (!isPresentation) console.log("Vote API response:", res.message);
                 const payload = res.message;
                 if (!payload) {
                     frappe.msgprint({
@@ -438,7 +454,7 @@ function formatVoteHistoryDescription(value) {
 
             } catch (err) {
 
-                if (!isPresentation) console.error("Vote error:", err);
+                if (!isPresentation) console.error("Vote error");
                 frappe.msgprint({
                     title: "Không thể đăng ký",
                     message: "Không gửi được đăng ký. Vui lòng thử lại.",
@@ -474,7 +490,7 @@ function formatVoteHistoryDescription(value) {
                 await loadSessionVotes();
 
             } catch (err) {
-                if (!isPresentation) console.error("Cancel error:", err);
+                if (!isPresentation) console.error("Cancel error");
                 frappe.msgprint({
                     title: "Lỗi hủy",
                     message: "Không gửi được yêu cầu hủy. Vui lòng thử lại.",
@@ -565,10 +581,10 @@ function formatVoteHistoryDescription(value) {
                         statusDiv.innerHTML = `<p class="vpt-vote-state">Bạn chưa đăng ký ăn vào ngày ${formatDate(date)}</p>`;
                     }
                 } else {
-                    if (!isPresentation) console.error("Failed to get order status:", statusRes.message ? statusRes.message.message : "Unknown error");
+                    if (!isPresentation) console.error("Failed to get order status");
                 }
             } catch (statusError) {
-                if (!isPresentation) console.error("Error getting order status:", statusError);
+                if (!isPresentation) console.error("Error getting order status");
             }
         }
 
@@ -759,7 +775,7 @@ function formatVoteHistoryDescription(value) {
 
                 container.innerHTML = tableHtml;
             } catch (error) {
-                if (!isPresentation) console.error("loadSessionVotes error:", error);
+                if (!isPresentation) console.error("loadSessionVotes error");
                 container.innerHTML = `<div class="empty-text" style="color:#d0002f;">Chưa tải được danh sách đăng ký. Vui lòng tải lại trang.</div>`;
             }
         }

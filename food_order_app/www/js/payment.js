@@ -1,9 +1,9 @@
 // Get URL parameters
 let params = new URLSearchParams(window.location.search);
 const verifiedPayment = document.getElementById("food-order-payment-script")?.dataset.verified === "1";
-let zalo_id = verifiedPayment ? null : params.get('zalo_id');
+const zalo_id = params.get('zalo_id');
 // Snapshot only the current tab's existing CSRF cookie in memory. Never
-// save/log it or expose identity through a URL. Actual server session/owner
+// save/log it or render identifiers. The URL ID is an assertion only. Actual server session/owner
 // verification remains authoritative on every request.
 let paymentSessionCsrf = null;
 let paymentIdentityReloading = false;
@@ -35,6 +35,7 @@ function paymentCall(options) {
     };
     if (!paymentIdentityCurrent()) { rejectChanged(); return; }
     return window.foodOrderWebsiteCall({...options,
+        ...(verifiedPayment ? {args: {...(options.args || {}), zalo_id}} : {}),
         callback: result => {
             if (!paymentIdentityCurrent()) { rejectChanged(); return; }
             options.callback?.(result);
@@ -698,7 +699,7 @@ function handleAction(status) {
     if (typeof submitApproval === "function") {
         submitApproval(status, notes);
     } else {
-        console.log("Status:", status, "Notes:", notes, "Data:", currentData);
+        console.error("Payment decision handler unavailable");
     }
 
     // Đóng modal sau khi thực hiện

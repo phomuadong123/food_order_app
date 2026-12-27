@@ -69,10 +69,10 @@
         {% endif %}
       </section>
     {% else %}
-      {% set has_actions = dashboard.can_invites or dashboard.can_manage or dashboard.invites %}
+      {% set has_actions = dashboard.can_daily or dashboard.can_payment or dashboard.can_stats or dashboard.can_invites or dashboard.can_manage or dashboard.invites %}
       <div class="vpt-home-head">
         <div>
-          <h1>Trang chủ · Cơm hội nghị</h1>
+          <h1>Trang chủ</h1>
           <p>{% if has_actions %}Chọn chức năng để bắt đầu{% elif dashboard.notice %}Thông tin tài khoản{% else %}Theo dõi lời mời hội nghị của bạn{% endif %}</p>
           <span class="vpt-home-role">{{ dashboard.role | e }}</span>
         </div>
@@ -87,6 +87,43 @@
         {% endif %}
       </div>
       {% if dashboard.notice %}<p class="vpt-home-empty" role="status">{{ dashboard.notice | e }}</p>{% endif %}
+
+      {% if dashboard.can_daily or dashboard.can_payment or dashboard.can_stats %}
+        <section class="vpt-home-section" data-home-group aria-labelledby="vpt-home-daily-title">
+          <h2 class="vpt-home-section-title" id="vpt-home-daily-title">Suất ăn hằng ngày và ví</h2>
+          <ul class="vpt-home-grid personal">
+            {% if dashboard.can_daily %}
+              {% if dashboard.session %}
+                {% if dashboard.can_stats %}
+                  {{ nav_card('daily', 'Đặt cơm hằng ngày', 'Đăng ký, thay đổi, tra cứu và quản lý yêu cầu đặt cơm.', dashboard.session) }}
+                {% else %}
+                  {{ nav_card('daily', 'Đặt cơm hằng ngày', 'Đăng ký suất ăn, thay đổi và xem lịch sử của mình.', dashboard.session) }}
+                {% endif %}
+              {% else %}
+                <li data-home-card><div class="vpt-home-card vpt-home-card-static">{{ card_content('daily', 'Đặt cơm hằng ngày', 'Chưa có lịch đặt cơm.', clickable=False) }}</div></li>
+              {% endif %}
+            {% endif %}
+            {% if dashboard.can_payment %}
+              {% if dashboard.finance_available %}
+                {% if dashboard.can_office %}
+                  {{ nav_card('payment', 'Nạp tiền và giao dịch', 'Nạp tiền, tra cứu lịch sử và duyệt yêu cầu nạp tiền.') }}
+                {% else %}
+                  {{ nav_card('payment', 'Nạp tiền và giao dịch', 'Nạp tiền và tra cứu lịch sử giao dịch của mình.') }}
+                {% endif %}
+              {% else %}
+                {{ nav_card('payment', 'Nạp tiền và giao dịch', 'Tra cứu lịch sử. Hiện chức năng nạp tiền đang tạm dừng.') }}
+              {% endif %}
+            {% endif %}
+            {% if dashboard.can_stats %}
+              {% if dashboard.session %}
+                {{ nav_card('statistics', 'Thống kê suất ăn hằng ngày', 'Xem báo cáo tổng hợp theo tháng và điều chỉnh sau hạn.', dashboard.session) }}
+              {% else %}
+                <li data-home-card><div class="vpt-home-card vpt-home-card-static">{{ card_content('statistics', 'Thống kê suất ăn hằng ngày', 'Chưa có phiên ăn để xem thống kê.', clickable=False) }}</div></li>
+              {% endif %}
+            {% endif %}
+          </ul>
+        </section>
+      {% endif %}
 
       {% if dashboard.can_invites %}
         <section class="vpt-home-section" data-home-group aria-labelledby="vpt-home-personal-title">

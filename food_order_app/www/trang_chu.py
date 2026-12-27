@@ -40,7 +40,7 @@ def get_context(context):
             for invite in model.get("invites", [])
         ]
         # A verified but non-eligible account gets guidance only.
-        has_access = any(model.get(key) for key in ("can_invites", "can_manage", "invites"))
+        has_access = any(model.get(key) for key in ("can_invites", "can_manage", "invites", "can_daily", "can_payment"))
         if has_access or not model.get("notice"):
             context.show_conference_person = True
             context.person = model.get("person")
@@ -48,7 +48,8 @@ def get_context(context):
     # Match the actual native POST forms in this authenticated home model.
     # Login/guidance-only pages keep the stricter default referrer policy.
     context.native_handoff_document = bool(
-        model.get("authenticated") and (model.get("can_manage") or model.get("invites"))
+        model.get("authenticated") and (model.get("can_manage") or model.get("invites")
+            or (model.get("can_daily") and model.get("session")) or model.get("can_payment"))
         and access.mark_native_handoff_document()
     )
     return context

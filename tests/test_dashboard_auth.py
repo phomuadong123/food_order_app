@@ -345,6 +345,39 @@ class DashboardTests(TestCase):
         self.assertEqual(ctx["invites"],[])
         self.assertIsNone(ctx["session"])
         self.assertEqual(ctx["person"],"")
+    def test_home_restores_daily_wallet_only_for_eligible_active_business_roles(self):
+        self.signed()
+        actual_session={"name":"S-current","title":"Cơm trưa","date":str(NOW.date()),"status":"Đang mở"}
+        for role,active,oa,manager in (("User",1,1,False),("Admin",1,1,True),
+                ("Quản trị bếp",1,1,True),("User",0,1,False),("User",0,0,False),("Unknown",1,1,False)):
+            with self.subTest(role=role,active=active,oa=oa):
+                self.user.roles=role;self.user.is_active=active;self.user.oa_follower=oa
+                eligible=bool(active and role in ("User","Admin","Quản trị bếp"))
+                with patch.object(self.dashboard,"_invites",return_value=([],False)), \
+                     patch.object(self.dashboard,"_session",return_value=actual_session) as session, \
+                     patch.object(self.dashboard,"_finance_available",return_value=True) as finance:
+                    model=self.dashboard.page_context()
+                    self.assertEqual(model["session"],actual_session if eligible else None)
+                    self.assertIs(model["finance_available"],eligible)
+                    self.assertIs(model["can_daily"],eligible)
+                    self.assertIs(model["can_payment"],eligible)
+                    self.assertIs(model["can_manage"],manager)
+                    self.assertEqual(session.call_count,int(eligible))
+                    self.assertEqual(finance.call_count,int(eligible))
+
+    def test_home_payment_history_entry_preserves_disabled_finance_status(self):
+        self.signed();self.user.roles="User";self.user.is_active=1
+        with patch.object(self.dashboard,"_invites",return_value=([],False)), \
+             patch.object(self.dashboard,"_session",return_value=None), \
+             patch.object(self.dashboard,"_finance_available",return_value=False):
+            model=self.dashboard.page_context()
+            self.assertIsNone(model["session"])
+            self.assertTrue(model["can_payment"])
+            self.assertFalse(model["finance_available"])
+            self.assertEqual(self.dashboard._destination(self.principal,{"target":"payment"}),("payment",None,"/payment"))
+            with self.assertRaises(PermissionError):
+                self.dashboard._destination(self.principal,{"target":"daily","session_id":"invented"})
+
     def test_blank_legacy_role_personal_only_and_recent_invite_bound(self):
         rows=[NS(name=f"C{i}",conference_name="Họp",status="Đã chốt",deadline=NOW) for i in range(101)]
         self.frappe.db.sql.return_value=rows

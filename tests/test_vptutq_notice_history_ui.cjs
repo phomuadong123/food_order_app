@@ -1,7 +1,7 @@
 /* Focused R5 UI source/DOM mock only: no OA, real data, live site or old case replay. */
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
 const js=path.join(__dirname,'../food_order_app/public/js');
-const historySource=fs.readFileSync(path.join(js,'vptutq_events_notice_history.js'),'utf8');
+const historySource=fs.readFileSync(process.argv[2]||path.join(js,'vptutq_events_notice_history.js'),'utf8');
 const baseSource=fs.readFileSync(path.join(js,'vptutq_events_base.js'),'utf8');
 const clean=x=>JSON.parse(JSON.stringify(x));
 const ts='2026-12-26 21:00:01';
@@ -14,7 +14,10 @@ const verifyMatched={...modelLog,id:'log-verify',phase:'Verification',step:'summ
 const inbound={id:'inbound-one',guest_name:'Người A',event_code:'SK-0123456789ABCDEF',message_ref:'PRIVATE-RECEIPT-REF',provider_message_id:'DO-NOT-SHOW-PROVIDER-ID',provider_epoch_ms:'1234567890123',provider_occurred_on:ts,fetched_on:ts,evaluated_on:ts,processed_on:'',command_text:'SK-0123456789ABCDEF THAMDU',response_state:'Attend',substitute_name:'',substitute_organization:'',status:'Held',reason:'received_after_cutoff'};
 class Node {
     constructor(tag='div',attrs={}){this.tag=tag;this.attrs={...attrs};this.children=[];this.hidden=!!attrs.hidden;this.disabled=!!attrs.disabled;this.value=attrs.value||'';this.dataset={};this.isConnected=true;this.listeners={};this.classList={add:()=>{}};}
-    append(...v){const add=x=>{if(Array.isArray(x))x.forEach(add);else if(x!==null&&x!==undefined&&x!==false)this.children.push(x);};v.forEach(add);}
+    // Native Element.append accepts variadic Node-or-DOMString, not a nested
+    // array. Array values stringify; only U.el below deliberately flattens.
+    append(...v){v.forEach(x=>this.children.push(x instanceof Node?x:String(x)));}
+    toString(){return '[object HTMLElement]';}
     replaceChildren(){this.children=[];}
     setAttribute(k,v){this.attrs[k]=String(v);if(k==='disabled')this.disabled=true;}
     removeAttribute(k){delete this.attrs[k];if(k==='disabled')this.disabled=false;}
@@ -27,7 +30,7 @@ class Node {
 function find(root,pred){if(root instanceof Node&&pred(root))return root;if(!(root instanceof Node))return null;for(const n of root.children){const got=find(n,pred);if(got)return got;}return null;}
 function environment(admin=true,kitchen=false,page='events',mealRow=modelRow,eventRow=modelRow){
     const calls=[];
-    const el=(tag,attrs,...children)=>{const n=new Node(tag,attrs||{});n.append(children);return n;};
+    const el=(tag,attrs,...children)=>{const n=new Node(tag,attrs||{});const add=x=>{if(Array.isArray(x))x.forEach(add);else if(x!==null&&x!==undefined&&x!==false)n.append(x);};children.forEach(add);return n;};
     const button=(label,fn,primary=false,attrs={})=>{const n=el('button',attrs,label);n.listeners.click=fn;return n;};
     const U={page,admin,kitchen,el,clear:n=>n.replaceChildren(),button,actions:(...a)=>el('div',{},a),field:(label,node)=>el('label',{},label,node),
         input:(name,value='',attrs={})=>el('input',{...attrs,name,value}),select:(name,opts,val)=>{const n=el('select',{name,value:val});n.value=val;n.options=opts;return n;},
@@ -89,6 +92,10 @@ function baseEnvironment(){
     assert.deepEqual(calls[1].args,{event_id:'event-synthetic',state:'all',verification_state:'Unconfigured',search:'Người A',start:'2026-12-26',end:'2026-12-27',date_basis:'accepted',kind:'Guest',purpose:'Invitation',milestone:'all',page:1,page_size:25});
     byButton(root,'Xem chi tiết').click();await flush();
     assert.deepEqual(calls[2].args,{event_id:'event-synthetic',notice_id:'notice-synthetic',step:'all',page:1,page_size:25});assert.equal(calls[2].method,'event_notice_logs');
+    const historyRegion=find(root,n=>n.attrs['aria-label']==='Các bước và lần ghi nhận');assert.ok(historyRegion);
+    const actualCards=()=>historyRegion.children.filter(n=>n instanceof Node&&String(n.attrs.class||'').split(' ').includes('ev-notice-log'));
+    assert.equal(actualCards().length,5,'native append must insert five actual log card nodes, never stringify their array');
+    assert.doesNotMatch(historyRegion.textContent,/\[object HTMLElement\]/);assert.match(historyRegion.textContent,/Phân trang/);
     assert.match(root.textContent,/Nội dung đã được ghi nhận/);assert.match(root.textContent,/<b>Nội dung an toàn<\/b>/);assert.match(root.textContent,/giay-moi.pdf/);assert.match(root.textContent,/SK-0123456789ABCDEF THAMDU/);assert.match(root.textContent,/Thử tải tệp lên OA 26\/12\/2026 21:00:01/);assert.match(root.textContent,/Người nhận không khớp/);assert.match(root.textContent,/Đối chiếu đúng bản tin và nội dung văn bản/);assert.match(root.textContent,/26\/12\/2026 21:00:02/);
     assert.doesNotMatch(root.textContent,/DO-NOT-SHOW|PRIVATE-RECEIPT/);assert.equal(find(root,n=>n.tag==='button'&&n.textContent==='Yêu cầu gửi lại'),null);
     assert.match(root.textContent,/Có tham chiếu đã lưu trong hồ sơ/);
@@ -96,6 +103,9 @@ function baseEnvironment(){
     byName(root,'notice_log_step').value='invitation_file';byButton(root,'Lọc bước').click();await flush();
     assert.deepEqual(calls.at(-1).args,{event_id:'event-synthetic',notice_id:'notice-synthetic',step:'invitation_file',page:1,page_size:25});
     assert.equal(calls.at(-1).method,'event_notice_logs');assert.match(root.textContent,/Đánh giá mốc · Tệp giấy mời/);assert.match(root.textContent,/Kết quả lần xử lý · Tệp giấy mời/);assert.match(root.textContent,/giay-moi.pdf/);assert.doesNotMatch(root.textContent,/<b>Nội dung an toàn<\/b>|Người nhận không khớp|SK-0123456789ABCDEF THAMDU/);
+    assert.equal(actualCards().length,2);assert.match(historyRegion.textContent,/Phân trang/);
+    byName(root,'notice_log_step').value='meal_reminder';byButton(root,'Lọc bước').click();await flush();
+    assert.equal(actualCards().length,0);assert.match(historyRegion.textContent,/Chưa có lần ghi nhận chi tiết/);assert.match(historyRegion.textContent,/Phân trang/);assert.doesNotMatch(historyRegion.textContent,/\[object HTMLElement\]/);
     byButton(root,'← Về danh sách thông báo').click();byButton(root,'Xóa lọc').click();await flush();assert.deepEqual(calls.at(-1).args,calls[0].args);
     byButton(root,'Phản hồi tiếp nhận').click();await flush();
     assert.deepEqual(calls.at(-1).args,{event_id:'event-synthetic',search:'',status:'all',start:'',end:'',page:1,page_size:25});assert.equal(calls.at(-1).method,'event_inbound_logs');
@@ -118,6 +128,6 @@ function baseEnvironment(){
     await U.call('event_notice_logs',{event_id:'event-synthetic',notice_id:'notice-synthetic',page:1,page_size:25});assert.match(baseCalls[1].url,/^\/api\/method\/food_order_app\.vptutq_events\.api\.event_notice_logs\?/);
     assert.equal(baseCalls.some(c=>c.opts.method==='POST'),false);
     const adminSource=fs.readFileSync(path.join(js,'vptutq_events_admin.js'),'utf8'),mealSource=fs.readFileSync(path.join(js,'vptutq_events_meals.js'),'utf8'),shell=fs.readFileSync(path.join(__dirname,'../food_order_app/templates/includes/vptutq_events_shell.html'),'utf8');
-    assert.match(adminSource,/Gửi thành công đã xác minh: /);assert.doesNotMatch(adminSource,/Số thông báo đã ghi nhận gửi:/);assert.match(adminSource,/U\.pcResponseCommands\(d\)/);assert.match(mealSource,/\(U\.admin\|\|U\.kitchen\)&&v\.can_view_notices===true\?button\("Thông báo"/);assert.ok(shell.indexOf('vptutq_events_base.js?v=2')<shell.indexOf('vptutq_events_notice_history.js?v=1')&&shell.indexOf('vptutq_events_notice_history.js?v=1')<shell.indexOf('vptutq_events_meals.js?v=2'));assert.match(shell,/native_handoff_document/);
+    assert.match(adminSource,/Gửi thành công đã xác minh: /);assert.doesNotMatch(adminSource,/Số thông báo đã ghi nhận gửi:/);assert.match(adminSource,/U\.pcResponseCommands\(d\)/);assert.match(mealSource,/\(U\.admin\|\|U\.kitchen\)&&v\.can_view_notices===true\?button\("Thông báo"/);assert.ok(shell.indexOf('vptutq_events_base.js?v=2')<shell.indexOf('vptutq_events_notice_history.js?v=2')&&shell.indexOf('vptutq_events_notice_history.js?v=2')<shell.indexOf('vptutq_events_meals.js?v=2'));assert.match(shell,/native_handoff_document/);
     console.log('PASS R5 scoped UI/mock: verification states + real/null times + snapshot steps/command safety + exact filters/details + Admin vs K + inbound audit + guest fallback syntax');
 })().catch(e=>{console.error(e);process.exit(1)});

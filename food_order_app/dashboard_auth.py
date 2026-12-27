@@ -356,16 +356,17 @@ def callback(code, state):
         return _redirect(HOME + "?access=retry")
 
 
-def issue_child(principal, scope, session=None):
+def issue_child(principal, scope, session=None, *, expires_at=None):
     # Only open_target calls this after current role/target checks with the
     # map and dashboard auth lock held. Existing providers and leaf APIs stay
     # unchanged. Never accept a provider, owner or expiry from the client.
     if scope not in ("daily", "payment", "conference") or (scope == "daily") != bool(session):
         _deny()
     provider = "Zalo payment OAuth callback" if scope == "payment" else "Zalo OAuth callback"
+    parent_expiry = get_datetime(principal.row.vote_expires_at)
+    expiry = min(parent_expiry, get_datetime(expires_at)) if expires_at is not None else parent_expiry
     row, token, csrf = vote_auth._new_vote_session(session, principal.user.name, provider=provider,
-        conference=scope != "daily", verified_external_id=principal.user.zalo_id,
-        expires_at=get_datetime(principal.row.vote_expires_at))
+        conference=scope != "daily", verified_external_id=principal.user.zalo_id, expires_at=expiry)
     frappe.db.commit()
     ttl = _remaining(row)
     if ttl <= 0:

@@ -142,6 +142,68 @@ def payment_request(session = None):
     
 
 
+@frappe.whitelist(allow_guest=True, methods=["POST"])
+def payment_from_vote():
+    """Inherited same-tab wallet entry from an actual current daily Vote."""
+    from urllib.parse import urlencode
+    from food_order_app import dashboard, dashboard_auth, verified_web
+    from food_order_app.conference import access
+    from food_order_app.lunch_extensions import vote_auth
+
+    request = getattr(frappe.local, "request", None)
+    origin = production_origin()
+    access.no_store()
+    if (not strict_web_enabled() or not origin or not request or request.method != "POST"
+            or request.scheme != "https" or request.path != "/api/method/food_order_app.api.payment_from_vote"
+            or not vote_auth.is_vote_oauth_origin(origin)
+            or request.args or request.mimetype != "application/x-www-form-urlencoded"
+            or type(request.content_length) is not int or not 0 < request.content_length <= 4096
+            or request.headers.get("Origin") != origin
+            or request.headers.get("Sec-Fetch-Site") not in (None, "same-origin")):
+        dashboard_auth._deny()
+    form = request.form.to_dict(flat=False)
+    if (set(form) != {"session", "zalo_id", "vote_csrf", "csrf_token", "dashboard_csrf"}
+            or any(len(v) != 1 or not isinstance(v[0], str) or len(v[0]) > 256
+                   or any(ord(ch) < 32 or ord(ch) == 127 for ch in v[0]) for v in form.values())):
+        dashboard_auth._deny()
+    body = {k: v[0] for k, v in form.items()}
+    if any(not body[k] for k in ("session", "zalo_id", "vote_csrf", "csrf_token")):
+        dashboard_auth._deny()
+
+    person, daily = verified_web.require_profile("daily", body["session"], methods=("POST",),
+        form_csrf=body["vote_csrf"], return_row=True)
+    if (verified_web._explicit_id_claim(request, body["zalo_id"]) != person.zalo_id
+            or not dashboard._capabilities(person)["can_payment"]):
+        dashboard_auth._deny()
+
+    # The current daily map/Auth are already locked. A dashboard hint may
+    # locate the SAME actor, never lock/authorize a different actor's parent.
+    parent_hint = dashboard_auth._current_row(request, lock=False)
+    expiry = get_datetime(daily.vote_expires_at)
+    if parent_hint and parent_hint.user.name == person.name:
+        parent = dashboard_auth.require_post(body["dashboard_csrf"])
+        if parent.user.name != person.name:
+            dashboard_auth._deny()
+        dashboard_auth.issue_child(parent, "payment", expires_at=expiry)
+    else:
+        # A genuine verified daily OAuth session can authorize this existing
+        # separate native payment scope without a second OAuth round-trip.
+        # The payment provider already has no fabricated OAuth consumed time.
+        if daily.provider != verified_web.DAILY_PROVIDER:
+            dashboard_auth._deny()
+        row, token, csrf = vote_auth._new_vote_session(None, person.name,
+            provider=verified_web.PAYMENT_PROVIDER, conference=True,
+            verified_external_id=person.zalo_id, expires_at=expiry)
+        frappe.db.commit()
+        ttl = dashboard_auth._remaining(row)
+        if ttl <= 0:
+            dashboard_auth._deny()
+        dashboard_auth._set_cookie("lunch_payment_token", token, httponly=True, ttl=ttl)
+        dashboard_auth._set_cookie("lunch_payment_csrf", csrf, httponly=False, ttl=ttl)
+
+    return dashboard_auth._redirect("/payment?" + urlencode({"zalo_id": person.zalo_id}))
+
+
 # =========================
 # ZALO CALLBACK
 # =========================
@@ -370,11 +432,11 @@ def zalo_callback(code=None, state=None):
 
         if state == "payment_request":
             establish_from_legacy_callback(None, user, payment=True, verified_external_id=zalo_id)
-            return access.redirect("/payment")
+            return access.redirect("/payment?" + urlencode({"zalo_id": zalo_id}))
         if not frappe.db.exists("Lunch Session", state):
             return {"error": "invalid_vote_session"}
         establish_from_legacy_callback(state, user, verified_external_id=zalo_id)
-        return access.redirect("/vote?" + urlencode({"session": state}))
+        return access.redirect("/vote?" + urlencode({"session": state, "zalo_id": zalo_id}))
 
     except Exception as e:
         log(f"FATAL ERROR | {str(e)}")

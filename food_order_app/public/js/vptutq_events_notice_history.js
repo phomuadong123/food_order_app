@@ -172,7 +172,7 @@
                 try{
                     const r=resultList(await U.call(logMethod,{...parentArgs,notice_id:row.id,step:stepFilter,page:logPage,page_size:PAGE_SIZE}));
                     if(!active()||activeNotice!==row||epoch!==detailSeq)return;
-                    clear(history);history.append(r.items.length?r.items.map(renderLog):empty("Chưa có lần ghi nhận chi tiết."),pager(r,n=>{logPage=n;loadLogs()}));
+                    clear(history);history.append(...(r.items.length?r.items.map(renderLog):[empty("Chưa có lần ghi nhận chi tiết.")]),pager(r,n=>{logPage=n;loadLogs()}));
                 }catch(e){if(active()&&activeNotice===row&&epoch===detailSeq){clear(history);history.append(info(e.message),button("Thử lại",loadLogs));U.localStatus(detailStatus,"Không thể tải lịch sử chi tiết.",true);}}
                 finally{if(epoch===detailSeq)history.removeAttribute("aria-busy");}
             }

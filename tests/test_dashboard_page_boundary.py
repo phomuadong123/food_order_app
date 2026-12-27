@@ -131,3 +131,22 @@ class DashboardBoundaryTests(TestCase):
         self.assertEqual(context.dashboard, backend.return_value)
         self.assertFalse(context.native_handoff_document)
         mark.assert_called_once_with()
+
+    def test_new_daily_and_payment_native_forms_mark_exact_authenticated_home_only(self):
+        mark=Mock(return_value=True)
+        backend=Mock()
+        funcs=functions("www/trang_chu.py",{"get_context","_date_label"},
+              {"access":NS(no_store=Mock(),mark_native_handoff_document=mark),"brand":lambda:{"title":"Bếp ăn"},
+               "page_context":backend,"getdate":lambda value:value,"get_datetime":lambda value:value})
+        for authenticated,can_daily,session,can_payment,expected in (
+                (True,True,{"name":"S","date":date(2026,12,27)},False,True),
+                (True,False,None,True,True),(True,True,None,False,False),
+                (True,False,None,False,False),(False,True,{"name":"S"},True,False)):
+            with self.subTest(authenticated=authenticated,daily=can_daily,session=bool(session),payment=can_payment):
+                mark.reset_mock()
+                backend.return_value={"authenticated":authenticated,"can_daily":can_daily,"can_payment":can_payment,
+                    "session":session,"person":"Người dùng","invites":[],"can_manage":False}
+                context=NS()
+                funcs["get_context"](context)
+                self.assertIs(context.native_handoff_document,expected)
+                self.assertEqual(mark.call_count,int(expected))

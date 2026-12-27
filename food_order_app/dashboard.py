@@ -96,11 +96,11 @@ def page_context():
     result.update(caps, authenticated=True, person=access.name_of(user) if caps["can_daily"] or can_invites else "",
                   role=ROLES[_business_role(user)] if caps["can_daily"] else
                        "Đại biểu" if can_invites else "Chưa được cấp quyền",
-                  # Phase 2 dashboard is conference-only. Preserve inherited
-                  # direct menu targets, but do not query them on this page.
-                  session=None, can_invites=bool(can_invites),
-                  invites=invites, invites_truncated=truncated,
-                  finance_available=False,
+                  # Restore the inherited daily/wallet Home sections for
+                  # eligible active roles, alongside Phase 2 event functions.
+                  session=_session() if caps["can_daily"] else None,
+                  can_invites=bool(can_invites), invites=invites, invites_truncated=truncated,
+                  finance_available=caps["can_payment"] and _finance_available(),
                   dashboard_csrf=csrf, csrf_token=frappe.sessions.get_csrf_token(),
                   notice="" if caps["can_daily"] or can_invites else INACTIVE_NOTICE)
     return result

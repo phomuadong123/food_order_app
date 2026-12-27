@@ -292,10 +292,17 @@ def get_current_vote_principal(*, required=False, conference=False):
     return None
 
 
-def require_vote_csrf(*, payment=False, return_row=False):
+def require_vote_csrf(*, payment=False, return_row=False, form_value=None):
     row = _current_session_row(payment=payment, for_update=True)
     request = getattr(frappe.local, "request", None)
     header = request.headers.get("X-Lunch-Vote-CSRF") if request else None
+    # Internal caller only: the exact native Vote→payment HTML POST carries
+    # the same double-submit value as a hidden field rather than a JS header.
+    if form_value is not None:
+        if (payment or not isinstance(form_value, str) or not form_value
+                or (header is not None and not hmac.compare_digest(header, form_value))):
+            frappe.throw("Xác minh CSRF của phiên Vote không hợp lệ.", frappe.PermissionError)
+        header = form_value
     cookie = _request_cookie("lunch_payment_csrf" if payment else CSRF_COOKIE)
     if not row or not row.vote_expires_at or row.vote_expires_at <= now_datetime() or not header or not cookie:
         frappe.throw("Thiếu xác minh CSRF của phiên Vote.", frappe.PermissionError)

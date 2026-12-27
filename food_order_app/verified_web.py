@@ -1,5 +1,6 @@
 """Session-backed identity for the opted-in VPTUTQ website."""
 from urllib.parse import parse_qs, urlencode, urlsplit
+import json
 
 import frappe
 from frappe.utils import now_datetime
@@ -13,7 +14,7 @@ DAILY_PROVIDER = "Zalo OAuth callback"
 PAYMENT_PROVIDER = "Zalo payment OAuth callback"
 
 
-def require_profile(scope, session=None, *, methods=("GET",), allow_inactive=False):
+def require_profile(scope, session=None, *, methods=("GET",), allow_inactive=False, form_csrf=None, return_row=False):
     access.no_store()
     request = getattr(frappe.local, "request", None)
     if not request or request.method not in methods or not vote_auth.is_vote_oauth_origin(production_origin()):
@@ -22,8 +23,13 @@ def require_profile(scope, session=None, *, methods=("GET",), allow_inactive=Fal
     mutation = request.method == "POST"
     if mutation and request.headers.get("Sec-Fetch-Site") not in (None, "same-origin"):
         _deny()
-    row = (vote_auth.require_vote_csrf(payment=is_payment, return_row=True) if mutation
-           else vote_auth._current_session_row(payment=is_payment))
+    if form_csrf is not None:
+        if not mutation or scope != "daily":
+            _deny()
+        row = vote_auth.require_vote_csrf(payment=False, return_row=True, form_value=form_csrf)
+    else:
+        row = (vote_auth.require_vote_csrf(payment=is_payment, return_row=True) if mutation
+               else vote_auth._current_session_row(payment=is_payment))
     provider = PAYMENT_PROVIDER if is_payment else DAILY_PROVIDER
     if (not row or row.provider != provider or row.status != "Authenticated" or not row.vote_expires_at
             or row.vote_expires_at <= now_datetime() or row.lunch_session != session
@@ -32,7 +38,7 @@ def require_profile(scope, session=None, *, methods=("GET",), allow_inactive=Fal
     person = access.profile(row.zalo_user, lock=mutation)
     if not person or not person.zalo_id or (not allow_inactive and not person.is_active):
         _deny()
-    return person
+    return (person, row) if return_row else person
 
 
 def _qa_request_kind():
@@ -92,13 +98,42 @@ def _qa_daily_id(scope, session, supplied, mutation):
     return person.zalo_id
 
 
+def _explicit_id_claim(request, supplied):
+    """The legacy parameter is a matching assertion, never an identity source.
+
+    Inspect the actual transport before Frappe's merged/flattened arguments.
+    A JSON client can also assert the ID, but duplicate keys are refused.
+    """
+    query = request.args.getlist("zalo_id")
+    form = request.form.getlist("zalo_id")
+    raw = query + form
+    if request.is_json:
+        size = request.content_length
+        if type(size) is not int or not 0 < size <= 65536:
+            _deny()
+        try:
+            pairs = json.loads(request.get_data(cache=True), object_pairs_hook=lambda value: value)
+            if not isinstance(pairs, list) or any(not isinstance(item, tuple) or len(item) != 2 for item in pairs):
+                _deny()
+            raw += [value for key, value in pairs if key == "zalo_id"]
+        except (ValueError, TypeError, UnicodeError):
+            _deny()
+    if len(raw) > 1 or (raw and (type(raw[0]) is not str or raw[0] != supplied)):
+        _deny()
+    if supplied is not None and (not raw or type(supplied) is not str or not supplied):
+        _deny()
+    return supplied
+
+
 def derive_id(scope, session=None, supplied=None, *, mutation=False, allow_inactive=False):
     if not strict_web_enabled():
         return _qa_daily_id(scope, session, supplied, mutation)
-    if supplied is not None:
-        _deny()
     methods = ("POST",) if mutation else ("GET",)
-    return require_profile(scope, session, methods=methods, allow_inactive=allow_inactive).zalo_id
+    person = require_profile(scope, session, methods=methods, allow_inactive=allow_inactive)
+    claim = _explicit_id_claim(frappe.local.request, supplied)
+    if claim is not None and claim != person.zalo_id:
+        _deny()
+    return person.zalo_id
 
 
 def site_page(scope, path, session=None, *, allow_inactive=False):
@@ -121,19 +156,28 @@ def site_page(scope, path, session=None, *, allow_inactive=False):
         return False
     access.no_store()
     request = frappe.local.request
-    if not vote_auth.is_vote_oauth_origin(production_origin()):
+    if request.method != "GET" or request.scheme != "https" or not vote_auth.is_vote_oauth_origin(production_origin()):
         _deny()
-    if scope != "payment" and (not session or not frappe.db.exists("Lunch Session", session)):
+    ids = request.args.getlist("zalo_id")
+    sessions = request.args.getlist("session")
+    if len(ids) > 1 or len(sessions) > 1 or (ids and (type(ids[0]) is not str or not ids[0])):
+        _deny()
+    if scope != "payment" and (sessions != [session] or not session or not frappe.db.exists("Lunch Session", session)):
         frappe.throw("Vui lòng mở đường dẫn đăng ký ăn từ Zalo.", frappe.PermissionError)
     query = "?" + urlencode({"session": session}) if session else ""
-    destination = path + query
-    if request.args.to_dict(flat=False) != parse_qs(urlsplit(destination).query):
-        _redirect(destination)
     try:
-        require_profile(scope, session, allow_inactive=allow_inactive)
+        person = require_profile(scope, session, allow_inactive=allow_inactive)
     except frappe.PermissionError:
+        # A raw legacy ID never establishes a native session or goes to the
+        # provider as authority. Start the already-approved OAuth flow.
         command = "payment_request" if scope == "payment" else "start_vote"
         _redirect("/api/method/food_order_app.api." + command + query)
+    if ids and ids[0] != person.zalo_id:
+        _deny()
+    canonical = ({"session": session} if session else {}) | {"zalo_id": person.zalo_id}
+    destination = path + "?" + urlencode(canonical)
+    if request.args.to_dict(flat=False) != parse_qs(urlsplit(destination).query):
+        _redirect(destination)
     return True
 
 

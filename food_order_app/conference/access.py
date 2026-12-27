@@ -78,7 +78,7 @@ def no_store():
 
 
 def _native_handoff_request(request):
-    # Only actual HTML entry routes with native dashboard.enter form actions,
+    # Only actual HTML entry routes with native dashboard.enter or Vote payment form actions,
     # including Frappe's website home/index and .html aliases. API and leaf
     # paths must never receive this exception.
     if not request or request.method not in ("GET", "HEAD"):
@@ -86,7 +86,7 @@ def _native_handoff_request(request):
     path = (request.path or "").strip("/")
     if path.endswith(".html"):
         path = path[:-5]
-    return path in ("", "index", "trang-chu", "su-kien", "lich-su-ca-nhan")
+    return path in ("", "index", "trang-chu", "su-kien", "lich-su-ca-nhan", "vote")
 
 
 def mark_native_handoff_document():

@@ -31,7 +31,7 @@ class HandoffDocumentPolicy(TestCase):
 
     def test_only_marked_successful_native_form_documents_same_origin(self):
         for path in ("/","/index","/index.html","/trang-chu","/trang-chu.html",
-                     "/su-kien","/su-kien.html","/lich-su-ca-nhan","/lich-su-ca-nhan.html"):
+                     "/su-kien","/su-kien.html","/lich-su-ca-nhan","/lich-su-ca-nhan.html","/vote","/vote.html"):
             for method in ("GET","HEAD"):
                 with self.subTest(path=path,method=method):
                     marked,headers=self.response(path,method=method)
@@ -39,8 +39,9 @@ class HandoffDocumentPolicy(TestCase):
                     self.assertEqual(headers,{"Cache-Control":"no-store","Referrer-Policy":"same-origin"})
 
     def test_other_pages_redirects_api_leaf_and_unmarked_remain_no_referrer(self):
-        for path in ("/khach-moi","/nhom-khach-moi","/bao-cao-su-kien","/payment","/vote",
+        for path in ("/khach-moi","/nhom-khach-moi","/bao-cao-su-kien","/payment",
                      "/com-hoi-nghi","/xac-nhan-com-hoi-nghi","/api/method/food_order_app.dashboard.enter",
+                     "/api/method/food_order_app.api.payment_from_vote",
                      "/assets/food_order_app/js/vptutq_events_base.js"):
             with self.subTest(path=path):
                 # Even a stale internal flag cannot broaden the document path.
@@ -51,6 +52,7 @@ class HandoffDocumentPolicy(TestCase):
             with self.subTest(options=options):
                 _,headers=self.response("/su-kien",**options)
                 self.assertEqual(headers,{"Cache-Control":"no-store","Referrer-Policy":"no-referrer"})
+        self.assertEqual(self.response("/vote",mark=False)[1],{"Cache-Control":"no-store","Referrer-Policy":"no-referrer"})
         marked,headers=self.response("/trang-chu",no_store=False)
         self.assertFalse(marked)
         self.assertEqual(headers,{})

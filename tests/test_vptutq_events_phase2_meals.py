@@ -265,10 +265,11 @@ class HandoffAndEndTests(unittest.TestCase):
                              "/xac-nhan-com-hoi-nghi?conference=NEW")
         globals["_invites"].assert_not_called()
 
-    def test_home_conference_only_and_phase2_menu(self):
+    def test_home_role_aware_inherited_and_phase2_menu(self):
         markup=(ROOT/"www/trang-chu.html").read_text()
-        self.assertNotIn("nav_card('daily',",markup)
-        self.assertNotIn("nav_card('payment',",markup)
+        for kind in ("daily","payment","statistics"):
+            self.assertIn("nav_card('"+kind+"',",markup)
+        # Preserve phase2's scoped reports route, not the old conference-only report card.
         self.assertNotIn("nav_card('daily_reports',",markup)
         for path in ("/su-kien","/khach-moi","/nhom-khach-moi","/lich-su-ca-nhan","/bao-cao-su-kien"):
             self.assertIn('href="'+path+'"',markup)

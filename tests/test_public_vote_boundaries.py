@@ -5,6 +5,7 @@ import unittest
 from unittest.mock import patch
 from pathlib import Path
 from types import SimpleNamespace
+from test_vptutq_release import functions, ClaimFields
 
 
 ROOT = Path(__file__).resolve().parents[1] / "food_order_app"
@@ -67,15 +68,19 @@ class PublicVoteBoundaryTests(unittest.TestCase):
             derive_id("daily", "session", supplied="unknown", mutation=True)
         self.assertEqual(calls, [("daily", "session", "unknown", True)])
 
-    def test_configured_site_rejects_identity_even_when_one_is_supplied(self):
-        derive_id = function(
-            "verified_web.py", "derive_id",
-            {"strict_web_enabled": lambda: True,
+    def test_configured_site_only_accepts_identity_matching_current_native_scope(self):
+        request = SimpleNamespace(args=ClaimFields({"zalo_id": "forged-zalo-id"}), form=ClaimFields(), is_json=False)
+        derive_id = functions(
+            "verified_web.py", {"derive_id", "_explicit_id_claim"},
+            {"strict_web_enabled": lambda: True, "frappe": SimpleNamespace(local=SimpleNamespace(request=request)),
              "_deny": lambda: (_ for _ in ()).throw(PermissionError("denied")),
              "require_profile": lambda *_args, **_kwargs: SimpleNamespace(zalo_id="server-issued")},
-        )
+        )["derive_id"]
         with self.assertRaises(PermissionError):
             derive_id("daily", "session", supplied="forged-zalo-id")
+        request.args = ClaimFields({"zalo_id": "server-issued"})
+        self.assertEqual(derive_id("daily", "session", supplied="server-issued"), "server-issued")
+        request.args = ClaimFields()
         self.assertEqual(derive_id("daily", "session"), "server-issued")
 
 

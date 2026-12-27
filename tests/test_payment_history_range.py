@@ -6,7 +6,7 @@ from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import Mock, patch
 import sys
-from test_vptutq_release import functions
+from test_vptutq_release import functions, ClaimFields
 
 class PaymentHistoryRangeTests(TestCase):
     def setUp(self):
@@ -29,7 +29,9 @@ class PaymentHistoryRangeTests(TestCase):
         self.lookup=Mock(return_value=SimpleNamespace(name="self",full_name="Synthetic User"))
         self.strict=Mock(return_value=True)
         def denied():raise PermissionError("verified session")
-        self.derive=functions("verified_web.py",{"derive_id"},{
+        self.request=SimpleNamespace(args=ClaimFields(),form=ClaimFields(),is_json=False)
+        self.derive=functions("verified_web.py",{"derive_id","_explicit_id_claim"},{
+            "frappe":SimpleNamespace(local=SimpleNamespace(request=self.request)),
             "strict_web_enabled":self.strict,"require_profile":self.profile,"_deny":denied,
             "_qa_daily_id":Mock(side_effect=AssertionError("production only"))})["derive_id"]
         self.funcs=functions("payment.py",{"get_user_transactions","_verified_payment_id"},{
@@ -39,8 +41,8 @@ class PaymentHistoryRangeTests(TestCase):
         # Mimic Frappe dict/list filters as an AND intersection; capture exact
         # query shape independently through Mock; no app or SQL mutation.
         self.assertEqual(doctype,"Transaction")
-        self.assertEqual(order_by,"date desc, creation desc")
-        self.assertEqual(fields,["name","type","amount","description","date","reference","session"])
+        self.assertEqual(order_by,"date desc, creation desc, name desc")
+        self.assertEqual(fields,["name","type","amount","description","date","creation","reference","session"])
         if isinstance(filters,dict):
             terms=[(k,v[0],v[1]) if isinstance(v,list) else (k,"=",v) for k,v in filters.items()]
         else:
@@ -56,7 +58,7 @@ class PaymentHistoryRangeTests(TestCase):
                 if not ((op=="=" and actual==arg) or (op==">=" and actual>=arg) or (op=="<=" and actual<=arg)):return False
             return True
         selected=sorted((r for r in self.rows if applies(r)),key=lambda r:(r[2],r[0]),reverse=True)
-        return [SimpleNamespace(name=n,type=kind,description="synthetic",date=stamp,
+        return [SimpleNamespace(name=n,type=kind,description="synthetic",date=stamp,creation=stamp,
                                 amount=-30000 if kind=="Pay" else 30000,reference=None,session=None)
                 for n,owner,stamp,kind in selected[start:start+limit]]
     def call(self,*args,**kwargs):
@@ -99,8 +101,9 @@ class PaymentHistoryRangeTests(TestCase):
         self.assertEqual(kw["filters"],[["zalo_user","=","self"],["date",">=",low],["date","<=",high]])
         self.assertEqual((kw["limit"],kw["start"]),(1,1))
     def test_forged_supplied_id_cannot_reach_database(self):
+        self.request.args=ClaimFields({"zalo_id":"other"})
         with self.assertRaises(PermissionError):self.call(zalo_id="other",from_date=self.low,to_date=self.high)
-        self.profile.assert_not_called()
+        self.profile.assert_called_once_with("payment",None,methods=("GET",),allow_inactive=False)
         self.lookup.assert_not_called()
         self.frappe.get_all.assert_not_called()
         self.frappe.db.get_value.assert_not_called()

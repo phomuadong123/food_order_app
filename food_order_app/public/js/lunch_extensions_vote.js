@@ -1,4 +1,4 @@
-/* Isolated extension UI. It never reads or sends the legacy zalo_id value. */
+/* Isolated extension UI. The URL Zalo ID is navigation-only, never an extension API argument. */
 (function () {
 	"use strict";
 
@@ -12,8 +12,7 @@
 	let extensionPollTimer = null;
 	let extensionPollInFlight = false;
 	const initialVoteParams = new URLSearchParams(window.location.search);
-	const productionIdentity = document.getElementById("food-order-website-session")?.dataset.verified === "1";
-	const initialVoteZaloId = productionIdentity || document.currentScript?.dataset.presentation === "1"
+	const initialVoteZaloId = document.currentScript?.dataset.presentation === "1"
 		? null : initialVoteParams.get("zalo_id");
 
 	function requestKey(prefix) {

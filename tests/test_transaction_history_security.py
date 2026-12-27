@@ -5,13 +5,13 @@ from types import SimpleNamespace as NS
 from unittest.mock import Mock, patch
 import sys
 
-from test_vptutq_release import functions
+from test_vptutq_release import functions, ClaimFields
 
 
 class TransactionHistorySecurityTests(unittest.TestCase):
     def setUp(self):
         self.when = datetime(2026, 12, 24, 8)
-        self.request = NS(method="GET", headers={})
+        self.request = NS(method="GET", headers={}, args=ClaimFields(), form=ClaimFields(), is_json=False)
         self.row = NS(provider="Zalo OAuth callback", status="Authenticated", zalo_user="owner",
                       lunch_session="lunch", vote_expires_at=self.when + timedelta(hours=1), is_active=1)
         self.person = NS(zalo_id="verified-owner", is_active=1, roles="User")
@@ -27,7 +27,7 @@ class TransactionHistorySecurityTests(unittest.TestCase):
                          throw=self.deny, clear_messages=Mock(side_effect=self.messages.clear))
         self.logger = Mock()
         self.no_store = Mock()
-        self.web = functions("verified_web.py", {"require_profile", "derive_id", "_deny"}, {
+        self.web = functions("verified_web.py", {"require_profile", "derive_id", "_explicit_id_claim", "_deny"}, {
             "frappe": self.frappe, "DAILY_PROVIDER": "Zalo OAuth callback",
             "PAYMENT_PROVIDER": "Zalo payment OAuth callback", "strict_web_enabled": lambda: True,
             "production_origin": lambda: "https://stage.example.test", "now_datetime": lambda: self.when,
@@ -116,7 +116,9 @@ class TransactionHistorySecurityTests(unittest.TestCase):
                     if failure == "frappe-admin-alone": self.frappe.session.user = "Administrator"
                 elif failure == "expired": self.row.vote_expires_at = self.when
                 elif failure == "wrong-session": kwargs["session"] = "other-meal"
-                elif failure == "spoofed-id": kwargs["zalo_id"] = "another-person"
+                elif failure == "spoofed-id":
+                    kwargs["zalo_id"] = "another-person"
+                    self.request.args = ClaimFields({"zalo_id": "another-person"})
                 elif failure == "wrong-provider": self.row.provider = "Zalo payment OAuth callback"
                 elif failure == "inactive": self.person.is_active = 0
                 elif failure == "post": self.request.method = "POST"

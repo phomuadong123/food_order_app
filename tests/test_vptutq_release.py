@@ -21,6 +21,21 @@ def functions(relative, names, context):
     return context
 
 
+class ClaimFields:
+    """Duplicate-preserving synthetic request field container."""
+    def __init__(self, pairs=()):
+        self.pairs = list(pairs.items()) if isinstance(pairs, dict) else list(pairs)
+
+    def __bool__(self):
+        return bool(self.pairs)
+
+    def getlist(self, name):
+        return [v for k, v in self.pairs if k == name]
+
+    def to_dict(self, flat=True):
+        return {k: self.getlist(k)[0] if flat else self.getlist(k) for k, _ in self.pairs}
+
+
 class ReleasePolicyTests(unittest.TestCase):
     def setUp(self):
         self.conf = {}
@@ -54,7 +69,7 @@ class WebsiteIdentityTests(unittest.TestCase):
     def setUp(self):
         self.when = datetime(2026, 1, 12, 9)
         self.csrf = []
-        self.req = SimpleNamespace(method="GET", headers={})
+        self.req = SimpleNamespace(method="GET", headers={}, args=ClaimFields(), form=ClaimFields(), is_json=False)
         self.rows = {
             False: SimpleNamespace(provider="Zalo OAuth callback", status="Authenticated", zalo_user="account",
                                    lunch_session="meal", vote_expires_at=self.when + timedelta(hours=2), is_active=1),
@@ -63,7 +78,7 @@ class WebsiteIdentityTests(unittest.TestCase):
         }
         self.profile = SimpleNamespace(zalo_id="fake-01", is_active=1)
         self.web = functions(
-            "verified_web.py", {"require_profile", "derive_id", "_deny"},
+            "verified_web.py", {"require_profile", "derive_id", "_explicit_id_claim", "_deny"},
             {"frappe": SimpleNamespace(local=SimpleNamespace(request=self.req), PermissionError=PermissionError,
                                        throw=lambda message, error: self.deny(error, message)),
              "DAILY_PROVIDER": "Zalo OAuth callback", "PAYMENT_PROVIDER": "Zalo payment OAuth callback",

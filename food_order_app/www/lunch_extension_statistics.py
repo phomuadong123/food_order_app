@@ -50,14 +50,14 @@ def get_context(context):
     back_args = {"session": session}
     # This is retained solely to return to the exact legacy Vote URL.  It is
     # never accepted as identity or authorization by this page or its API.
-    if not presentation and not context.verified_web:
-        zalo_id = (frappe.form_dict.get("zalo_id") or "").strip()
-        if zalo_id:
-            back_args["zalo_id"] = zalo_id
-
     from food_order_app.conference import access
 
     profile = access.profile(manager.zalo_user)
+    if not presentation:
+        zalo_id = profile.zalo_id if context.verified_web and profile else (
+            (frappe.form_dict.get("zalo_id") or "").strip() if not context.verified_web else "")
+        if zalo_id:
+            back_args["zalo_id"] = zalo_id
     context.person = access.name_of(profile) if profile else None
     context.no_cache = 1
     context.session_name = session
