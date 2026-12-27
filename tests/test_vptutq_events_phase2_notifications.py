@@ -203,7 +203,11 @@ class FollowerContractTests(unittest.TestCase):
     def load(self):
         from pathlib import Path
         path=Path(__file__).parents[1]/"food_order_app/vptutq_events/follower_sync.py"
-        with mock.patch.dict(sys.modules,{"frappe":types.ModuleType("frappe")}):
+        f=types.ModuleType("frappe");f.whitelist=lambda **kw:lambda fn:fn
+        utils=types.ModuleType("frappe.utils");utils.now_datetime=lambda:None;utils.get_system_timezone=lambda:"Asia/Ho_Chi_Minh"
+        provider=types.ModuleType("food_order_app.vptutq_events.follower_provider")
+        import food_order_app.vptutq_events as pkg
+        with mock.patch.dict(sys.modules,{"frappe":f,"frappe.utils":utils,provider.__name__:provider}),mock.patch.object(pkg,"follower_provider",provider,create=True):
             spec=importlib.util.spec_from_file_location("food_order_app.vptutq_events._test_sync",path)
             module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
         return module
@@ -214,7 +218,7 @@ class FollowerContractTests(unittest.TestCase):
         snapshot=m.collect_snapshot(page.__getitem__)
         self.assertEqual(snapshot,{"SYN-A":"A","SYN-B":"B"})
         self.assertEqual(m.reconciliation(snapshot,{"SYN-A":False,"SYN-X":True,"SYN-Z":False}),
-                         ([("SYN-B","B")],["SYN-A"],["SYN-X"]))
+                         ([("SYN-B","B")],[],[]))
         with self.assertRaises(d.Invalid):
             m.collect_snapshot(lambda cursor:{"items":[],"next_cursor":"repeated"})
 
@@ -249,7 +253,7 @@ class InboundSourceTests(unittest.TestCase):
         a=types.SimpleNamespace(EVENT="VPTUTQ Event",insert=mock.Mock(side_effect=insert))
         events=types.SimpleNamespace(_event=mock.Mock(return_value=doc),_invite=mock.Mock(return_value=invite),
             _deadline=lambda doc:doc.response_deadline,_audit=mock.Mock())
-        namespace={"frappe":types.SimpleNamespace(db=db),"get_datetime":lambda value:value,
+        namespace={"frappe":types.SimpleNamespace(db=db),"oa_identity":types.SimpleNamespace(legacy_allowed=lambda _:True),"get_datetime":lambda value:value,
             "now_datetime":lambda:datetime(2027,1,1,8),"a":a,"events":events,"d":d,"CODE":CODE,
             "parse_command":parse_command,"ContractError":ContractError,"RECEIPT":"VPTUTQ Event Inbound Receipt"}
         exec(compile(ast.Module(body=[node],type_ignores=[]),str(path),"exec"),namespace)

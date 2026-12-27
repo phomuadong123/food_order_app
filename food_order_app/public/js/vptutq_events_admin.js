@@ -20,7 +20,7 @@
     const validPageId=value=>typeof value==="string"&&value.length>0&&value.length<=140&&!/[\x00-\x1f\x7f]/.test(value);
     function errNode(){return el("p",{role:"status","aria-live":"polite"});}
     function personLine(p,selected,onChange,disabled=false){
-        return check(identityName(p),selected,onChange,disabled,personMeta(p)+(p.available===false?" · Không còn khả dụng":""));
+        return check(identityName(p),selected,onChange,disabled,personMeta(p)+(p.pending_link?" · Chưa liên kết tài khoản":p.available===false?" · Không còn khả dụng":""));
     }
     function nav(view,event=null,replace=false){
         if(U.page!=="events"||(!replace&&!U.allowLeave()))return;
@@ -75,24 +75,53 @@
     }
     function textCreator(v){return el("div",{},v.own?"Tôi":v.creator_name||"Người dùng")}
     function directory(){
-        const token=U.start(),area=el("section",{}), search=input("search",directoryState.search,{maxlength:120,placeholder:"Họ tên, chức vụ, đơn vị, phòng ban"});
+        const token=U.start(),area=el("section",{}),syncArea=el("section",{"aria-live":"polite"});
+        const search=input("search",directoryState.search,{maxlength:120,placeholder:"Họ tên, chức vụ, đơn vị, phòng ban"});
         const run=button("Tìm kiếm",()=>{directoryState={search:search.value.trim(),page:1};load()},true);
         search.addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();run.click()}});
-        U.show(el("div",{},title("Danh sách khách mời","Thông tin nghiệp vụ của tài khoản đang quan tâm Zalo OA.",U.link("Nhóm khách mời","/nhom-khach-moi")),
-            card("",el("div",{class:"ev-filter"},field("Tìm khách mời",search),actions(run,button("Xóa lọc",()=>{search.value="";run.click()})))),area));
-        let seq=0;
+        const syncButton=button("Đồng bộ người quan tâm OA",()=>U.guarded(syncButton,async()=>{
+            await write("sync_followers",{});pollRemaining=12;await loadSync();
+        }),true);
+        const refresh=button("Làm mới dữ liệu",()=>{pollRemaining=12;load();loadSync();});
+        const syncLabels={Queued:"Chờ đồng bộ",Running:"Đang đồng bộ",Completed:"Hoàn tất lượt quét",Partial:"Đã ghi nhận một phần",Held:"Chưa đồng bộ được",Busy:"Đang có lượt đồng bộ khác",Failed:"Đồng bộ chưa hoàn tất"};
+        const syncSources={Business:"Quản trị", "System Manager":"Quản trị Frappe",Nightly:"Lịch đêm"};
+        const syncReasons={provider_off:"OA chưa được cấu hình hoặc bật đồng bộ.",provider_configuration_unavailable:"Cấu hình OA chưa khả dụng.",configuration_changed:"Cấu hình OA đã thay đổi.",provider_account_mismatch:"Chưa xác minh đúng tài khoản OA.",rate_limit:"Đạt giới hạn tốc độ của OA. Có thể đồng bộ lại sau.",provider_quota:"Đạt hạn mức OA.",provider_response_unavailable:"Chưa nhận được phản hồi hợp lệ từ OA.",provider_rejected:"OA từ chối truy vấn.",scan_budget:"Đã đạt giới hạn một lượt. Có thể tiếp tục đồng bộ sau.",provider_window_cap:"Danh sách vượt cửa sổ 10.000 của OA, cần đối soát.",unstable_listing:"Danh sách thay đổi trong khi quét. Có thể đồng bộ lại.",timezone_not_vietnam:"Chưa thiết lập múi giờ Việt Nam.",another_sync_running:"Đang có lượt đồng bộ khác.",actor_no_longer_authorized:"Quyền yêu cầu không còn hiệu lực.",account_scope_changed:"Tài khoản OA thay đổi, cần quản trị đối soát."};
+        let seq=0,syncSeq=0,pollRemaining=12,pollTimer=null,syncWasActive=false;
+        U.show(el("div",{},title("Danh sách khách mời","Thông tin nghiệp vụ của tài khoản đã ghi nhận từ Zalo OA.",
+                syncButton,U.link("Nhóm khách mời","/nhom-khach-moi")),
+            card("",el("div",{class:"ev-filter"},field("Tìm khách mời",search),actions(run,button("Xóa lọc",()=>{search.value="";run.click()}),refresh))),
+            syncArea,area));
+        async function loadSync(){
+            const n=++syncSeq;
+            if(pollTimer!==null){clearTimeout(pollTimer);pollTimer=null;}
+            try{
+                const history=await U.call("follower_sync_history",{});
+                if(!U.alive(token)||n!==syncSeq)return;
+                const rows=Array.isArray(history)?history:[];
+                const latest=rows[0],active=latest&&["Queued","Running"].includes(latest.status);
+                clear(syncArea);
+                syncArea.append(card("Đồng bộ từ Zalo OA",
+                    info("Hệ thống chỉ bổ sung người quan tâm mới, không ghi đè hồ sơ hoặc xoá dữ liệu cũ. Lịch tự động 02:00 mỗi ngày (giờ Việt Nam)."),
+                    latest?el("p",{},badge(syncLabels[latest.status]||"Chưa xác định",latest.status==="Completed"?"ok":"")," · ",syncReasons[latest.reason]||(latest.reason?"Cần kiểm tra lại kết quả.":"")):info("Chưa có lịch sử đồng bộ."),
+                    rows.length?table("Lịch sử đồng bộ",["Thời điểm yêu cầu","Nguồn","Trạng thái","Đã kiểm tra","Thêm liên kết","Chờ liên kết"],rows.map(v=>[
+                        date(v.requested_at),syncSources[v.trigger]||"—",syncLabels[v.status]||"—",v.seen_count||0,v.added_count||0,v.pending_count||0])):null));
+                if(syncWasActive&&!active)load();
+                syncWasActive=Boolean(active);
+                if(active&&pollRemaining>0){pollRemaining--;pollTimer=setTimeout(()=>{if(U.alive(token))loadSync();},5000);}
+            }catch(e){if(U.alive(token)&&n===syncSeq){clear(syncArea);syncArea.append(info("Chưa tải được lịch sử đồng bộ."));}}
+        }
         async function load(){
             const id=++seq;area.setAttribute("aria-busy","true");
             try{
                 const r=await U.call("directory",{...directoryState,page_size:pageSize});
                 if(!U.alive(token)||id!==seq)return;
                 clear(area);area.append(table("Khách mời OA",["Họ tên","Chức vụ","Đơn vị","Phòng ban","Trạng thái","Thao tác"],
-                    r.items.map(p=>[identityName(p),p.position||"—",p.organization||"—",p.department||"—",badge(p.available?"Đang quan tâm":"Không còn khả dụng",p.available?"ok":""),
+                    r.items.map(p=>[identityName(p),p.position||"—",p.organization||"—",p.department||"—",badge(p.pending_link?"Chưa liên kết tài khoản":p.available?"Đang quan tâm":"Không còn khả dụng",p.available?"ok":""),
                         button("Cập nhật",()=>editPerson(p,load),false,{disabled:!p.available})])),pager(r,p=>{directoryState.page=p;load()}));
             }catch(e){if(U.alive(token)&&id===seq){clear(area);area.append(info(e.message),button("Thử lại",load));}}
             finally{if(id===seq)area.removeAttribute("aria-busy")}
         }
-        load();
+        load();loadSync();
     }
     function editPerson(p,refresh){
         const position=input("position",p.position||"",{maxlength:140}),organization=input("organization",p.organization||"",{maxlength:140}),department=input("department",p.department||"",{maxlength:140});

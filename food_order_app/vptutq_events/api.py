@@ -103,9 +103,12 @@ _FOLLOWER = "u.oa_follower=1 AND COALESCE(u.zalo_id,'')<>''"
 
 
 def _public_person(row):
-    return {"id": row.name, "full_name": row.full_name, "position": row.position or "",
-            "organization": row.organization or "", "department": row.department or "",
-            "available": bool(row.available)}
+    result={"id":row.name,"full_name":row.full_name,"position":row.position or "",
+            "organization":row.organization or "","department":row.department or "",
+            "available":bool(row.available)}
+    if getattr(row,"pending_link",False):
+        result["pending_link"]=True
+    return result
 
 
 def _people(names, *, require_all=True):
@@ -133,12 +136,48 @@ def directory(search="", page=1, page_size=25):
     identity.read_user(admin_only=True)
     page, size, offset = checked(d.pagination, page, page_size)
     value = checked(d.like_term, search)
+    # Original directory block retains its existing name ordering. Positively
+    # discovered OA rows append in immutable observation sequence, including
+    # verified but unlinked identities that cannot be selected for invitations.
     rows = frappe.db.sql(f"""
-        SELECT {_DIRECTORY_COLUMNS} FROM `tabZalo User Map` u
-        {_DIRECTORY_JOIN} WHERE {_FOLLOWER} AND {_DIRECTORY_FILTER}
-        ORDER BY full_name, u.name LIMIT %s OFFSET %s
-    """, (*([value] * 5), size + 1, offset), as_dict=True)
+        SELECT name,full_name,position,organization,department,available,pending_link
+        FROM (
+            SELECT {_DIRECTORY_COLUMNS}, 0 AS pending_link,
+                   CASE WHEN o.name IS NULL THEN 0 ELSE 1 END AS append_block,
+                   COALESCE(o.`sequence`,0) AS append_sequence
+            FROM `tabZalo User Map` u
+            {_DIRECTORY_JOIN}
+            LEFT JOIN `tabVPTUTQ OA Follower` o ON o.linked_map=u.name AND o.state='Linked'
+            WHERE {_FOLLOWER} AND {_DIRECTORY_FILTER}
+            UNION ALL
+            SELECT CONCAT('oa-observed:',s.name),s.display_name,'','','','',
+                   0,1,1,s.`sequence`
+            FROM `tabVPTUTQ OA Follower` s
+            WHERE s.state='Pending' AND COALESCE(s.display_name,'') LIKE %s ESCAPE '!'
+              AND (s.hold_reason='legacy_identity_conflict' OR NOT EXISTS (
+                SELECT 1 FROM `tabZalo User Map` old
+                WHERE old.zalo_id=s.app_uid AND old.oa_follower=1
+              ))
+        ) directory_rows
+        ORDER BY append_block,CASE WHEN append_block=0 THEN full_name ELSE '' END,
+                 append_sequence,name LIMIT %s OFFSET %s
+    """, (*([value] * 6), size + 1, offset), as_dict=True)
     return page_result([_public_person(row) for row in rows], page, size)
+
+
+@frappe.whitelist(allow_guest=True, methods=["GET"])
+def follower_sync_history():
+    identity.read_user(admin_only=True)
+    from . import follower_sync
+    return follower_sync.history()
+
+
+@frappe.whitelist(allow_guest=True, methods=["POST"])
+def sync_followers():
+    user,body=post_payload()
+    checked_keys(body,set())
+    from . import follower_sync
+    return follower_sync.queue_business(user)
 
 
 @frappe.whitelist(allow_guest=True, methods=["POST"])

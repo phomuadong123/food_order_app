@@ -305,6 +305,12 @@ def direct_message_payload(user_id, message_text):
 
 def send_zalo_message(user_id, message_text, *, timeout=None):
     try:
+        # Newly linked OA/App IDs must use the verified event adapter;
+        # raw legacy destinations cannot safely address those identities.
+        from food_order_app.vptutq_events.oa_identity import legacy_allowed
+        if not legacy_allowed(user_id):
+            frappe.log_error(title="Zalo notification held",message="Verified event identity requires the scoped OA transport.")
+            return None
         config = frappe.get_all(
             "Zalo Config",
             fields=["name", "app_id", "secret_key", "refresh_token", "access_token"],

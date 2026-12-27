@@ -18,6 +18,7 @@ from . import api as a
 from . import domain as d
 from . import notice_audit as audit
 from . import event_service as events
+from . import oa_identity
 from .notice_engine import Claim,Plan,Step,run_due
 from .oa_contract import ACK,REJECTED,UNCERTAIN,Outcome,confirm_message
 
@@ -42,8 +43,9 @@ def _require(condition,code):
 
 
 def _recipient(profile):
-    _require(profile and profile.zalo_id and profile.oa_follower,"recipient_unavailable")
-    return profile.zalo_id
+    uid=oa_identity.recipient(profile,require_account=True)
+    _require(uid,"recipient_unavailable")
+    return uid
 
 
 def _file(event):
@@ -144,7 +146,7 @@ def _intent(ref,row,profile,parent,conf,now):
     context={"event":parent.name if is_event else parent.event,"event_meal":None if is_event else parent.name,
         "notice_type":"Event" if is_event else "Meal","notice_id":row.name,"notice_key":row.notice_key,
         "recipient_zalo":row.recipient_zalo,"recipient_name":person_name or "Người nhận",
-        "recipient_uid":profile.get("zalo_id") if profile else None,"due_on":row.due_on,"source_revision":int(parent.get("revision") or 0)}
+        "recipient_uid":oa_identity.recipient(profile),"due_on":row.due_on,"source_revision":int(parent.get("revision") or 0)}
     # Cancelled historic rows without a prior frozen body cannot be reconstructed.
     names=(("creator_recap",) if row.kind=="Creator" else
            ("summary","invitation_file","confirmation") if row.purpose=="Invitation" else

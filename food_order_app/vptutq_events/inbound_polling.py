@@ -21,7 +21,7 @@ from . import api as a
 from . import domain as d
 from . import identity
 from . import event_service as events
-from . import inbound
+from . import inbound, oa_identity
 
 CHECKPOINT="VPTUTQ OA Poll Checkpoint"
 RECEIPT=inbound.TIMED_RECEIPT
@@ -55,30 +55,31 @@ def _tail_hours():
     return value
 
 
-def _candidates(account,now,tail):
+def _candidates(account,now,tail,scope=None):
     # Include formerly guest-visible withdrawn invites within the bounded
     # recent event tail only for diagnostic holds; not an eligibility grant.
     rows=frappe.db.sql("""
-        SELECT u.name,u.zalo_id,MIN(COALESCE(i.current_invitation_since,i.creation)) AS floor,
+        SELECT u.name,COALESCE(o.oa_uid,u.zalo_id) AS zalo_id,MIN(COALESCE(i.current_invitation_since,i.creation)) AS floor,
                c.last_polled_on
         FROM `tabVPTUTQ Event Guest` i
         JOIN `tabVPTUTQ Event` e ON e.name=i.event
         JOIN `tabZalo User Map` u ON u.name=i.zalo_user
+        LEFT JOIN `tabVPTUTQ OA Follower` o ON o.linked_map=u.name AND o.state='Linked'
         LEFT JOIN `tabVPTUTQ OA Poll Checkpoint` c
-          ON c.account_key=%s AND c.recipient_zalo=u.name AND c.recipient_uid_hash=SHA2(u.zalo_id,256)
+          ON c.account_key=%s AND c.recipient_zalo=u.name AND c.recipient_uid_hash=SHA2(COALESCE(o.oa_uid,u.zalo_id),256)
         WHERE i.guest_visible=1 AND e.ends_on>=%s AND u.oa_follower=1 AND COALESCE(u.zalo_id,'')<>''
+          AND (o.name IS NULL OR (o.account_scope=%s AND o.app_uid=u.zalo_id))
           AND (c.lease_until IS NULL OR c.lease_until<=%s)
           AND (c.next_poll_on IS NULL OR c.next_poll_on<=%s)
-        GROUP BY u.name,u.zalo_id,c.last_polled_on
+        GROUP BY u.name,COALESCE(o.oa_uid,u.zalo_id),c.last_polled_on
         ORDER BY c.last_polled_on ASC,u.name ASC LIMIT %s
-    """,(account,now-timedelta(hours=tail),now,now,MAX_RECIPIENTS),as_dict=True)
+    """,(account,now-timedelta(hours=tail),scope,now,now,MAX_RECIPIENTS),as_dict=True)
     frappe.db.rollback()
     return rows
 
 
-def _actor(name,uid):
-    row=frappe.db.get_value("Zalo User Map",name,("name","zalo_id","oa_follower"),as_dict=True,for_update=True)
-    return row if row and row.zalo_id==uid and row.oa_follower else None
+def _actor(name,uid,account=None):
+    return oa_identity.inbound_actor(name,uid,account=account)
 
 
 CHECK_FIELDS=("name","cursor_key","account_key","recipient_zalo","recipient_uid_hash","last_full_on",
@@ -88,7 +89,7 @@ CHECK_FIELDS=("name","cursor_key","account_key","recipient_zalo","recipient_uid_
 def _claim(account,candidate,tail):
     if not isinstance(candidate.zalo_id,str) or len(candidate.zalo_id)>200:
         return None
-    actor=_actor(candidate.name,candidate.zalo_id)
+    actor=_actor(candidate.name,candidate.zalo_id,account)
     if not actor:
         frappe.db.rollback();return None
     # Recheck the actual published-invitation scope after locking the actor,
@@ -126,7 +127,7 @@ def _claim(account,candidate,tail):
 
 def _locked(claim):
     # Consistent actor-map -> checkpoint -> event/invitation/receipt lock order.
-    actor=_actor(claim["recipient_zalo"],claim["uid"])
+    actor=_actor(claim["recipient_zalo"],claim["uid"],claim["account_key"])
     row=frappe.db.get_value(CHECKPOINT,claim["name"],CHECK_FIELDS,as_dict=True,for_update=True) if actor else None
     if (not row or row.account_key!=claim["account_key"] or row.cursor_key!=claim["cursor_key"] or
             row.recipient_uid_hash!=claim["recipient_uid_hash"] or row.lease_key!=claim["lease_key"] or
@@ -367,7 +368,7 @@ def scheduled_inbound():
             frappe.db.rollback();return {"inbound_enabled":False,"reason":"poll_scope_unavailable","provider_calls":0}
         frappe.db.rollback()
         budget=time.monotonic()+POLL_BUDGET_SECONDS;counts=Counter();account=_account(settings)
-        candidates=_candidates(account,now_datetime(),tail)
+        candidates=_candidates(account,now_datetime(),tail,oa_identity.follower_scope(settings))
     except Exception:
         frappe.db.rollback();return {"inbound_enabled":False,"reason":"poll_scope_unavailable","provider_calls":0}
     for candidate in candidates:

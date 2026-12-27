@@ -44,10 +44,12 @@ def load_sources():
             with mock.patch.object(package,"api",api,create=True),mock.patch.object(package,"event_service",ev,create=True),mock.patch.object(package,"identity",ident,create=True):
                 spec.loader.exec_module(module)
         return module
-    inbound=load("inbound")
-    modules[inbound.__name__]=inbound
-    with mock.patch.object(package,"inbound",inbound,create=True):
-        poll=load("inbound_polling")
+    oa_identity=load("oa_identity");modules[oa_identity.__name__]=oa_identity
+    with mock.patch.object(package,"oa_identity",oa_identity,create=True):
+        inbound=load("inbound")
+        modules[inbound.__name__]=inbound
+        with mock.patch.object(package,"inbound",inbound,create=True):
+            poll=load("inbound_polling")
     return inbound,poll,f,api,ev,ident
 
 
@@ -55,7 +57,8 @@ class TimedInboundTests(unittest.TestCase):
     def setUp(self):
         self.i,self.poll,self.f,self.a,self.ev,self.ident=load_sources()
         self.receipts={}
-        self.actor=Row(name="guest-map",zalo_id=UID)
+        self.actor=Row(name="guest-map",zalo_id=UID,oa_follower=1)
+        self.f.db.sql.return_value=[]
         self.event=Row(name="event-A",event_code=CODE,response_deadline=NOW+timedelta(hours=1),ends_on=NOW+timedelta(hours=2))
         self.inv=Row(name="invite-A",event="event-A",zalo_user="guest-map",guest_visible=1,is_current=1,
             creation=NOW-timedelta(days=1),current_invitation_since=NOW-timedelta(days=1),withdrawn_snapshot=None,
@@ -65,7 +68,7 @@ class TimedInboundTests(unittest.TestCase):
         self.legacy=None;self.invited=True
         def read(doctype,filters,fields,**kw):
             if doctype=="Zalo User Map":
-                return self.actor if filters["name"]==self.actor.name and filters["zalo_id"]==UID else None
+                return self.actor if filters==self.actor.name or isinstance(filters,dict) and filters.get("name")==self.actor.name and filters.get("zalo_id")==UID else None
             if doctype==self.i.TIMED_RECEIPT:
                 if "receipt_key" not in filters:
                     row=next((r for r in self.receipts.values() if all(r.get(k)==v for k,v in filters.items())),None)
@@ -96,6 +99,24 @@ class TimedInboundTests(unittest.TestCase):
         return self.i.accept_verified(self.data(**kw),lambda obj:obj)
     def latest(self):
         return list(self.receipts.values())[-1]
+
+    def test_new_dual_oa_uid_records_to_exact_app_map_and_raw_app_id_is_held(self):
+        app_uid="223456789012345678"
+        self.actor.zalo_id=app_uid
+        settings=types.SimpleNamespace(site="meals.example.com",app_id="111111111",oa_id=OA)
+        provider=types.ModuleType("food_order_app.vptutq_events.production_oa")
+        provider.approved_settings=lambda:settings
+        provider.account_key=lambda _:ACCOUNT
+        binding=Row(name="oa-new",linked_map=self.actor.name,account_scope=d.digest(["vptutq-oa-followers-v1",settings.site,settings.app_id,settings.oa_id]),
+                    oa_uid=UID,app_uid=app_uid)
+        with mock.patch.object(self.i.oa_identity,"_binding",return_value=[binding]),mock.patch.dict(sys.modules,{provider.__name__:provider}),mock.patch.object(package,"production_oa",provider,create=True):
+            result=self.call()
+            self.assertEqual(result["status"],"recorded")
+            self.assertEqual(self.inv.response_state,"Attend")
+            self.assertEqual(self.latest().actor_zalo,self.actor.name)
+            denied=self.call(message_id="other",expected_uid=app_uid,from_id=app_uid,message=CODE+" VANG")
+            self.assertEqual(denied["status"],"held")
+            self.assertEqual(self.inv.response_state,"Attend")
 
     def test_exact_record_duplicate_conflict_no_raw_ids_and_before_after(self):
         self.assertEqual(self.call()["status"],"recorded")

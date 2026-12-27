@@ -1,0 +1,159 @@
+{
+ "doctype": "DocType",
+ "module": "Food Order App",
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "allow_rename": 0,
+ "name": "VPTUTQ OA Sync Run",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "field_order": [
+  "status",
+  "trigger",
+  "requested_at",
+  "started_at",
+  "finished_at",
+  "seen_count",
+  "existing_count",
+  "added_count",
+  "pending_count",
+  "skipped_count",
+  "page_count",
+  "request_count",
+  "reason",
+  "dedupe_slot",
+  "business_actor",
+  "desk_actor"
+ ],
+ "fields": [
+  {
+   "fieldname": "status",
+   "label": "Trạng thái",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "options": "Queued\nRunning\nCompleted\nPartial\nHeld\nBusy\nFailed",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "trigger",
+   "label": "Nguồn đồng bộ",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "options": "Business\nSystem Manager\nNightly",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "requested_at",
+   "label": "Thời điểm yêu cầu",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "started_at",
+   "label": "Bắt đầu",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "finished_at",
+   "label": "Kết thúc",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "seen_count",
+   "label": "Số người đã kiểm tra",
+   "fieldtype": "Int",
+   "read_only": 1,
+   "default": "0"
+  },
+  {
+   "fieldname": "existing_count",
+   "label": "Đã có",
+   "fieldtype": "Int",
+   "read_only": 1,
+   "default": "0"
+  },
+  {
+   "fieldname": "added_count",
+   "label": "Đã thêm liên kết",
+   "fieldtype": "Int",
+   "read_only": 1,
+   "default": "0",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "pending_count",
+   "label": "Chờ liên kết",
+   "fieldtype": "Int",
+   "read_only": 1,
+   "default": "0",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "skipped_count",
+   "label": "Không còn quan tâm",
+   "fieldtype": "Int",
+   "read_only": 1,
+   "default": "0"
+  },
+  {
+   "fieldname": "page_count",
+   "label": "Số trang",
+   "fieldtype": "Int",
+   "read_only": 1,
+   "default": "0"
+  },
+  {
+   "fieldname": "request_count",
+   "label": "Số lượt truy vấn OA",
+   "fieldtype": "Int",
+   "read_only": 1,
+   "default": "0"
+  },
+  {
+   "fieldname": "reason",
+   "label": "Lý do",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "dedupe_slot",
+   "label": "Khóa đồng bộ",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1,
+   "unique": 1,
+   "hidden": 1,
+   "print_hide": 1
+  },
+  {
+   "fieldname": "business_actor",
+   "label": "Quản trị yêu cầu",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Zalo User Map",
+   "hidden": 1,
+   "print_hide": 1
+  },
+  {
+   "fieldname": "desk_actor",
+   "label": "Quản trị hệ thống yêu cầu",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1,
+   "print_hide": 1
+  }
+ ],
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "report": 1
+  }
+ ]
+}

@@ -21,12 +21,12 @@
     let dialogBusy = false;
     let modalDirty = null;
     let dialogReturn = null;
-    const gets = new Set(["directory", "groups", "group_members", "group_selection",
+    const gets = new Set(["directory", "follower_sync_history", "groups", "group_members", "group_selection",
         "list_events", "event_detail", "event_edit_data", "event_guests", "event_notices", "event_audit",
         "download_invitation", "meal_agencies", "event_meal_candidates", "event_meals", "event_meal_notices", "event_notice_logs", "event_meal_notice_logs", "event_inbound_logs", "report", "personal_history", "meal_guests", "filter_options"]);
-    const posts = new Set(["save_guest_profile", "save_group", "archive_group", "selection_people",
+    const posts = new Set(["save_guest_profile", "sync_followers", "save_group", "archive_group", "selection_people",
         "create_event", "update_event", "update_basic", "respond", "create_meals", "update_meal_basic", "retry_notice", "export_report"]);
-    const mutations = new Set(["save_guest_profile","save_group","archive_group","create_event","update_event","update_basic","respond","create_meals","update_meal_basic","retry_notice"]);
+    const mutations = new Set(["save_guest_profile","sync_followers","save_group","archive_group","create_event","update_event","update_basic","respond","create_meals","update_meal_basic","retry_notice"]);
     const reportMethods = new Set(["report", "export_report", "personal_history", "meal_guests", "filter_options"]);
     const own = Object.prototype.hasOwnProperty;
     class RequestError extends Error {

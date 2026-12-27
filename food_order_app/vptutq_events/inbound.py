@@ -15,6 +15,7 @@ from frappe.utils import get_datetime,now_datetime
 
 from . import api as a
 from . import domain as d
+from . import oa_identity
 from . import event_service as events
 from .oa_contract import CODE,parse_command,ContractError
 
@@ -43,6 +44,8 @@ def accept_verified(envelope,verifier):
             return {"status":"substitute_details_required"}
         value=d.response_value(parsed["state"],data["substitute_name"],data["substitute_organization"])
     except (ContractError,d.Invalid,ValueError,TypeError,KeyError):
+        return {"status":"not_verified"}
+    if not oa_identity.legacy_allowed(external_id):
         return {"status":"not_verified"}
     actor=frappe.db.get_value("Zalo User Map",{"zalo_id":external_id,"oa_follower":1},
                               ("name","zalo_id"),as_dict=True,for_update=True)
@@ -162,8 +165,7 @@ def _accept_timed(data):
           "provider_epoch_ms":str(data["time"]) if occurred is not None else None,
           "provider_occurred_on":occurred,"fetched_on":fetched}
     # Lock the same actor map first as website response and event editing.
-    actor=frappe.db.get_value("Zalo User Map",{"name":data["expected_actor"],
-        "zalo_id":data["expected_uid"],"oa_follower":1},("name","zalo_id"),as_dict=True,for_update=True)
+    actor=oa_identity.inbound_actor(data["expected_actor"],data["expected_uid"],account=data["account_key"],oa_id=data["oa_id"])
     prior=frappe.db.get_value(TIMED_RECEIPT,{"receipt_key":key},
                              ("name","payload_digest"),as_dict=True,for_update=True)
     if prior:
@@ -182,7 +184,7 @@ def _accept_timed(data):
     def hold(reason,scope=None):
         row=a.insert(TIMED_RECEIPT,base|{"evaluated_on":now_datetime(),"status":"Held","reason":reason}|(scope or {}))
         return {"status":"held","reason":reason,"receipt_id":row.name}
-    if (not actor or actor.name!=data["expected_actor"] or actor.zalo_id!=data["expected_uid"] or
+    if (not actor or actor.name!=data["expected_actor"] or
             type(data["src"]) is not int or data["src"]!=1 or data["from_id"]!=data["expected_uid"] or
             data["to_id"]!=data["oa_id"]):
         return hold("invalid_direction")

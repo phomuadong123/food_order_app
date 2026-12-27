@@ -1,0 +1,117 @@
+{
+ "doctype": "DocType",
+ "module": "Food Order App",
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "allow_rename": 0,
+ "name": "VPTUTQ OA Follower",
+ "sort_field": "sequence",
+ "sort_order": "ASC",
+ "title_field": "display_name",
+ "field_order": [
+  "sequence",
+  "display_name",
+  "state",
+  "observed_at",
+  "hold_reason",
+  "linked_map",
+  "observation_key",
+  "account_scope",
+  "oa_uid",
+  "app_uid"
+ ],
+ "fields": [
+  {
+   "fieldname": "sequence",
+   "label": "Thứ tự bổ sung",
+   "fieldtype": "Int",
+   "read_only": 1,
+   "unique": 1,
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "display_name",
+   "label": "Tên hiển thị",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "state",
+   "label": "Liên kết",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "options": "Linked\nPending\nHistorical",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "observed_at",
+   "label": "Thời điểm ghi nhận",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "hold_reason",
+   "label": "Lý do chờ liên kết",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "options": "\napp_identity_missing\nidentity_namespaces_distinct\nexisting_identity_preserved\nlegacy_identity_confirmed\nlegacy_identity_conflict"
+  },
+  {
+   "fieldname": "linked_map",
+   "label": "Hồ sơ đã xác minh",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Zalo User Map",
+   "hidden": 1,
+   "print_hide": 1
+  },
+  {
+   "fieldname": "observation_key",
+   "label": "Khóa đối soát",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1,
+   "unique": 1,
+   "hidden": 1,
+   "print_hide": 1
+  },
+  {
+   "fieldname": "account_scope",
+   "label": "Phạm vi OA",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1,
+   "hidden": 1,
+   "print_hide": 1
+  },
+  {
+   "fieldname": "oa_uid",
+   "label": "Định danh OA",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1,
+   "hidden": 1,
+   "print_hide": 1
+  },
+  {
+   "fieldname": "app_uid",
+   "label": "Định danh ứng dụng",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1,
+   "print_hide": 1
+  }
+ ],
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "report": 1
+  }
+ ]
+}

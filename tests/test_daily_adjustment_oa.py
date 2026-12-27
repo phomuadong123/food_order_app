@@ -37,7 +37,9 @@ class Notices(unittest.TestCase):
                          get_system_timezone=lambda:"UTC", now=lambda:"2026-12-27 12:34:56")
         self.policy = mod("release_policy", production_origin=Mock(return_value="https://meals.gxl-unit.com"),
                           isolated_demo=Mock(return_value=False))
+        self.raw_guard=mod("food_order_app.vptutq_events.oa_identity",legacy_allowed=Mock(return_value=True))
         pm = patch.dict(sys.modules, {"frappe":self.fp, "frappe.utils":self.utils,
+            "food_order_app.vptutq_events.oa_identity":self.raw_guard,
             "food_order_app.release_policy":self.policy, "food_order_app.lunch_extensions.feature_flags":
             mod("flags", require_lunch_extensions_enabled=Mock())})
         pm.start(); self.addCleanup(pm.stop)
@@ -148,6 +150,12 @@ class Notices(unittest.TestCase):
         self.fp.get_all.return_value=[]
         with self.assertRaises(self.sender.DeliveryRejected): self.sender.send_zalo_message("synthetic","text")
         self.assertEqual(self.sent.call_count,2)
+
+    def test_new_dual_identity_blocks_raw_daily_sender(self):
+        self.raw_guard.legacy_allowed.return_value=False
+        with self.assertRaises(self.sender.DeliveryRejected):
+            self.sender.send_zalo_message("dual-new","test")
+        self.sent.assert_not_called()
 
     def test_modes_fail_closed(self):
         self.assertEqual(self.notify._transport_mode(),"zalo")

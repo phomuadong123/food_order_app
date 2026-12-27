@@ -14,6 +14,9 @@ class DeliveryUnknown(Exception):
 
 def send_zalo_message(zalo_id, message_text, *, timeout=15):
     """Send using the site's existing OA configuration and Payment's payload."""
+    from food_order_app.vptutq_events.oa_identity import legacy_allowed
+    if not legacy_allowed(zalo_id):
+        raise DeliveryRejected("verified event identity requires scoped OA transport")
     configs = frappe.get_all("Zalo Config", fields=["access_token", "need_relogin"], limit=2)
     if len(configs) != 1 or configs[0].get("need_relogin"):
         raise DeliveryRejected("OA configuration missing, ambiguous or needs authorization")
