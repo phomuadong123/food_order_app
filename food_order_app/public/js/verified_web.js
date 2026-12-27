@@ -9,7 +9,7 @@ window.foodOrderWebsiteCall = function (options, scope) {
         "food_order_app.payment.preview_payment_request", "food_order_app.payment.read_payment_preview",
         "food_order_app.payment.create_payment_request", "food_order_app.payment.approve_payment_request"]);
     const write = writes.has(method);
-    if (!/^(food_order_app\.api\.(vote|cancel_vote|get_user_activation_status|get_order_status|get_my_session_transactions|get_session_votes)|food_order_app\.payment\.(check_zalo_admin|get_payment_requests|preview_payment_request|read_payment_preview|create_payment_request|approve_payment_request))$/.test(method)) {
+    if (!/^(food_order_app\.api\.(vote|cancel_vote|get_user_activation_status|get_order_status|get_my_session_transactions|get_session_votes|get_support_group_info)|food_order_app\.payment\.(check_zalo_admin|get_payment_requests|preview_payment_request|read_payment_preview|create_payment_request|approve_payment_request))$/.test(method)) {
         return frappe.call(options);
     }
     const input = { ...(options.args || {}) };

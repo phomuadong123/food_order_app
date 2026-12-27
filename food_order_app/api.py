@@ -6,6 +6,7 @@ import requests
 import traceback
 
 from food_order_app.release_policy import production_origin, strict_web_enabled
+from food_order_app.public_gateway import enabled as public_guard_enabled, require_private_service
 from frappe.utils import now, now_datetime, add_days, getdate, get_datetime, get_url
 from datetime import datetime, timedelta
 
@@ -906,11 +907,17 @@ def get_user_activation_status(zalo_id=None, session=None):
         return {"success": False, "message": "Internal error"}
 
 @frappe.whitelist(allow_guest=True)
-def get_support_group_info():
+def get_support_group_info(session=None, zalo_id=None):
+    public = public_guard_enabled()
+    if public:
+        # Inactive verified daily users need the existing support guidance;
+        # never expose a group link based on a raw ID or unverified session.
+        from food_order_app.verified_web import derive_id
+        derive_id("daily", session, zalo_id, allow_inactive=True)
     try:
         row = frappe.get_all(
             "Zalo Group",
-            fields=["group_id", "group_link", "modified"],
+            fields=["group_link"] if public else ["group_id", "group_link", "modified"],
             order_by="modified desc",
             limit=1
         )
@@ -918,6 +925,14 @@ def get_support_group_info():
         if not row:
             return {"success": True, "data": None}
 
+        if public:
+            # Return only a normal HTTPS Zalo group invite, never internal
+            # group/provider IDs, metadata or an arbitrary navigable URL.
+            import re
+            link = str(row[0].get("group_link") or "").strip()
+            if not re.fullmatch(r"https://zalo\.me/g/[A-Za-z0-9_-]{1,128}", link):
+                return {"success": True, "data": None}
+            return {"success": True, "data": {"group_link": link}}
         return {"success": True, "data": row[0]}
     except Exception:
         error = traceback.format_exc()
@@ -1672,6 +1687,7 @@ def send_zalo_vote_link_group(message):
 
 @frappe.whitelist(allow_guest=True)
 def check_and_renew_sessions():
+    require_private_service("scheduler")
     try:
         
         today_date = add_days(getdate(), 1)
@@ -1807,6 +1823,7 @@ def remind_vote_today():
     Gửi tin nhắc lúc 7h sáng: 
     Đã có X người chọn món rồi, đừng quên bình chọn nhé!
     """
+    require_private_service("scheduler")
     try:
         today_date = getdate()
 
@@ -1848,6 +1865,7 @@ def remind_vote_today():
 
 @frappe.whitelist(allow_guest=True)
 def remind_close_session():
+    require_private_service("scheduler")
     try:
         today_date = getdate()
 
@@ -1894,6 +1912,7 @@ def remind_close_session():
 # =========================
 @frappe.whitelist(allow_guest=True)
 def get_zalo_groups():
+    require_private_service("works")
     try:
         endpoint = "https://openapi.zalo.me/v3.0/oa/group/getgroupsofoa"
 
@@ -1911,6 +1930,7 @@ def get_zalo_groups():
     
 @frappe.whitelist(allow_guest=True)
 def get_zalo_group_messages(group_id, offset=0, count=50):
+    require_private_service("works")
     try:
         endpoint = "https://openapi.zalo.me/v3.0/oa/group/conversation"
 
@@ -2061,6 +2081,7 @@ def send_zalo_group_message_works(group_id, text):
     """
     Gửi tin nhắn vào nhóm Zalo qua proxy (chỉ dùng cho Works)
     """
+    require_private_service("works")
     try:
         endpoint = "https://openapi.zalo.me/v3.0/oa/group/message"
 

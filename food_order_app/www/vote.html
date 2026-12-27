@@ -19,7 +19,7 @@
 <link rel="stylesheet" href="/assets/food_order_app/css/vptutq_theme.css?v=10">
 <meta name="referrer" content="{{ 'same-origin' if native_payment_handoff and verified_web and not presentation else 'no-referrer' }}">
 <meta id="food-order-website-session" data-verified="{{ 1 if verified_web else 0 }}">
-<script src="/assets/food_order_app/js/verified_web.js?v=3"></script>
+<script src="/assets/food_order_app/js/verified_web.js?v=4"></script>
 {% endblock %}
 
 {% block page_content %}
@@ -274,16 +274,21 @@ function formatVoteHistoryDescription(value) {
             messageEl.textContent = defaultText;
 
             try {
-                const res = await frappe.call({
-                    method: "food_order_app.api.get_support_group_info"
-                });
+                const res = verifiedWeb
+                    ? await scopedVoteCall("get_support_group_info", {session})
+                    : await frappe.call({method: "food_order_app.api.get_support_group_info"});
 
                 const payload = res && res.message ? res.message : null;
                 const data = payload && payload.success ? payload.data : null;
-                const groupLink = data && data.group_link ? String(data.group_link).trim() : "";
+                const groupLink = typeof data?.group_link === "string" ? data.group_link.trim() : "";
 
-                if (groupLink) {
-                    messageEl.innerHTML = `${defaultText}: <a href="${escapeHtml(groupLink)}" target="_blank" rel="noopener noreferrer">${escapeHtml(groupLink)}</a>`;
+                if (/^https:\/\/zalo\.me\/g\/[A-Za-z0-9_-]{1,128}$/.test(groupLink)) {
+                    const link = document.createElement("a");
+                    link.href = groupLink;
+                    link.target = "_blank";
+                    link.rel = "noopener noreferrer";
+                    link.textContent = "Tham gia nhóm Zalo";
+                    messageEl.append(": ", link);
                 }
             } catch (error) {
                 if (!isPresentation) console.error("updateInactiveSupportText error");

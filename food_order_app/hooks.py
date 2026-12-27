@@ -244,6 +244,7 @@ get_website_user_home_page = "food_order_app.dashboard_web.guest_dashboard_home"
 # Request Events
 # ----------------
 before_request = [
+    "food_order_app.public_gateway.guard_request",
     "food_order_app.lunch_extensions.feature_flags.disable_vote_page_cache",
     "food_order_app.dashboard_web.disable_dashboard_page_cache",
     "food_order_app.demo_access.check_request",
