@@ -1,13 +1,16 @@
 """Persist adjustment notifications and deliver them after commit."""
 
 import json
-from urllib.parse import quote
+import os
+from urllib.parse import quote, urlsplit
 
 import frappe
-from frappe.utils import format_datetime, get_url, getdate, now
+from frappe.utils import now
 
 from food_order_app.lunch_extensions.feature_flags import require_lunch_extensions_enabled
-from food_order_app.payment import send_zalo_message
+from food_order_app.lunch_extensions.message_builder import display_date, render_message
+from food_order_app.lunch_extensions.zalo_sender import DeliveryRejected, DeliveryUnknown, send_zalo_message
+from food_order_app.release_policy import production_origin
 
 
 def _transport_mode():
@@ -19,9 +22,17 @@ def _transport_mode():
     missing/unknown value remains safely mocked.
     """
 
-    from food_order_app.release_policy import isolated_demo, production_origin, strict_web_enabled
+    from food_order_app.release_policy import isolated_demo
 
-    if isolated_demo() or (strict_web_enabled() and not production_origin()):
+    origin = production_origin()
+    host = (urlsplit(origin).hostname or "").lower().rstrip(".") if origin else ""
+    local_scope = (
+        any(frappe.conf.get(key) for key in ("vptutq_local_acceptance_enabled", "vptutq_production_staging", "vptutq_disposable_test_scope", "vptutq_qa_site"))
+        or getattr(getattr(frappe, "flags", None), "in_test", False)
+        or any(os.environ.get(key, "") not in ("", "0") for key in
+               ("VPTUTQ_COMBINED_TEST_SCOPE", "VPTUTQ_TEST_SCOPE", "VPTUTQ_QA_SCOPE"))
+    )
+    if local_scope or isolated_demo() or not host or host.endswith((".localhost", ".local", ".test", ".example", ".invalid", ".internal")):
         return "mock"
     mode = str(frappe.conf.get("lunch_extensions_notification_transport") or "mock").strip().lower()
     return "zalo" if mode == "zalo" else "mock"
@@ -34,9 +45,9 @@ def _request_context(request):
         """
         SELECT request.name, request.request_type, request.status, request.quantity,
                request.reason, request.requested_at, request.processed_at,
-               request.rejection_reason, request.operation_result, request.session,
+               request.rejection_reason, request.source, request.session, request.target_zalo_user,
                requester.full_name AS requester_name, requester.real_name AS requester_real_name,
-               session.date AS meal_date,
+               session.date AS meal_date, session.session_name,
                COALESCE(
                    NULLIF(processor_zalo.full_name, ''),
                    NULLIF(processor_zalo.real_name, ''),
@@ -59,108 +70,39 @@ def _request_context(request):
 
 
 def _vote_url(session):
-    """Mirror the legacy payment notification's deep-link pattern safely."""
-
-    return f"{get_url().rstrip('/')}/api/method/food_order_app.api.start_vote?session={quote(session or '')}"
-
-
-def _request_label(request_type):
-    return "bổ sung suất ăn" if request_type == "Supplement" else "hủy suất ăn"
+    """Use only the configured VPTUTQ OAuth origin; mock rows may carry a relative URL."""
+    return (production_origin() or "") + "/api/method/food_order_app.api.start_vote?session=" + quote(session or "", safe="")
 
 
-def _status_label(status):
-    return {"Pending": "Chờ duyệt", "Approved": "Đã duyệt", "Rejected": "Đã từ chối"}.get(status, status)
+def _undo_context(name, request):
+    rows = frappe.db.sql(
+        """SELECT u.original_status, u.reason, u.creation AS created_at,
+                  COALESCE(NULLIF(m.full_name,''), NULLIF(m.real_name,'')) AS actor_name
+             FROM `tabLunch Adjustment Undo` u
+             LEFT JOIN `tabZalo User Map` m ON m.name = u.actor_zalo_user
+            WHERE u.name = %s AND u.adjustment_request = %s""",
+        (name, request), as_dict=True,
+    )
+    if not rows:
+        frappe.throw("Không tìm thấy thông tin hoàn tác cho yêu cầu này.")
+    return rows[0]
 
 
-def _display_meal_date(value):
-    """Format an extension meal day without changing its database value."""
-
-    if not value:
-        return ""
-    try:
-        return getdate(value).strftime("%d/%m/%Y")
-    except (TypeError, ValueError):
-        return str(value)
-
-
-def _message_payload(*, event, request, payload):
-    """Build readable Vietnamese message content from the authoritative request."""
-
+def _message_payload(*, event, request, payload, recipient_zalo_user):
     context = _request_context(request)
     data = dict(payload or {})
-    requester = context.requester_real_name or context.requester_name or "Người dùng"
-    meal_date = _display_meal_date(context.meal_date)
-    action = _request_label(context.request_type)
     vote_url = _vote_url(context.session)
-    requested_at = format_datetime(context.requested_at, "dd/MM/yyyy HH:mm") if context.requested_at else ""
-    processed_at = format_datetime(context.processed_at, "dd/MM/yyyy HH:mm") if context.processed_at else ""
-
-    lines = []
-    if event in ("lunch_adjustment_undone", "lunch_adjustment_pending_reopened"):
-        delta = data.get("wallet_delta", 0)
-        lines = [
-            f"Đã hoàn tác xử lý {action}.",
-            f"Ngày ăn: {meal_date}",
-            f"Số suất: {context.quantity or 0}",
-        ]
-        if delta:
-            lines.append(f"{'Hoàn vào ví' if delta > 0 else 'Trừ ví'}: {abs(delta):,.0f} VNĐ")
-        if context.status == "Pending":
-            lines.append("Trạng thái: Chờ duyệt")
-        lines.extend([f"Lý do: {data['reason']}", f"Mở Vote: {vote_url}"])
-    elif event.startswith("lunch_adjustment_pending"):
-        lines = [
-            f"Yêu cầu {action} mới.",
-            f"Người yêu cầu: {requester}",
-            f"Ngày ăn: {meal_date}",
-            f"Số suất: {context.quantity or 0}",
-        ]
-        if context.request_type == "Cancellation" and context.reason:
-            lines.append(f"Lý do: {context.reason}")
-        if requested_at:
-            lines.append(f"Thời gian yêu cầu: {requested_at}")
-        lines.append(f"Mở Vote để xử lý: {vote_url}")
-    elif context.status == "Approved":
-        lines = [
-            f"Yêu cầu {action} của bạn đã được duyệt.",
-            f"Ngày ăn: {meal_date}",
-            f"Số suất xử lý: {context.quantity or 0}",
-        ]
-        if context.processor_name:
-            lines.append(f"Người xử lý: {context.processor_name}")
-        if processed_at:
-            lines.append(f"Thời gian xử lý: {processed_at}")
-        lines.append(f"Xem lại trên Vote: {vote_url}")
-    elif context.status == "Rejected":
-        lines = [
-            f"Yêu cầu {action} của bạn đã bị từ chối.",
-            f"Ngày ăn: {meal_date}",
-            f"Số suất yêu cầu: {context.quantity or 0}",
-        ]
-        if context.rejection_reason:
-            lines.append(f"Lý do từ chối: {context.rejection_reason}")
-        if context.processor_name:
-            lines.append(f"Người xử lý: {context.processor_name}")
-        if processed_at:
-            lines.append(f"Thời gian xử lý: {processed_at}")
-        lines.append(f"Xem lại trên Vote: {vote_url}")
-
+    undo = _undo_context(data.get("undo"), request) if event in {
+        "lunch_adjustment_undone", "lunch_adjustment_manager_undone", "lunch_adjustment_pending_reopened"
+    } else None
     data.update(
-        {
-            "request": context.name,
-            "session": context.session,
-            "request_type": context.request_type,
-            "request_status": context.status,
-            "requester_name": requester,
-            "meal_date": meal_date,
-            "quantity": int(context.quantity or 0),
-            "requested_at": str(context.requested_at or ""),
-            "processed_at": str(context.processed_at or ""),
-            "processor_name": context.processor_name or "",
-            "rejection_reason": context.rejection_reason or "",
-            "vote_url": vote_url,
-            "message": "\n".join(lines),
-        }
+        request=context.name, session=context.session, request_type=context.request_type,
+        request_status=context.status, requester_name=context.requester_real_name or context.requester_name or "Người dùng",
+        quantity=int(context.quantity or 0), meal_date=display_date(context.meal_date),
+        requested_at=str(context.requested_at or ""), processed_at=str(context.processed_at or ""),
+        processor_name=context.processor_name or "", rejection_reason=context.rejection_reason or "",
+        vote_url=vote_url, daily_notice_version=1,
+        message=render_message(context, event=event, recipient=recipient_zalo_user, vote_url=vote_url, undo=undo),
     )
     return data
 
@@ -174,7 +116,7 @@ def enqueue_mock_notification(
     recipient_role=None,
     dedupe_key=None,
 ):
-    """Persist a deduplicated local outbox event; never deliver externally.
+    """Persist one deduplicated daily event. External delivery is after commit only.
 
     A role target is resolved later from server-side roles/identity mappings,
     not from a client-provided Zalo ID. This lets pending user requests notify
@@ -195,7 +137,7 @@ def enqueue_mock_notification(
     if existing:
         return frappe.get_doc("Lunch Adjustment Notification", existing)
 
-    payload = _message_payload(event=event, request=request, payload=payload)
+    payload = _message_payload(event=event, request=request, payload=payload, recipient_zalo_user=recipient_zalo_user)
     mode = _transport_mode()
     document = frappe.get_doc(
         {
@@ -237,47 +179,79 @@ def _recipient_is_deliverable(notification):
 
     rows = frappe.db.sql(
         """
-        SELECT map.zalo_id
+        SELECT map.zalo_id, map.roles
         FROM `tabZalo User Map` map
         WHERE map.name = %s AND map.is_active = 1
+          AND NOT EXISTS (
+              SELECT 1 FROM `tabZalo User Map` other_map
+               WHERE other_map.is_active = 1 AND other_map.name != map.name
+                 AND TRIM(other_map.zalo_id) = TRIM(map.zalo_id)
+          )
+        FOR UPDATE
         """,
         (notification.recipient_zalo_user,),
         as_dict=True,
     )
-    if not rows or not rows[0].zalo_id:
+    if not rows or not (rows[0].zalo_id or "").strip():
         return None
-    if notification.event.startswith("lunch_adjustment_pending"):
-        if notification.recipient_zalo_user not in active_manager_recipients():
+    if notification.event.startswith(("lunch_adjustment_pending", "lunch_adjustment_manager_")):
+        if (rows[0].roles or "").strip() not in {"Admin", "Quản trị bếp"}:
             return None
-    return rows[0].zalo_id
+    return rows[0].zalo_id.strip()
 
 
 def deliver_outbox_notification(notification):
-    """Deliver through the existing Zalo OA sender after commit."""
+    """Claim once, then deliver outside the committed business transaction.
+
+    A durable claim uses the existing Failed state: if a worker dies after
+    sending, another worker must not blindly retry an ambiguous outcome.
+    """
+    rows = frappe.db.sql(
+        "SELECT status FROM `tabLunch Adjustment Notification` WHERE name = %s FOR UPDATE",
+        (notification,), as_dict=True,
+    )
+    if not rows or rows[0].status != "Queued" or _transport_mode() != "zalo":
+        return {"delivered": False, "reason": "not queued for Zalo"}
+    document = frappe.get_doc("Lunch Adjustment Notification", notification)
+    try:
+        payload = json.loads(document.payload or "{}")
+        if payload.get("daily_notice_version") != 1:
+            return {"delivered": False, "reason": "historical notice: manual review"}
+        recipient = _recipient_is_deliverable(document)
+        if not recipient or not payload.get("session") or not payload.get("message") or payload.get("vote_url") != _vote_url(payload["session"]):
+            payload["delivery"] = {"outcome": "rejected", "reason": "recipient, message or origin unavailable", "attempted": False}
+            frappe.db.set_value("Lunch Adjustment Notification", notification,
+                                {"status": "Failed", "payload": json.dumps(payload, ensure_ascii=False)}, update_modified=False)
+            frappe.db.commit()
+            return {"delivered": False, "reason": "recipient unavailable"}
+        payload["delivery"] = {"outcome": "unknown", "reason": "worker claimed notice", "claimed_at": str(now())}
+        frappe.db.set_value("Lunch Adjustment Notification", notification,
+                            {"status": "Failed", "payload": json.dumps(payload, ensure_ascii=False)}, update_modified=False)
+        frappe.db.commit()
+    except Exception:
+        frappe.db.rollback()
+        frappe.log_error(title="Lunch extension Zalo notification delivery", message="Could not claim notification before sending.")
+        return {"delivered": False, "reason": "claim failed"}
 
     try:
-        document = frappe.get_doc("Lunch Adjustment Notification", notification)
-        if document.status != "Queued" or _transport_mode() != "zalo":
-            return {"delivered": False, "reason": "not queued for Zalo"}
-        recipient_zalo_id = _recipient_is_deliverable(document)
-        payload = json.loads(document.payload or "{}")
-        if not recipient_zalo_id or not payload.get("message"):
-            document.db_set("status", "Failed", update_modified=False)
-            return {"delivered": False, "reason": "recipient unavailable"}
-
-        result = send_zalo_message(recipient_zalo_id, payload["message"], timeout=15)
-        delivered = isinstance(result, dict) and (
-            result.get("error") in (0, "0") or result.get("success") is True
-        )
-        document.db_set("status", "Delivered" if delivered else "Failed", update_modified=False)
-        return {"delivered": delivered}
+        response = send_zalo_message(recipient, payload["message"], timeout=15)
+        # Historical enum Delivered means OA accepted the submission, not that a person received/read it.
+        outcome, reason, status = "oa_accepted", "provider accepted submission; receipt not verified", "Delivered"
+        receipt = response.get("data")
+        if isinstance(receipt, dict) and isinstance(receipt.get("message_id"), str):
+            payload["delivery"]["provider_message_id"] = receipt["message_id"]
+    except DeliveryRejected as exc:
+        outcome, reason, status = "rejected", str(exc), "Failed"
+    except DeliveryUnknown as exc:
+        outcome, reason, status = "unknown", str(exc), "Failed"
     except Exception:
-        frappe.log_error(frappe.get_traceback(), "Lunch extension Zalo notification delivery")
-        try:
-            frappe.db.set_value("Lunch Adjustment Notification", notification, "status", "Failed", update_modified=False)
-        except Exception:
-            pass
-        return {"delivered": False, "reason": "transport error"}
+        outcome, reason, status = "unknown", "unexpected transport error", "Failed"
+    payload["delivery"].update(outcome=outcome, reason=reason, verified_delivery=False, finished_at=str(now()))
+    frappe.db.set_value("Lunch Adjustment Notification", notification,
+                        {"status": status, "payload": json.dumps(payload, ensure_ascii=False)}, update_modified=False)
+    if outcome != "oa_accepted":
+        frappe.log_error(title="Lunch extension Zalo notification delivery", message=f"Delivery outcome: {outcome}; {reason}")
+    return {"accepted": outcome == "oa_accepted", "delivered": False, "outcome": outcome}
 
 
 def active_manager_recipients():
@@ -296,12 +270,28 @@ def active_manager_recipients():
     return [row.zalo_user for row in rows]
 
 
-def enqueue_kitchen_manager_notification(*, event, request, payload, dedupe_prefix=None):
-    """Create one mocked message per currently eligible manager.
+def _daily_manager_recipients():
+    """Return active Admin/Kitchen recipients from the authoritative map role."""
 
-    This intentionally models the recipient-selection discipline of the legacy
-    payment flow without inheriting its URL-role authorization or sending a
-    real Zalo message in QA.
+    rows = frappe.db.sql(
+        """
+        SELECT map.name AS zalo_user
+        FROM `tabZalo User Map` map
+        WHERE map.is_active = 1
+          AND TRIM(map.roles) IN ('Admin', 'Quản trị bếp')
+          AND NULLIF(TRIM(map.zalo_id), '') IS NOT NULL
+        ORDER BY map.name ASC
+        """,
+        as_dict=True,
+    )
+    return [row.zalo_user for row in rows]
+
+
+def enqueue_kitchen_manager_notification(*, event, request, payload, dedupe_prefix=None, exclude_recipients=()):
+    """Create one outbox message per currently eligible manager.
+
+    Delivery follows the configured transport; eligibility is checked again
+    before sending.
     """
 
     return [
@@ -312,5 +302,6 @@ def enqueue_kitchen_manager_notification(*, event, request, payload, dedupe_pref
             payload=payload,
             dedupe_key=f"{dedupe_prefix or request}:{event}:Zalo User:{recipient}",
         )
-        for recipient in active_manager_recipients()
+        for recipient in _daily_manager_recipients()
+        if recipient not in exclude_recipients
     ]

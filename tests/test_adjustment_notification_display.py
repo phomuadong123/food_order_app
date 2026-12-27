@@ -41,22 +41,18 @@ class AdjustmentPresentationContracts(unittest.TestCase):
         self.assertEqual(args,("synthetic-request",))
 
     def test_approved_and_rejected_message_uses_only_server_display_name_and_omits_absent_name(self):
-        context = SimpleNamespace(name="synthetic-request", session="synthetic-meal", requester_real_name="QA A",
-            requester_name="QA", meal_date="2026-04-07", request_type="Supplement", status="Approved", quantity=2,
-            requested_at="T1", processed_at="T2", processor_name="Nguyễn Kiểm Thử", rejection_reason="Hết món")
-        render = functions("lunch_extensions/notifications.py", {"_message_payload", "_request_label"}, {
-            "_request_context": Mock(return_value=context), "_display_meal_date": lambda _: "07/04/2026",
-            "_vote_url": lambda _: "[liên kết giả lập]", "format_datetime": lambda value, _: value,
-        })["_message_payload"]
-        for status in ("Approved", "Rejected"):
-            context.status = status
-            context.processor_name = "Nguyễn Kiểm Thử"
-            message = render(event=f"lunch_adjustment_{status.lower()}", request=context.name,
-                             payload={"processor_name":"client-claim"})
-            self.assertIn("Người xử lý: Nguyễn Kiểm Thử",message["message"])
-            self.assertNotIn("client-claim",message["message"])
-            self.assertEqual(message["processor_name"],context.processor_name)
-            self.assertNotIn("synthetic-request", message["message"])
-            context.processor_name = None
-            hidden = render(event=f"lunch_adjustment_{status.lower()}", request=context.name,payload={})
-            self.assertNotIn("Người xử lý:",hidden["message"])
+        row = SimpleNamespace(target_zalo_user="test", requester_real_name="Ngọc An", requester_name="An",
+            source="User Request", request_type="Supplement", session_name="Bữa trưa", meal_date="2026-04-07",
+            status="Approved", processed_at=None, processor_name="Nguyễn Kiểm Thử", reason="", rejection_reason="Hết món")
+        render = functions("lunch_extensions/message_builder.py", {"render_message"}, {
+            "_meal_label": lambda *args: "bữa ăn trưa ngày 07/04/2026", "_when": lambda value: "",
+        })["render_message"]
+        for status, action in (("Approved", "duyệt"), ("Rejected", "từ chối")):
+            row.status = status
+            row.processor_name = "Nguyễn Kiểm Thử"
+            message = render(row, event=f"lunch_adjustment_{status.lower()}", recipient="test", vote_url="/vote")
+            self.assertIn("đã được Nguyễn Kiểm Thử " + action, message)
+            row.processor_name = None
+            hidden = render(row, event=f"lunch_adjustment_{status.lower()}", recipient="test", vote_url="/vote")
+            self.assertNotIn("Nguyễn Kiểm Thử", hidden)
+            self.assertIn("đã được quản trị " + action, hidden)

@@ -293,6 +293,14 @@ def _write_completion_evidence(document, action, operation_result, *, actor=None
         },
         dedupe_key=f"{version}:approved:{document.target_zalo_user}" if version else None,
     )
+    if actor_zalo_user and actor_zalo_user != document.target_zalo_user:
+        enqueue_mock_notification(
+            event="lunch_adjustment_manager_approved",
+            request=document.name,
+            recipient_zalo_user=actor_zalo_user,
+            payload={},
+            dedupe_key=f"{version or document.name}:manager-approved:{actor_zalo_user}",
+        )
 
 
 def _run_supplement(document, *, actor=None, actor_zalo_user=None, after_cutoff=None):
@@ -1271,6 +1279,14 @@ def admin_decide_adjustment_request(request, decision, rejection_reason=None, de
                 payload={"request": document.name, "status": "Rejected", "reason": reason},
                 dedupe_key=f"{version}:rejected:{document.target_zalo_user}" if version else None,
             )
+            if manager.zalo_user != document.target_zalo_user:
+                enqueue_mock_notification(
+                    event="lunch_adjustment_manager_rejected",
+                    request=document.name,
+                    recipient_zalo_user=manager.zalo_user,
+                    payload={},
+                    dedupe_key=f"{version or document.name}:manager-rejected:{manager.zalo_user}",
+                )
         elif document.request_type == "Supplement":
             _run_supplement(
                 document,
