@@ -29,8 +29,15 @@ body:has(.vpt-brand, .vnpt-header-main) { background: var(--vpt-paper); color: v
 .vnpt-header-main :is(.vnpt-text-group, .text-line1, .text-line2, .vpt-brand-person),
 .vpt-brand :is(strong, span, .vpt-brand-person) { color: #fff; }
 .vnpt-header-main { flex-wrap: wrap; gap: 8px 20px; }
-.vnpt-header-main .vnpt-logo-container { min-width: 0; }
-.vnpt-header-main .vpt-brand-person { margin: 0 0 0 auto; font-weight: 600; }
+.vnpt-header-main .vnpt-logo-container { min-width: 0; max-width: 100%; }
+.vnpt-header-main .vpt-brand-person { margin: 0 0 0 auto; font-weight: 600; min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+/* Long Office headings must wrap naturally beside the optional logo. */
+.vpt-brand .vpt-brand-heading, .vnpt-header-main .vnpt-text-group { min-width: 0; max-width: 100%; }
+.vpt-brand .vpt-brand-heading :is(span, strong),
+.vnpt-header-main .vnpt-text-group :is(.text-line1, .text-line2) { white-space: normal; overflow-wrap: anywhere; }
+@media (max-width: 768px) {
+    .vnpt-header-main img.site-logo { max-width: min(52px, 22vw); height: auto; object-fit: contain; }
+}
 .vpt-vote-state { font-size: 18px; color: var(--vpt-slate); }
 .vnpt-footer-wrapper, .vpt-footer {
     position: static; inset: auto; z-index: auto; flex: none;
@@ -48,7 +55,7 @@ body:has(.vnpt-footer-wrapper) .history-card { margin-bottom: 16px; }
 }
 .vnpt-footer-wrapper .copyright, .vpt-footer .copyright {
     margin: 0; border: 0; color: inherit; font-size: 14px;
-    font-weight: 600; line-height: 1.45; opacity: 1;
+    font-weight: 600; line-height: 1.45; opacity: 1; white-space: normal; overflow-wrap: anywhere;
 }
 .vnpt-footer-wrapper .copyright + .copyright, .vpt-footer .copyright + .copyright {
     color: #465468; font-size: 13px; font-weight: 400;

@@ -23,8 +23,8 @@ HOME = "/trang-chu"
 ENTER = "/api/method/food_order_app.dashboard.enter"
 START = "/api/method/food_order_app.dashboard.start_dashboard"
 BRAND = {
-    "unit": "Văn phòng Tỉnh uỷ tỉnh Tuyên Quang", "logo": "",
-    "copyright_lines": ("© Bản quyền thuộc Văn phòng Tỉnh uỷ tỉnh Tuyên Quang", "Cung cấp bởi VNPT Tuyên Quang"),
+    "unit": "Văn phòng Tỉnh uỷ tỉnh Tuyên Quang", "logo": "", "title": "Hệ thống quản lý Bếp ăn",
+    "copyright_lines": ("Bản quyền thuộc Văn phòng Tỉnh uỷ tỉnh Tuyên Quang", "Cung cấp bởi VNPT Tuyên Quang"),
 }
 BASE_TEMPLATE = """<!doctype html><html lang="vi"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">

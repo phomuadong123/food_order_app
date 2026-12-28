@@ -6,8 +6,8 @@
     <div class="vnpt-logo-container">
         {% if brand.logo %}<img class="site-logo" src="{{ brand.logo | e }}" alt="">{% endif %}
         <div class="vnpt-text-group">
-            <div class="text-line1">{{ brand.unit }}</div>
-            <div class="text-line2">{% if presentation %}Hệ thống quản lý Bếp ăn{% else %}{{ brand.title }}{% endif %}</div>
+            <div class="text-line1">{{ brand.unit | upper }}</div>
+            <div class="text-line2">{{ brand.title | upper }}</div>
         </div>
     </div>
     <p class="vpt-brand-person" id="vpt-vote-person" hidden></p>
@@ -16,7 +16,7 @@
 {% if lunch_extensions_enabled %}
 <link rel="stylesheet" href="/assets/food_order_app/css/lunch_extensions_vote.css?v={{ frappe.utils.generate_hash(8) }}">
 {% endif %}
-<link rel="stylesheet" href="/assets/food_order_app/css/vptutq_theme.css?v=10">
+<link rel="stylesheet" href="/assets/food_order_app/css/vptutq_theme.css?v=11">
 <meta name="referrer" content="{{ 'same-origin' if native_payment_handoff and verified_web and not presentation else 'no-referrer' }}">
 <meta id="food-order-website-session" data-verified="{{ 1 if verified_web else 0 }}">
 <script src="/assets/food_order_app/js/verified_web.js?v=4"></script>

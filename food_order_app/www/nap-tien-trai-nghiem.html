@@ -3,11 +3,11 @@
 {% block navbar %}
 <link rel="stylesheet" href="/assets/food_order_app/css/legacy_wallet/vote.css">
 <link rel="stylesheet" href="/assets/food_order_app/css/legacy_wallet/payment.css">
-<link rel="stylesheet" href="/assets/food_order_app/css/vptutq_theme.css?v=9">
+<link rel="stylesheet" href="/assets/food_order_app/css/vptutq_theme.css?v=11">
 <link rel="stylesheet" href="/assets/food_order_app/css/demo_payment.css?v=4">
 <header class="vnpt-header-main">
   <div class="vnpt-logo-container"><div class="vnpt-text-group">
-    <div class="text-line1">{{ brand.unit }}</div><div class="text-line2">{{ brand.title }}</div>
+    <div class="text-line1">{{ brand.unit | upper }}</div><div class="text-line2">{{ brand.title | upper }}</div>
   </div></div>
   <p class="vpt-brand-person">Xin chào, {{ person | e }}</p>
 </header>

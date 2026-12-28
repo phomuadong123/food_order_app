@@ -22,7 +22,7 @@ def run(browser, links):
         page = context.new_page()
         page.goto(item["url"], wait_until="domcontentloaded")
         footer = page.locator(".vpt-footer, .vnpt-footer-wrapper").last
-        expect(footer).to_contain_text("© Bản quyền thuộc Văn phòng Tỉnh uỷ tỉnh Tuyên Quang")
+        expect(footer).to_contain_text("Bản quyền thuộc Văn phòng Tỉnh uỷ tỉnh Tuyên Quang")
         expect(footer).to_contain_text("Cung cấp bởi VNPT Tuyên Quang")
         if item["group"]:
             page.wait_for_url(lambda url: "/trai-nghiem" not in url)
