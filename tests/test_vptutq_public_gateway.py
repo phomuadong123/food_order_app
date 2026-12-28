@@ -114,9 +114,12 @@ class BoundaryTests(unittest.TestCase):
         self.release.production_origin.return_value = None
         self.refuse("/trang-chu")
 
-    def test_exact_customer_96_method_pairs_and_document_asset_paths(self):
-        self.assertEqual(len(self.g.GET_METHODS), 44)
-        self.assertEqual(len(self.g.POST_METHODS), 52)
+    def test_exact_customer_98_method_pairs_and_document_asset_paths(self):
+        self.assertEqual(len(self.g.GET_METHODS), 45)
+        self.assertEqual(len(self.g.POST_METHODS), 53)
+        # R66 added exactly one follower history GET and manual sync POST.
+        self.assertIn("food_order_app.vptutq_events.api.follower_sync_history", self.g.GET_METHODS)
+        self.assertIn("food_order_app.vptutq_events.api.sync_followers", self.g.POST_METHODS)
         self.assertFalse(self.g.GET_METHODS & self.g.POST_METHODS)
         for method, names in (("GET", self.g.GET_METHODS), ("POST", self.g.POST_METHODS)):
             for name in names:

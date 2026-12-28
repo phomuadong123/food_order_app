@@ -165,10 +165,10 @@ class ExistingOAuthReturn(TestCase):
     def test_existing_callback_verified_identity_in_both_old_targets(self):
         # In-process provider fixtures only. The exact existing callback still
         # consumes native state before deriving the profile and its local map.
-        fake_provider=NS(post=Mock(return_value=NS(json=lambda:{"access_token":"synthetic"})),
-                         get=Mock(return_value=NS(raise_for_status=lambda:None,
+        fake_provider=NS(post=Mock(return_value=NS(status_code=200,json=lambda:{"access_token":"synthetic"})),
+                         get=Mock(return_value=NS(status_code=200,raise_for_status=lambda:None,
                              json=lambda:{"id":ID,"name":"Synthetic","error":0})))
-        db=NS(sql=lambda *args,**kw:[{"proxy_url":""}],
+        db=NS(sql=Mock(),
               exists=lambda dt,value:"map" if dt=="Zalo User Map" else value==SESSION)
         f=NS(generate_hash=lambda **kw:"trace",log_error=Mock(),db=db)
         auth=NS(OAUTH_STATE_PREFIX="lunch-vote.",consume_vote_oauth=Mock(),establish_from_legacy_callback=Mock())
@@ -184,6 +184,7 @@ class ExistingOAuthReturn(TestCase):
             self.assertEqual(callback("synthetic-code","lunch-vote.bound"),"/payment?"+urlencode({"zalo_id":ID}))
             auth.establish_from_legacy_callback.assert_called_with(None,"map",payment=True,verified_external_id=ID)
         self.assertEqual(auth.consume_vote_oauth.call_count,2)
+        db.sql.assert_not_called()
 
 class DashboardExpiry(TestCase):
     def test_existing_dashboard_child_caps_to_earlier_verified_daily_expiry(self):

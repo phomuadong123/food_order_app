@@ -1,5 +1,4 @@
 import json
-import random
 import frappe
 import os
 import requests
@@ -291,8 +290,10 @@ def zalo_callback(code=None, state=None):
                     "code": code,
                     "grant_type": "authorization_code"
                 },
-                timeout=15
+                timeout=15, allow_redirects=False,
             )
+            if token_res.status_code != 200:
+                return {"error": "token_failed"}
             token_json = token_res.json()
 
         except Exception as e:
@@ -307,17 +308,8 @@ def zalo_callback(code=None, state=None):
             return {"error": "token_failed"}
 
         # STEP 2: GET PROFILE
-        config = frappe.db.sql("""
-            SELECT name, app_id, secret_key, refresh_token, proxy_url
-            FROM `tabZalo Config` 
-            LIMIT 1
-        """, as_dict=True)
-        
-        config = config[0]
-        proxy_url = config.get("proxy_url")
-
-        proxy_list = [p.strip() for p in proxy_url.split(",") if p.strip()]
-        random.shuffle(proxy_list)
+        # Social App authentication does not depend on the separately
+        # configured OA account. Keep the fixed direct Graph request.
 
         profile = None
         last_error = None
@@ -331,8 +323,10 @@ def zalo_callback(code=None, state=None):
                 headers={
                     "access_token": access_token
                 },
-                timeout=10
+                timeout=10, allow_redirects=False,
             )
+            if profile_res.status_code != 200:
+                return {"error": "profile_api_failed"}
 
             profile_res.raise_for_status()
             data = profile_res.json()
@@ -394,7 +388,11 @@ def zalo_callback(code=None, state=None):
                     "zalo_id": zalo_id,
                     "full_name": name,
                     "avatar": avatar,
+                    # A first login never grants business or OA authority.
+                    # Frappe otherwise defaults Select roles to its first option.
+                    "roles": "User",
                     "is_active": 0,
+                    "oa_follower": 0,
                     "created_at": now()
                 })
 
