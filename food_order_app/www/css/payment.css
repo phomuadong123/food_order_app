@@ -333,3 +333,25 @@ td {
     display: inline-block;
     line-height: 1.4;
 }
+
+/* Payment uses the Frappe body/header/page/footer shell. Keep the footer
+ * at the bottom on short pages (including activation pending), but let it
+ * follow all content on long pages. Never cover the payment controls. */
+body:has(#payment-private-page, #payment-activation-title) {
+    display: flex;
+    flex-direction: column;
+    height: auto;
+    min-height: 100vh;
+    min-height: 100dvh;
+}
+body:has(#payment-private-page, #payment-activation-title) > div:has(> .page-content-wrapper) {
+    flex: 1 0 auto;
+    min-width: 0;
+}
+body:has(#payment-private-page, #payment-activation-title) > .vnpt-header-main,
+body:has(#payment-private-page, #payment-activation-title) > .vnpt-footer-wrapper {
+    flex: 0 0 auto;
+}
+body:has(#payment-private-page, #payment-activation-title) > .vnpt-footer-wrapper {
+    margin-block-start: auto;
+}
