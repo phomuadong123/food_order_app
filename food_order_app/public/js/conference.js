@@ -98,6 +98,7 @@
             }
             throw new Error(message);
         }
+        if (Object.prototype.hasOwnProperty.call(result,"message")) window.VPTUTQTimeline?.observe(response);
         return result.message;
     }
 
@@ -236,6 +237,13 @@
             "Đã chốt": "finalized", "Hoàn thành": "completed", "Đã huỷ": "cancelled", "Bản nháp": "draft",
         }[value] || "draft";
         return el("span", { class: "vpt-state", "data-conference-state": kind }, display(value));
+    }
+
+    function conferenceSchedule(row, prominent=false) {
+        const timeline=window.VPTUTQTimeline?.create({start:row.starts_on,end:row.ends_on,
+            registration:row.status,label:"Lịch hội nghị",prominent});
+        return el("div",{class:"vpt-schedule-status"},timeline,
+            el("div",{},el("small",{},"Đăng ký: "),conferenceState(row.status)));
     }
 
     function modal(title, elements, submit, label = "Lưu") {
@@ -396,8 +404,9 @@
             results.replaceChildren(paginate(selected, page => table(
                 ["Hội nghị", "Trạng thái", "Hạn đăng ký", "Khách đã phản hồi", "Số bữa", "Thao tác"],
                 page.map(row => [el("div", { class: "vpt-row-title" },
-                    el("a", { href: row.vote_url }, row.conference_name), el("small", {}, datetime(row.starts_on))),
-                    conferenceState(row.status), datetime(row.deadline),
+                    el("a", { href: row.vote_url }, row.conference_name), el("small", {}, datetime(row.starts_on)),
+                    el("small", {}, "Đến " + datetime(row.ends_on))),
+                    conferenceSchedule(row), datetime(row.deadline),
                     `${row.replied}/${row.invited}`, row.meal_count, menu("Thao tác", copyTracking(row.tracking_url))]))));
         }
         for (const control of [search, state, start, end]) control.addEventListener("input", draw);
@@ -964,7 +973,7 @@
         const definitionList = rows => el("dl", { class: "vpt-vote-details" }, rows.filter(([, value]) => value)
             .map(([label, value]) => el("div", {}, el("dt", {}, label), el("dd", {}, value))));
         replaceConferenceSections(guest, el("h1", {}, data.conference_name),
-            conferenceState(data.status), definitionList(meta),
+            conferenceSchedule(data,true), definitionList(meta),
             details.length ? el("details", { class: "vpt-disclosure" }, el("summary", {}, "Thông tin hội nghị"),
                 definitionList(details)) : null);
         if (data.invited) registration.replaceChildren(registrationForm(data));

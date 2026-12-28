@@ -63,14 +63,15 @@ def _invites(person, *, include_count=False):
     # Only the caller's own invited, non-draft conferences; unpublished draft
     # invitations are not auto-listed on Home. Existing direct links unaffected.
     rows = frappe.db.sql("""
-        SELECT c.name,c.conference_name,c.status,c.registration_starts_on,c.deadline
+        SELECT c.name,c.conference_name,c.status,c.registration_starts_on,c.deadline,c.starts_on,c.ends_on
         FROM `tabConference Invitation` i
         INNER JOIN `tabMeal Conference` c ON c.name=i.conference
         WHERE i.zalo_user=%s AND c.status<>%s
         ORDER BY c.starts_on DESC,c.name LIMIT %s
     """, (person.name, conference_api.DRAFT, INVITE_LIMIT + 1), as_dict=True)
     items = [dict(name=row.name, title=row.conference_name, status=conference_api._state(row),
-                  deadline=str(row.deadline or "")) for row in rows[:INVITE_LIMIT]]
+                  deadline=str(row.deadline or ""),starts_on=str(getattr(row,"starts_on",None) or ""),
+                  ends_on=str(getattr(row,"ends_on",None) or "")) for row in rows[:INVITE_LIMIT]]
     return (items, len(rows) > INVITE_LIMIT) if include_count else items
 
 
@@ -100,6 +101,7 @@ def page_context():
                   # eligible active roles, alongside Phase 2 event functions.
                   session=_session() if caps["can_daily"] else None,
                   can_invites=bool(can_invites), invites=invites, invites_truncated=truncated,
+                  timeline_now=str(now_datetime()) if invites else "",
                   finance_available=caps["can_payment"] and _finance_available(),
                   dashboard_csrf=csrf, csrf_token=frappe.sessions.get_csrf_token(),
                   notice="" if caps["can_daily"] or can_invites else INACTIVE_NOTICE)

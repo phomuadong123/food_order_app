@@ -78,4 +78,4 @@ class BrandHeaders(unittest.TestCase):
         self.assertEqual(values["unit"],"Văn phòng Tỉnh uỷ tỉnh Tuyên Quang")
         self.assertEqual(values["title"],"Hệ thống quản lý Bếp ăn")
         for path in (BRAND_HEADER,*LEGACY_HEADERS):
-            self.assertIn("/assets/food_order_app/css/vptutq_theme.css?v=11",read(path))
+            self.assertIn("/assets/food_order_app/css/vptutq_theme.css?v=12",read(path))

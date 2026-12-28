@@ -129,6 +129,10 @@ class BoundaryTests(unittest.TestCase):
             for method in ("GET", "HEAD"):
                 with self.subTest(path=path, method=method):
                     self.allow(path, method)
+        timeline="/assets/food_order_app/js/vptutq_timeline.js"
+        self.assertIn(timeline,self.g.APP_STATIC)
+        self.refuse(timeline,"POST")
+        self.refuse(timeline,"GET",query=[("cmd",MENU)])
         self.f.conf[self.g.STATIC_PATHS_KEY] = [
             "/assets/frappe/dist/js/synthetic-framework-bundle.js", "/website_script.js", "/favicon.ico",
             "/files/approved-logo.svg"]

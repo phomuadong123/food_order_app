@@ -169,7 +169,7 @@
 
       <p id="vpt-home-no-result" class="vpt-home-no-result" role="status" hidden>Không tìm thấy chức năng phù hợp.</p>
       {% if has_actions or not dashboard.notice %}
-      <section class="vpt-home-section" id="vpt-home-invitations" data-home-group aria-labelledby="vpt-home-invitations-title">
+      <section class="vpt-home-section" id="vpt-home-invitations" data-home-group aria-labelledby="vpt-home-invitations-title" data-vpt-timeline-clock="{{ dashboard.timeline_now | default('') | e }}">
         <h2 class="vpt-home-section-title" id="vpt-home-invitations-title">Lời mời gần đây</h2>
         {% if dashboard.invites %}
           <p class="vpt-home-list-note">{% if dashboard.invites_truncated %}Đang hiển thị 100 lời mời gần đây.{% else %}Tối đa 100 lời mời gần đây.{% endif %}</p>
@@ -178,6 +178,10 @@
               <li class="vpt-home-brief" data-home-card>
                 <div>
                   <h3>{{ invitation.title | e }}</h3>
+                  {% if invitation.starts_on and invitation.ends_on %}
+                    <span data-vpt-timeline-slot data-start="{{ invitation.starts_on | e }}" data-end="{{ invitation.ends_on | e }}" data-registration="{{ invitation.status | e }}" data-label="Lịch hội nghị"></span>
+                    {% if invitation.starts_label and invitation.ends_label %}<p class="vpt-home-list-note">{{ invitation.starts_label | e }} – {{ invitation.ends_label | e }}</p>{% endif %}
+                  {% endif %}
                   <div class="vpt-home-invitation-meta">
                     {% if invitation.deadline_label %}<p>Hạn xác nhận: {{ invitation.deadline_label | e }}</p>{% endif %}
                     {% if invitation.status %}<span class="vpt-home-tag{% if invitation.status == 'Đang lấy ý kiến' %} vpt-home-tag-open{% endif %}">{{ invitation.status | e }}</span>{% endif %}
@@ -200,5 +204,6 @@
   </main>
   <footer class="vpt-footer"><div class="vpt-wrap">{% for line in brand.copyright_lines %}<p class="copyright">{{ line | e }}</p>{% endfor %}</div></footer>
 </div>
+<script defer src="/assets/food_order_app/js/vptutq_timeline.js?v=1"></script>
 <script defer src="/assets/food_order_app/js/vptutq_home.js?v=1"></script>
 {% endblock %}

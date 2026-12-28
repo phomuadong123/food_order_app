@@ -17,9 +17,11 @@ BASE='<!doctype html><html><head><title>{{ title }}</title></head><body>{% block
 BRAND={"unit":"Văn phòng Tỉnh ủy Tuyên Quang","logo":"","title":"Hệ thống quản lý Bếp ăn","copyright_lines":("Hệ thống quản lý Bếp ăn",)}
 class Page(HTMLParser):
     def __init__(self,markup):
-        super().__init__(convert_charrefs=True);self.forms=[];self.current=None;self.links=[];self.text=[];self.meta=[];self.feed(markup)
+        super().__init__(convert_charrefs=True);self.forms=[];self.current=None;self.links=[];self.text=[];self.meta=[];self.timelines=[];self.clocks=[];self.feed(markup)
     def handle_starttag(self,tag,attrs):
         attrs=dict(attrs)
+        if "data-vpt-timeline-slot" in attrs:self.timelines.append(attrs)
+        if "data-vpt-timeline-clock" in attrs:self.clocks.append(attrs["data-vpt-timeline-clock"])
         if tag=="form":
             assert self.current is None;self.current={"attrs":attrs,"inputs":{},"buttons":[]};self.forms.append(self.current)
         elif tag=="input" and self.current is not None:
@@ -100,6 +102,20 @@ class HomeMenuR6Tests(unittest.TestCase):
                 self.assertNotIn("Suất ăn hằng ngày và ví",p.words)
         p=self.render(model("ANON",login=True));self.check_forms(p,set())
         self.assertIn(START,{a.get("href") for a in p.links})
+    def test_home_schedule_is_separate_from_registration_and_only_own_invites(self):
+        d=model("G")
+        d["timeline_now"]="2026-12-28 07:00:00"
+        d["invites"][0].update(starts_on="2026-12-29 07:00:00",ends_on="2026-12-29 08:00:00",status="Đã chốt")
+        page=self.render(d);self.check_forms(page,{"conference"})
+        self.assertEqual(page.clocks,[d["timeline_now"]])
+        self.assertEqual(len(page.timelines),1)
+        self.assertEqual(page.timelines[0]["data-start"],d["invites"][0]["starts_on"])
+        self.assertEqual(page.timelines[0]["data-end"],d["invites"][0]["ends_on"])
+        self.assertEqual(page.timelines[0]["data-registration"],"Đã chốt")
+        self.assertIn("Đã chốt",page.words)
+        for role in ("ANON","X"):
+            self.assertEqual(self.render(model(role)).timelines,[])
+
     def test_data_is_escaped_not_a_url_or_menu(self):
         d=model("U");d["session"]["title"]='<script>malicious()</script>'
         p=self.render(d);self.check_forms(p,{"daily","payment","conference"})

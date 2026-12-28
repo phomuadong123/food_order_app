@@ -330,8 +330,12 @@ class DashboardTests(TestCase):
                 self.dashboard._destination(self.principal,{"target":target,"session_id":"DRAFT-private"})
     def test_invites_query_own_only_not_draft_and_actual_effective_status(self):
         self.frappe.db.sql.return_value=[NS(name="C1",conference_name="Họp",status="Đang lấy ý kiến",
-                                           registration_starts_on=NOW-timedelta(hours=1),deadline=NOW-timedelta(seconds=1))]
-        self.assertEqual(self.dashboard._invites(self.user)[0]["status"],"Hết hạn lấy ý kiến")
+                                           registration_starts_on=NOW-timedelta(hours=1),deadline=NOW-timedelta(seconds=1),
+                                           starts_on=NOW+timedelta(hours=1),ends_on=NOW+timedelta(hours=2))]
+        item=self.dashboard._invites(self.user)[0]
+        self.assertEqual(item["status"],"Hết hạn lấy ý kiến")
+        self.assertEqual(item["starts_on"],str(NOW+timedelta(hours=1)))
+        self.assertEqual(item["ends_on"],str(NOW+timedelta(hours=2)))
         q,args=self.frappe.db.sql.call_args.args
         self.assertIn("i.zalo_user=%s",q);self.assertIn("c.status<>%s",q)
         self.assertEqual(args,("map-a","Bản nháp",101))

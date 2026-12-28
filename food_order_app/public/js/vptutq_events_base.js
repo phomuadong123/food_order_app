@@ -149,6 +149,7 @@
                 const definite = response.status >= 400 && response.status < 500 && Boolean(known);
                 throw new RequestError(known || (response.status === 403 ? "Bạn không có quyền thực hiện thao tác này." : "Không thể tải hoặc ghi nhận thông tin. Vui lòng thử lại."), definite, response.status);
             }
+            window.VPTUTQTimeline?.observe(response);
             return result.message;
         } finally { inFlight -= 1; if(write&&mutations.has(method)) mutationInFlight-=1; }
     }
@@ -263,9 +264,12 @@
         return [code+" THAMDU",code+" VANG",code+" DUTHAY <Họ tên> | <Đơn vị>"];
     }
     function responseBadge(v) { return badge(responseNames[v] || "Chưa xác định",v==="Attend"?"ok":v==="Pending"?"pending":""); }
-    const lifecycle = {Upcoming:"Sắp diễn ra",Ongoing:"Đang diễn ra",Ended:"Đã kết thúc",Scheduled:"Sắp diễn ra",
+    const lifecycle = {Upcoming:"Chưa diễn ra",Ongoing:"Đang diễn ra",Ended:"Đã kết thúc",Scheduled:"Sắp diễn ra",
         "Sắp diễn ra":"Sắp diễn ra","Đang diễn ra":"Đang diễn ra","Đã kết thúc":"Đã kết thúc"};
-    function eventState(v) { return badge(lifecycle[v] || text(v), /Ended|kết thúc/.test(v||"")?"":/Ongoing|diễn ra/.test(v||"")?"pending":""); }
+    function eventState(v, start, end, prominent=false) {
+        return window.VPTUTQTimeline?.create({state:v,start,end,prominent}) ||
+            badge(lifecycle[v] || text(v), v==="Ongoing"?"pending":"");
+    }
     function modal(heading,body,footer,options={}) {
         current();
         if (dialogBusy) return;

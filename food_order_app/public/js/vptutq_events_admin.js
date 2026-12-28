@@ -63,7 +63,7 @@
                 const result=await U.call("list_events",{...listState,page_size:pageSize});
                 if(!U.alive(token)||epoch!==seq)return;
                 const rows=result.items.map(v=>[el("div",{},el("strong",{},v.title),el("small",{},v.event_type+" · "+v.organizer),el("small",{},v.event_code)),
-                    el("div",{},date(v.starts_on),el("small",{},"Đến "+date(v.ends_on))),eventState(v.state),U.admin?textCreator(v):null,
+                    el("div",{},date(v.starts_on),el("small",{},"Đến "+date(v.ends_on))),eventState(v.state,v.starts_on,v.ends_on),U.admin?textCreator(v):null,
                     button("Xem chi tiết",()=>nav("detail",v.id))].filter(x=>x!==null));
                 clear(area);area.append(table("Danh sách sự kiện",U.admin?["Sự kiện","Thời gian","Trạng thái","Người tạo","Thao tác"]:["Sự kiện","Thời gian","Trạng thái","Thao tác"],rows),
                     pager(result,p=>{listState.page=p;loadList();}));
@@ -450,7 +450,7 @@
                 U.admin&&d.can_edit_full?button("Chỉnh sửa sự kiện",()=>nav("edit",id),false):null,
                 U.admin&&d.can_edit_basic&&!d.can_edit_full?button("Cập nhật thông tin cơ bản",()=>editBasic(d,()=>eventDetail(id)),false):null,
                 U.admin&&d.can_edit_basic&&d.state!=="Ended"&&window.VPTUTQEventMeals?button("Tạo cơm hội nghị",()=>nav("meal-create",id),true):null);
-            const details=el("div",{},heading,el("p",{},eventState(d.state)),
+            const details=el("div",{},heading,el("div",{},eventState(d.state,d.starts_on,d.ends_on,true)),
                 deflist([["Bắt đầu",date(d.starts_on)],["Kết thúc",date(d.ends_on)],["Hạn phản hồi",date(d.effective_response_deadline)],["Địa điểm",d.venue||"—"],["Khởi tạo",date(d.creation)]]));
             const overview=()=>el("div",{},card("Thông tin sự kiện",deflist([["Đơn vị tổ chức",d.organizer],["Tóm tắt",d.summary||"—"],["Lưu ý chuẩn bị",d.preparation||"—"],["Đầu mối liên hệ",d.contact||"—"]]),
                 d.attachment?button("Tải giấy mời: "+d.attachment.name,()=>downloadInvitation(d),false):null,

@@ -223,3 +223,32 @@ body:not(:has(.vpt-vote-layout)) .vote-btn.vote-btn-secondary:not(:disabled):not
     .vpt-confirm-head, .vpt-confirm-message, .vpt-confirm-actions { padding-inline: 12px; }
     .vpt-confirm-actions > button { flex: 1 1 130px; }
 }
+
+/* Shared event/meeting schedule, independent from registration/service status. */
+.vpt-timeline { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 5px;
+    min-width: 0; max-width: 100%; vertical-align: middle; }
+.vpt-timeline-caption { color: var(--vpt-muted); font-size: 12px; font-weight: 600; }
+.vpt-timeline-badge { display: inline-flex; max-width: 100%; align-items: center; gap: 7px;
+    border-radius: 999px; padding: 5px 10px; font-size: 13px; font-weight: 700; line-height: 1.4;
+    color: #414b55; background: #edf0f2; border: 1px solid #dce1e5; overflow-wrap: anywhere; }
+.vpt-timeline-dot { display: inline-block; position: relative; flex: none; width: 8px; height: 8px;
+    background: currentColor; border-radius: 50%; }
+.vpt-timeline[data-phase="planned"] .vpt-timeline-badge { color: #6b4c0a; background: #fff6d9; border-color: #ead8a0; }
+.vpt-timeline[data-phase="soon"] .vpt-timeline-badge { color: #8a3908; background: #ffedd9; border-color: #edc59d; }
+.vpt-timeline[data-phase="ongoing"] .vpt-timeline-badge { color: #a51f2e; background: #fdecee; border-color: #f4bbc2; }
+.vpt-timeline[data-phase="ended"] .vpt-timeline-badge { color: #414b55; background: #edf0f2; border-color: #dce1e5; }
+.vpt-timeline-countdown { color: #6b4c0a; font-size: 12px; line-height: 1.55; max-width: 100%;
+    white-space: normal; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; font-weight: 650; }
+.vpt-timeline[data-phase="soon"] .vpt-timeline-countdown { color: #8a3908; }
+.vpt-timeline-countdown[hidden] { display: none !important; }
+.vpt-timeline-prominent { padding: 8px 0; gap: 7px; }
+.vpt-timeline-prominent .vpt-timeline-badge { font-size: 15px; padding: 6px 12px; }
+.vpt-timeline-prominent .vpt-timeline-countdown { background: #fff6d9; border: 1px solid #ead8a0;
+    padding: 9px 12px; border-radius: 8px; font-size: clamp(14px, 2vw, 19px); }
+.vpt-timeline-prominent[data-phase="soon"] .vpt-timeline-countdown { background: #ffedd9; border-color: #edc59d; }
+.vpt-schedule-status { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-width: 0; max-width: 100%; }
+@media (prefers-reduced-motion: no-preference) {
+    .vpt-timeline[data-phase="ongoing"] .vpt-timeline-dot::after { content: ""; position: absolute; inset: 0;
+        border-radius: 50%; background: currentColor; animation: vpt-timeline-ring 1.8s ease-out 2; }
+}
+@keyframes vpt-timeline-ring { from { transform: scale(1); opacity: .75; } to { transform: scale(2.5); opacity: 0; } }

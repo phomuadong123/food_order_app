@@ -22,9 +22,11 @@
                 const items=assignedOnly?r.items.filter(v=>v.can_service===true):r.items;
                 area.append(table("Bữa cơm hội nghị",["Bữa cơm","Thời gian / Hạn đăng ký","Địa điểm","Khách mời","Trạng thái","Thao tác"],items.map(v=>[
                     el("div",{},el("strong",{},v.title),el("small",{},v.meal_period||"")),
-                    el("div",{},date(v.meal_starts_on),el("small",{},"Hạn: "+date(v.deadline))),
+                    el("div",{},date(v.meal_starts_on),el("small",{},"Đến "+date(v.meal_ends_on)),el("small",{},"Hạn: "+date(v.deadline))),
                     el("div",{},v.venue||"—",el("small",{},places[v.venue_category]||"—")),
-                    v.invited_count===null?"—":v.invited_count,el("div",{},badge(v.state||"—"),v.ended&&v.ended_on?el("small",{},"Kết thúc: "+date(v.ended_on)):v.ended?el("small",{},"Đã qua thời điểm kết thúc"):null),
+                    v.invited_count===null?"—":v.invited_count,el("div",{class:"vpt-schedule-status"},
+                        window.VPTUTQTimeline?.create({start:v.meal_starts_on,end:v.meal_ends_on,state:v.ended?"Ended":"",registration:v.state,label:"Lịch bữa ăn"}),
+                        el("div",{},el("small",{},"Đăng ký: "),badge(v.state||"—")),v.ended&&v.ended_on?el("small",{},"Kết thúc: "+date(v.ended_on)):v.ended?el("small",{},"Đã qua thời điểm kết thúc"):null),
                     actions(button(v.can_manage?"Quản lý bữa cơm":v.can_service?"Xem phục vụ":"Xem đăng ký",()=>U.enterConference(v.conference_id)),
                     v.can_edit_basic===true&&v.basic&&Object.keys(v.basic).length?button("Cập nhật thông tin",()=>editBasic(v,()=>load(page))):null,
                     (U.admin||U.kitchen)&&v.can_view_notices===true?button("Thông báo",()=>notices(v)):null)])),

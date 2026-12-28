@@ -156,6 +156,7 @@ APP_STATIC = frozenset({
     '/assets/food_order_app/js/vptutq_events_notice_history.js',
     '/assets/food_order_app/js/vptutq_events_reports.js',
     '/assets/food_order_app/js/vptutq_home.js',
+    '/assets/food_order_app/js/vptutq_timeline.js',
     '/css/payment.css',
     '/css/vote.css',
     '/js/payment.js',

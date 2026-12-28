@@ -55,6 +55,7 @@ ASSETS = {
     "/assets/food_order_app/css/vptutq_theme.css": ROOT / "public/css/vptutq_theme.css",
     "/assets/food_order_app/css/vptutq_home.css": ROOT / "public/css/vptutq_home.css",
     "/assets/food_order_app/js/vptutq_home.js": ROOT / "public/js/vptutq_home.js",
+    "/assets/food_order_app/js/vptutq_timeline.js": ROOT / "public/js/vptutq_timeline.js",
 }
 SEC_HEADERS = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
 

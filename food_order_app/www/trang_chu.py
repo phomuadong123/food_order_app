@@ -36,7 +36,9 @@ def get_context(context):
                 **session, "date_label": _date_label(session.get("date")),
             }
         model["invites"] = [
-            {**invite, "deadline_label": _date_label(invite.get("deadline"), clock=True)}
+            {**invite, "deadline_label": _date_label(invite.get("deadline"), clock=True),
+             "starts_label": _date_label(invite.get("starts_on"), clock=True),
+             "ends_label": _date_label(invite.get("ends_on"), clock=True)}
             for invite in model.get("invites", [])
         ]
         # A verified but non-eligible account gets guidance only.
