@@ -378,14 +378,21 @@ def _apply_undo(plan, actor, original_audit, key, reason):
             ],
         },
     )
-    payload = {"reason": reason, "wallet_delta": float(plan.wallet_delta), "undo": undo.name}
+    payload = {"reason": reason, "wallet_delta": float(plan.wallet_delta), "undo": undo.name,
+               "servings_delta": plan.servings_delta, "original_status": original_status}
     enqueue_mock_notification(
         event="lunch_adjustment_undone", request=request.name, recipient_zalo_user=request.target_zalo_user,
         payload=payload, dedupe_key=f"{undo.name}:undone:{request.target_zalo_user}",
     )
+    if actor.zalo_user != request.target_zalo_user:
+        enqueue_mock_notification(
+            event="lunch_adjustment_manager_undone", request=request.name,
+            recipient_zalo_user=actor.zalo_user, payload=payload,
+            dedupe_key=f"{undo.name}:manager-undone:{actor.zalo_user}",
+        )
     if plan.reopen:
         enqueue_kitchen_manager_notification(
             event="lunch_adjustment_pending_reopened", request=request.name, payload=payload,
-            dedupe_prefix=undo.name,
+            dedupe_prefix=undo.name, exclude_recipient=actor.zalo_user,
         )
     return {"success": True, "undo": undo.name, "replayed": False, "message": "Đã hoàn tác thao tác."}
