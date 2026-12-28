@@ -174,8 +174,14 @@ def site_page(scope, path, session=None, *, allow_inactive=False):
         _redirect("/api/method/food_order_app.api." + command + query)
     if ids and ids[0] != person.zalo_id:
         _deny()
-    canonical = ({"session": session} if session else {}) | {"zalo_id": person.zalo_id}
-    destination = path + "?" + urlencode(canonical)
+    canonical = {"session": session} if session else {}
+    # Payment accepts a legacy ID only as the matching assertion above.
+    # The verified cookie is sufficient for every Payment API, so never
+    # expose that identifier in its canonical browser URL. Vote retains
+    # its existing session/ID transport.
+    if scope != "payment":
+        canonical["zalo_id"] = person.zalo_id
+    destination = path + ("?" + urlencode(canonical) if canonical else "")
     if request.args.to_dict(flat=False) != parse_qs(urlsplit(destination).query):
         _redirect(destination)
     return True

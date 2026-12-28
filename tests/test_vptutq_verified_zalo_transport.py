@@ -80,9 +80,9 @@ class VerifiedCompatibility(TestCase):
         self.req.args=ClaimFields([("session",SESSION),("zalo_id",ID),("zalo_id",ID)])
         with self.assertRaises(PermissionError):self.web["site_page"]("daily","/vote",SESSION)
         self.req.args=ClaimFields()
-        self.assertEqual(self.redirect("payment","/payment"),"/payment?"+urlencode({"zalo_id":ID}))
-        self.req.args=ClaimFields({"zalo_id":ID})
         self.assertTrue(self.web["site_page"]("payment","/payment"))
+        self.req.args=ClaimFields({"zalo_id":ID})
+        self.assertEqual(self.redirect("payment","/payment"),"/payment")
         self.native._current_session_row.side_effect=None;self.native._current_session_row.return_value=None
         self.assertEqual(self.redirect("payment","/payment"),"/api/method/food_order_app.api.payment_request")
         self.req.args=ClaimFields({"session":SESSION,"zalo_id":"foreign"})
@@ -128,7 +128,7 @@ class PaymentHandoff(TestCase):
         with patch.dict(sys.modules,self.modules):return self.handler()
     def test_direct_verified_daily_no_extra_oauth_and_back_cookie_preserved(self):
         response=self.call()
-        self.assertEqual((response.status_code,response.location),(303,"/payment?"+urlencode({"zalo_id":ID})))
+        self.assertEqual((response.status_code,response.location),(303,"/payment"))
         self.profile.assert_called_once_with("daily",SESSION,methods=("POST",),form_csrf=CSRF,return_row=True)
         self.native._new_vote_session.assert_called_once_with(None,"map",provider="Zalo payment OAuth callback",conference=True,
                   verified_external_id=ID,expires_at=self.daily.vote_expires_at)
@@ -157,7 +157,7 @@ class PaymentHandoff(TestCase):
                 self.native._new_vote_session.assert_not_called();self.auth.issue_child.assert_not_called();self.f.db.commit.assert_not_called()
     def test_foreign_dashboard_cannot_become_payment_owner(self):
         self.auth._current_row.return_value=NS(user=NS(name="foreign"))
-        self.assertEqual(self.call().location,"/payment?"+urlencode({"zalo_id":ID}))
+        self.assertEqual(self.call().location,"/payment")
         self.auth.require_post.assert_not_called();self.auth.issue_child.assert_not_called()
         self.assertEqual(self.native._new_vote_session.call_args.args,(None,"map"))
 
@@ -181,7 +181,7 @@ class ExistingOAuthReturn(TestCase):
             self.assertEqual(callback("synthetic-code","lunch-vote.bound"),"/vote?"+urlencode({"session":SESSION,"zalo_id":ID}))
             auth.establish_from_legacy_callback.assert_called_with(SESSION,"map",verified_external_id=ID)
             auth.consume_vote_oauth.return_value="payment_request"
-            self.assertEqual(callback("synthetic-code","lunch-vote.bound"),"/payment?"+urlencode({"zalo_id":ID}))
+            self.assertEqual(callback("synthetic-code","lunch-vote.bound"),"/payment")
             auth.establish_from_legacy_callback.assert_called_with(None,"map",payment=True,verified_external_id=ID)
         self.assertEqual(auth.consume_vote_oauth.call_count,2)
         db.sql.assert_not_called()

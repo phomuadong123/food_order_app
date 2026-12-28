@@ -17,6 +17,15 @@
 {% endblock %}
 
 {% block page_content %}
+{% if payment_activation_pending %}
+<main class="container" aria-labelledby="payment-activation-title">
+    <section class="payment-card">
+        <h1 id="payment-activation-title">Tài khoản đang chờ kích hoạt</h1>
+        <p>Bạn đã xác thực Zalo thành công. Vui lòng liên hệ quản trị viên để kích hoạt tài khoản trước khi sử dụng chức năng nạp tiền.</p>
+        <a class="btn btn-primary" href="/trang-chu">Về trang chủ</a>
+    </section>
+</main>
+{% else %}
 <div class="container" id="payment-private-page">
         <header class="header">
             <button class="back-button" onclick="goBack()">← Quay lại</button>
@@ -126,6 +135,7 @@
 <script src="/assets/food_order_app/js/verified_web.js?v=3"></script>
 <script src="/assets/food_order_app/js/vptutq_confirm.js?v=1"></script>
 <script id="food-order-payment-script" data-verified="{{ 1 if verified_web else 0 }}" src="/js/payment.js?v=7"></script>
+{% endif %}
 {% endblock %}
 
 {% block footer %}

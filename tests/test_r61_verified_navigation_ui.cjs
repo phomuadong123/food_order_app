@@ -9,9 +9,9 @@ const wrapper=readFileSync(path.join(app,"public/js/verified_web.js"),"utf8");
 const payment=readFileSync(path.join(app,"www/js/payment.js"),"utf8");
 const extension=readFileSync(path.join(app,"public/js/lunch_extensions_vote.js"),"utf8");
 const sample="930000000000000180";
-function runtime(verified) {
+function runtime(verified, search="?zalo_id="+sample) {
     const calls=[],legacy=[];
-    const window={location:{search:"?zalo_id="+sample},addEventListener(){}};
+    const window={location:{search},addEventListener(){}};
     const context=vm.createContext({window,URL,URLSearchParams,console,
         document:{getElementById:()=>({dataset:{verified:verified?"1":"0"}}),addEventListener(){},cookie:"lunch_vote_csrf=vote-test;lunch_payment_csrf=payment-test"},
         frappe:{call(options){legacy.push(options);return Promise.resolve({message:{success:true}})},ready(){},msgprint(){}},
@@ -45,6 +45,38 @@ test("actual strict payment wrapper forwards canonical matching assertion for ca
     assert.equal(x.calls[1].request.body.get("zalo_id"),sample);
     assert.equal(x.calls[1].request.body.get("amount"),"17000");
     assert.equal(x.calls[1].request.headers["X-Lunch-Vote-CSRF"],"payment-test");
+});
+test("clean authenticated Payment URL keeps all GET/POST operations cookie-only",async()=>{
+    const x=runtime(true,"");
+    // Exact active Payment and verified transport scripts; no provider or real fetch.
+    vm.runInContext(payment,x.context);
+    for (const [method,args,write] of [
+        ["check_zalo_admin",{},false],["get_payment_requests",{limit:20},false],
+        ["preview_payment_request",{amount:17000},true],
+        ["read_payment_preview",{preview_token:"fixture"},true],
+        ["create_payment_request",{amount:17000,preview_token:"fixture"},true],
+        ["approve_payment_request",{payment_request_id:"fixture",action:"Rejected"},true]
+    ]) {
+        await vm.runInContext("paymentCall("+JSON.stringify({method:"food_order_app.payment."+method,args})+")",x.context);
+        const request=x.calls.at(-1);
+        const url=new URL(request.url,"https://vptutq.test");
+        assert.equal(url.pathname,"/api/method/food_order_app.payment."+method);
+        assert.equal(url.searchParams.has("zalo_id"),false);
+        assert.equal(request.request.credentials,"same-origin");
+        assert.equal(request.request.cache,"no-store");
+        assert.equal(request.request.referrerPolicy,"no-referrer");
+        if(write){
+            assert.equal(request.request.method,"POST");
+            assert.equal(request.request.body.has("zalo_id"),false);
+            assert.equal(request.request.headers["X-Lunch-Vote-CSRF"],"payment-test");
+            for (const [key,value] of Object.entries(args)) assert.equal(request.request.body.get(key),String(value));
+        }else{
+            assert.equal(request.request.method,undefined);
+            for(const [key,value] of Object.entries(args)) assert.equal(url.searchParams.get(key),String(value));
+        }
+    }
+    assert.equal(x.legacy.length,0);
+    assert.equal(x.calls.length,6);
 });
 test("legacy transport remains untouched; extension has ID only on canonical navigation",async()=>{
     const x=runtime(false);

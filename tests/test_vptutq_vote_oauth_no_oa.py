@@ -75,7 +75,7 @@ class VoteOAuthWithoutOA(unittest.TestCase):
 
     def test_existing_payment_and_conference_verified_profiles(self):
         self.auth.consume_vote_oauth.return_value="payment_request"
-        self.assertEqual(self.call(),"/payment?"+urlencode({"zalo_id":ID}))
+        self.assertEqual(self.call(),"/payment")
         self.auth.establish_from_legacy_callback.assert_called_with(None,"map",payment=True,verified_external_id=ID)
         self.auth.consume_vote_oauth.return_value="conference:/conference-meal"
         self.assertEqual(self.call(PREFIX+"conference:bound"),"/conference-meal")
@@ -127,7 +127,7 @@ class VoteOAuthWithoutOA(unittest.TestCase):
                     user.insert.side_effect=native_insert
                     return user
                 self.frappe.get_doc.side_effect=create
-                target="/payment?"+urlencode({"zalo_id":ID}) if payment else "/vote?"+urlencode({"session":SESSION,"zalo_id":ID})
+                target="/payment" if payment else "/vote?"+urlencode({"session":SESSION,"zalo_id":ID})
                 self.assertEqual(self.call(),target)
                 profile=self.frappe.get_doc.call_args_list[0].args[0]
                 self.assertEqual((profile["doctype"],profile["zalo_id"],profile["roles"],profile["is_active"],profile["oa_follower"]),

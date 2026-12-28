@@ -145,7 +145,6 @@ def payment_request(session = None):
 @frappe.whitelist(allow_guest=True, methods=["POST"])
 def payment_from_vote():
     """Inherited same-tab wallet entry from an actual current daily Vote."""
-    from urllib.parse import urlencode
     from food_order_app import dashboard, dashboard_auth, verified_web
     from food_order_app.conference import access
     from food_order_app.lunch_extensions import vote_auth
@@ -201,7 +200,7 @@ def payment_from_vote():
         dashboard_auth._set_cookie("lunch_payment_token", token, httponly=True, ttl=ttl)
         dashboard_auth._set_cookie("lunch_payment_csrf", csrf, httponly=False, ttl=ttl)
 
-    return dashboard_auth._redirect("/payment?" + urlencode({"zalo_id": person.zalo_id}))
+    return dashboard_auth._redirect("/payment")
 
 
 # =========================
@@ -431,7 +430,7 @@ def zalo_callback(code=None, state=None):
 
         if state == "payment_request":
             establish_from_legacy_callback(None, user, payment=True, verified_external_id=zalo_id)
-            return access.redirect("/payment?" + urlencode({"zalo_id": zalo_id}))
+            return access.redirect("/payment")
         if not frappe.db.exists("Lunch Session", state):
             return {"error": "invalid_vote_session"}
         establish_from_legacy_callback(state, user, verified_external_id=zalo_id)
