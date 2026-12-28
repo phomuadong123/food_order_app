@@ -58,6 +58,15 @@ def _tail_hours():
 def _candidates(account,now,tail,scope=None):
     # Include formerly guest-visible withdrawn invites within the bounded
     # recent event tail only for diagnostic holds; not an eligibility grant.
+    from food_order_app import secure_oa
+    secure=secure_oa.required(getattr(frappe,"conf",{}))
+    # Unverified raw App identities cannot monopolize the bounded poll batch.
+    # The exact locked actor check still runs before any conversation GET.
+    proof="""AND (o.name IS NOT NULL OR EXISTS (
+          SELECT 1 FROM `tabVPTUTQ OA Follower` h
+          WHERE h.state='Historical' AND h.account_scope=%s
+            AND h.oa_uid=u.zalo_id AND h.app_uid=u.zalo_id))""" if secure else ""
+    params=(account,now-timedelta(hours=tail),scope)+((scope,) if secure else ())+(now,now,MAX_RECIPIENTS)
     rows=frappe.db.sql("""
         SELECT u.name,COALESCE(o.oa_uid,u.zalo_id) AS zalo_id,MIN(COALESCE(i.current_invitation_since,i.creation)) AS floor,
                c.last_polled_on
@@ -69,11 +78,12 @@ def _candidates(account,now,tail,scope=None):
           ON c.account_key=%s AND c.recipient_zalo=u.name AND c.recipient_uid_hash=SHA2(COALESCE(o.oa_uid,u.zalo_id),256)
         WHERE i.guest_visible=1 AND e.ends_on>=%s AND u.oa_follower=1 AND COALESCE(u.zalo_id,'')<>''
           AND (o.name IS NULL OR (o.account_scope=%s AND o.app_uid=u.zalo_id))
+          """+proof+"""
           AND (c.lease_until IS NULL OR c.lease_until<=%s)
           AND (c.next_poll_on IS NULL OR c.next_poll_on<=%s)
         GROUP BY u.name,COALESCE(o.oa_uid,u.zalo_id),c.last_polled_on
         ORDER BY c.last_polled_on ASC,u.name ASC LIMIT %s
-    """,(account,now-timedelta(hours=tail),scope,now,now,MAX_RECIPIENTS),as_dict=True)
+    """,params,as_dict=True)
     frappe.db.rollback()
     return rows
 

@@ -1,5 +1,6 @@
 import secrets
-from datetime import timedelta
+import re
+from datetime import datetime, timedelta
 from hashlib import sha256
 
 import frappe
@@ -56,6 +57,69 @@ def delivery_counts():
 
 def delivery_label(status):
     return {MOCKED: "Đã ghi nhận yêu cầu", FAILED: "Chưa xử lý được"}.get(status, status)
+
+
+def _notice_text(value, maximum=2000):
+    """Display-only text; native audit retains exact private message."""
+    if not isinstance(value,str):return ""
+    # No URL/capability, provider identity, secret-like field or opaque token
+    # is rendered in the business history. Ordinary content remains visible.
+    value=re.sub(r"(?:https?:)?//[^\s<>\"']+", "[\u0110\u01b0\u1eddng d\u1eabn \u0111\u00e3 \u1ea9n]", value, flags=re.I)
+    value=re.sub(r"(?i)\b(?:zalo[_ -]?id|oa[_ -]?id|message[_ -]?id|access[_ -]?token|refresh[_ -]?token|secret[_ -]?key|csrf[_ -]?token|ticket)\s*[:=]\s*[^\s,;]+",
+                 "[Th\u00f4ng tin \u0111\u00e3 \u1ea9n]",value)
+    value=re.sub(r"(?<![0-9])[0-9]{15,}(?![0-9])","[\u0110\u1ecbnh danh \u0111\u00e3 \u1ea9n]",value)
+    value=re.sub(r"(?<![A-Za-z0-9_-])[A-Za-z0-9_-]{32,}(?![A-Za-z0-9_-])","[M\u00e3 \u0111\u00e3 \u1ea9n]",value)
+    return value[:maximum]
+
+
+def public_delivery_details(data, action):
+    """Only safe real-OA history fields for the already authorized office view."""
+    from food_order_app.vptutq_events.notice_audit import site_time
+    delivery=data.get("delivery") if isinstance(data.get("delivery"),dict) else {}
+    state=delivery.get("state")
+    attempted=site_time(delivery.get("attempted_epoch_ms")) if delivery.get("attempted") is True else None
+    provider_time=site_time(delivery.get("provider_message_time"))
+    verified=state=="verified" and delivery.get("verified") is True and attempted is not None and provider_time is not None and provider_time>=attempted
+    if verified:label="\u0110\u00e3 \u0111\u1ed1i so\u00e1t g\u1eedi"
+    elif state=="acknowledged" and attempted is not None:label="OA ti\u1ebfp nh\u1eadn, ch\u01b0a \u0111\u1ed1i so\u00e1t"
+    elif state=="held" and delivery.get("attempted") is False:label="Ch\u01b0a g\u1eedi"
+    elif state=="rejected" and attempted is not None:label="B\u1ecb t\u1eeb ch\u1ed1i"
+    elif state in ("unknown","verified","acknowledged","rejected","held"):label="Ch\u01b0a x\u00e1c nh\u1eadn k\u1ebft qu\u1ea3"
+    elif action==QUEUED:label=QUEUED
+    elif action==SENDING:label=SENDING
+    elif action==UNLINKED:label=UNLINKED
+    elif action==DELIVERED:label="L\u1ecbch s\u1eed ch\u01b0a \u0111\u1ed1i so\u00e1t"
+    else:label=DELIVERY_FAILED
+    reason_key=delivery.get("reason") if isinstance(delivery.get("reason"),str) else ""
+    reason={
+        "provider_configuration_unavailable":"Ch\u01b0a c\u1ea5u h\u00ecnh d\u1ecbch v\u1ee5",
+        "provider_unconfigured":"D\u1ecbch v\u1ee5 ch\u01b0a b\u1eadt",
+        "recipient_unavailable":"Ng\u01b0\u1eddi nh\u1eadn ch\u01b0a \u0111\u1ee7 \u0111i\u1ec1u ki\u1ec7n",
+        "recipient_or_scope_changed":"Th\u00f4ng tin ho\u1eb7c quy\u1ec1n nh\u1eadn \u0111\u00e3 thay \u0111\u1ed5i",
+        "account_unverified":"Ch\u01b0a x\u00e1c minh OA",
+        "recipient_or_credential_changed":"C\u1ea5u h\u00ecnh ho\u1eb7c ng\u01b0\u1eddi nh\u1eadn \u0111\u00e3 thay \u0111\u1ed5i",
+        "provider_rejected":"OA t\u1eeb ch\u1ed1i y\u00eau c\u1ea7u",
+        "provider_ack_not_verified":"Ch\u01b0a \u0111\u1ed1i so\u00e1t \u0111\u01b0\u1ee3c tin nh\u1eafn",
+        "provider_outcome_unconfirmed":"Ch\u01b0a x\u00e1c nh\u1eadn k\u1ebft qu\u1ea3",
+        "transport_interrupted":"X\u1eed l\u00fd b\u1ecb gi\u00e1n \u0111o\u1ea1n",
+        "conversation_record_verified":"\u0110\u00e3 \u0111\u1ed1i so\u00e1t \u0111\u00fang tin nh\u1eafn",
+    }.get(reason_key,"")
+    # Native writes a nonempty site-local datetime string. Never let a
+    # missing/malformed historical witness default to the current time.
+    checked=None
+    checked_raw=delivery.get("checked_on")
+    if isinstance(checked_raw,str) and re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,6})?",checked_raw):
+        try:checked=datetime.fromisoformat(checked_raw)
+        except ValueError:pass
+    # Inconsistent old data must not imply a provider rejection or match.
+    if ((reason_key in ("provider_rejected","provider_ack_not_verified") and attempted is None)
+            or (reason_key=="conversation_record_verified" and not verified)):
+        reason="Ch\u01b0a x\u00e1c nh\u1eadn k\u1ebft qu\u1ea3"
+    return {"recipient":_notice_text(data.get("recipient"),140) or "Ng\u01b0\u1eddi nh\u1eadn",
+            "notification":{"status":label,"reason":reason,"content":_notice_text(data.get("message")),
+                "attempted_on":str(attempted) if attempted else None,
+                "provider_on":str(provider_time) if verified else None,
+                "checked_on":str(checked) if checked else None,"verified":verified}}
 
 
 def digest(ticket):
@@ -135,8 +199,10 @@ def _delivery_status(api, row, status):
 def deliver_queued_notification(event):
     """Claim once, re-check the recipient and deliver via the existing OA sender."""
     from food_order_app.conference import api
-
-    if transport_mode() != "zalo":
+    from food_order_app import secure_oa
+    secure=secure_oa.required(getattr(frappe,"conf",{}))
+    mode=transport_mode()
+    if mode != "zalo" and not secure:
         return {"delivered": False}
     row = frappe.db.get_value(api.EVENT, event,
                               ("name", "conference", "invitation", "recipient_zalo_user", "action", "details"),
@@ -144,6 +210,13 @@ def deliver_queued_notification(event):
     if not row or row.action != QUEUED:
         return {"delivered": False}
     data = frappe.parse_json(row.details) or {}
+    def record_delivery(result):
+        data["delivery"]=dict(result,checked_on=str(now_datetime()))
+        frappe.db.set_value(api.EVENT,row.name,"details",frappe.as_json(data))
+    if mode!="zalo":
+        record_delivery({"state":"held","reason":"provider_unconfigured","attempted":False,"verified":False})
+        _delivery_status(api,row,DELIVERY_FAILED)
+        return {"delivered":False}
     person = access.profile(row.recipient_zalo_user)
     conf = frappe.db.exists(api.CONFERENCE, row.conference)
     valid = (data.get("transport") == "zalo" and data.get("message") and conf
@@ -156,6 +229,7 @@ def deliver_queued_notification(event):
         valid = (data.get("kind") == "tracking" and person.name in manager_recipients()
                  and api._state(api._conference(row.conference)) != api.CANCELLED)
     if not valid:
+        if secure:record_delivery({"state":"held","reason":"recipient_or_scope_changed","attempted":False,"verified":False})
         _delivery_status(api, row, DELIVERY_FAILED)
         return {"delivered": False}
 
@@ -163,10 +237,29 @@ def deliver_queued_notification(event):
     # Commit the claim before external I/O: a duplicate background job cannot resend.
     frappe.db.commit()
     try:
-        from food_order_app.payment import send_zalo_message
+        if secure:
+            from food_order_app.secure_oa_text import deliver
 
-        result = send_zalo_message(person.zalo_id, data["message"], timeout=15)
-        delivered = isinstance(result, dict) and (result.get("error") in (0, "0") or result.get("success") is True)
+            def current_recipient():
+                current = access.profile(row.recipient_zalo_user)
+                if (transport_mode() != "zalo" or not access.eligible(current) or not current.oa_follower
+                        or not frappe.db.exists(api.CONFERENCE,row.conference)):
+                    return None
+                state = api._state(api._conference(row.conference))
+                if row.invitation:
+                    if (frappe.db.get_value(api.INVITE, {"name":row.invitation,"conference":row.conference},"zalo_user") != current.name
+                            or state not in (api.OPEN,api.SCHEDULED)):return None
+                elif data.get("kind") != "tracking" or current.name not in manager_recipients() or state == api.CANCELLED:
+                    return None
+                return current.zalo_id
+
+            result = deliver(person.name,person.zalo_id,data["message"],current_recipient)
+            delivered = result.get("verified") is True and result.get("state") == "verified"
+            record_delivery(result)
+        else:
+            from food_order_app.payment import send_zalo_message
+            result = send_zalo_message(person.zalo_id, data["message"], timeout=15)
+            delivered = isinstance(result, dict) and (result.get("error") in (0, "0") or result.get("success") is True)
     except Exception:
         delivered = False
     _delivery_status(api, row, DELIVERED if delivered else DELIVERY_FAILED)

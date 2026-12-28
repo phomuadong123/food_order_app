@@ -20,7 +20,8 @@ from . import notice_audit as audit
 from . import event_service as events
 from . import oa_identity
 from .notice_engine import Claim,Plan,Step,run_due
-from .oa_contract import ACK,REJECTED,UNCERTAIN,Outcome,confirm_message
+from .oa_contract import ACK,REJECTED,UNCERTAIN,Outcome,confirm_message,command_text
+from food_order_app import secure_oa
 
 MEAL_NOTICE="VPTUTQ Meal Notice"
 TABLES=(a.NOTICE,MEAL_NOTICE)
@@ -78,16 +79,24 @@ def _event_steps(row,now,event):
     can_respond=d.can_respond(events._deadline(event),end,now)
     if row.purpose=="Invitation":
         return (Step("summary",{"text":summary}),Step("invitation_file",file_digest=event.attachment_digest or ""),
-                Step("confirmation",confirm_message(event.event_code))),d.effective_cutoff(events._deadline(event),end)
+                Step("confirmation",_confirmation(event.event_code))),d.effective_cutoff(events._deadline(event),end)
     if row.purpose=="Reminder":
         message={"text":"Nhắc lịch sự kiện\n"+summary}
         if can_respond:
-            confirmation=confirm_message(event.event_code)
-            message["text"]+="\n"+confirmation["text"];message["attachment"]=confirmation["attachment"]
+            confirmation=_confirmation(event.event_code)
+            message["text"]+="\n"+confirmation["text"]
+            if "attachment" in confirmation:message["attachment"]=confirmation["attachment"]
         return (Step("reminder",message),),d.effective_cutoff(events._deadline(event),end) if can_respond else end
     _require(row.purpose=="Status" and row.milestone in ("start","end"),"invalid_milestone")
     text=("Sự kiện bắt đầu\n" if row.milestone=="start" else "Sự kiện kết thúc · Xin cảm ơn\n")+summary
     return (Step("event_status",{"text":text}),),None
+
+
+def _confirmation(code):
+    # Current documented OA CS supports text, not the old button payload.
+    # Keep exact verifiable response grammar; no paid/undocumented template.
+    if secure_oa.required(getattr(frappe,"conf",{})):return {"text":command_text(code).replace("N\u1ebfu n\u00fat kh\u00f4ng hi\u1ec3n th\u1ecb, tr\u1ea3 l\u1eddi ", "Tr\u1ea3 l\u1eddi ")}
+    return confirm_message(code)
 
 
 def _event_plan(row,now,profile,event):

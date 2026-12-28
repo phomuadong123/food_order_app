@@ -1,9 +1,10 @@
 """Private production-only binding of the documented VPTUTQ Zalo OA contract.
 
-The inherited Zalo Config is deliberately not selected by LIMIT 1. Only the
-explicitly approved site, origin, configuration record and application may
-enable a fixed direct OA transport. No refresh, arbitrary URL, proxy, redirect,
-real provider call from a test, or raw response/error logging is performed.
+The inherited Zalo Config is deliberately not selected by LIMIT 1 in legacy
+mode. Guarded VPTUTQ uses only the encrypted account scope with its dedicated
+CONNECT proxy, fixed documented CS/upload/conversation routes, and separate
+single-use token lifecycle. No arbitrary URL, redirect, environment proxy,
+test provider call, or raw response/error logging is performed.
 """
 from dataclasses import dataclass
 from hashlib import sha256
@@ -19,6 +20,7 @@ import frappe
 import requests
 
 from food_order_app.release_policy import production_origin
+from food_order_app import secure_oa
 from .oa_contract import InjectedOA, MESSAGE_URL, UPLOAD_URL, WireResult
 from . import domain as d
 
@@ -95,7 +97,10 @@ def approved_settings():
     if (not _safe_string(name) or not _safe_string(app_id) or oa_id is None
             or type(lateness) is not int or not 1 <= lateness <= 300):
         return None
-    return Settings(site, origin, name, app_id, lateness, oa_id)
+    result = Settings(site, origin, name, app_id, lateness, oa_id)
+    if secure_oa.required(conf) and not secure_oa.matches(frappe, result):
+        return None
+    return result
 
 
 def _token(settings):
@@ -105,6 +110,8 @@ def _token(settings):
     if approved_settings() != settings:
         return None
     try:
+        if secure_oa.required(frappe.conf):
+            return secure_oa.access_token(frappe, settings)
         row = frappe.db.get_value("Zalo Config", settings.config_name,
                                   ("name", "app_id", "access_token", "need_relogin"), as_dict=True)
         if not row or row.get("name") != settings.config_name or row.get("app_id") != settings.app_id or row.get("need_relogin"):
@@ -215,6 +222,22 @@ class _FixedHttp:
                     or not _numeric_uid(recipient["user_id"]) or not isinstance(json["message"],dict)):
                 return WireResult(None)
             payload={"json":json}
+        if secure_oa.required(frappe.conf):
+            # Current documented 1:1 CS route, not legacy v2 direct/group.
+            # Never send an undocumented button template or stale credential.
+            if not secure_oa.configure_session(frappe, self.session, self.settings) or _token(self.settings) != headers["access_token"]:
+                return WireResult(None)
+            if url == MESSAGE_URL:
+                m = json["message"]
+                if set(m) == {"text"}:
+                    if not isinstance(m["text"],str) or not 1<=len(m["text"])<=MAX_OA_TEXT:return WireResult(None)
+                elif set(m) == {"attachment"}:
+                    at=m["attachment"]
+                    if not isinstance(at,dict) or set(at)!={"type","payload"} or at["type"]!="file":return WireResult(None)
+                    part=at["payload"]
+                    if not isinstance(part,dict) or set(part)!={"token"} or not _safe_string(part["token"],4096):return WireResult(None)
+                else:return WireResult(None)
+                url = secure_oa.CS_URL
         attempted=time.time_ns()//1_000_000
         try:
             with self.session.post(url,headers=headers,timeout=(5,15),verify=True,
@@ -242,7 +265,7 @@ def conversation_page(settings,recipient_uid,offset,count=10):
     started=None
     try:
         with requests.Session() as session:
-            session.trust_env=False
+            if not secure_oa.configure_session(frappe,session,settings):return refused
             started=time.time_ns()//1_000_000
             params={"data":jsonlib.dumps({"user_id":int(uid),"offset":offset,"count":count},separators=(",",":"))}
             with session.get(CONVERSATION_URL,params=params,headers={"access_token":token},timeout=(5,15),
@@ -366,7 +389,7 @@ def dispatch_configured(run,*,offline=None,reconcile=None):
             return {"delivery_enabled":False,"worker_completed":False,"reason":"notice_evaluation_interrupted"}
     try:
         with requests.Session() as session:
-            session.trust_env=False
+            if not secure_oa.configure_session(frappe,session,settings):return disabled("provider_configuration_unavailable")
             adapter=InjectedOA(_FixedHttp(session,settings),lambda:_token(settings))
             adapter.account_key=account_key(settings)
             result=run(adapter,max_lateness_seconds=settings.max_lateness_seconds,limit=100,plan_validator=validate_plan)

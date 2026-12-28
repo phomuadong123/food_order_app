@@ -1,0 +1,104 @@
+{
+ "doctype": "DocType",
+ "module": "Food Order App",
+ "engine": "InnoDB",
+ "name": "VPTUTQ OA Payment Notice",
+ "allow_rename": 0,
+ "autoname": "hash",
+ "track_changes": 0,
+ "index_web_pages_for_search": 0,
+ "field_order": [
+  "payment_request",
+  "recipient_map",
+  "dedupe_key",
+  "message_text",
+  "created_on",
+  "state",
+  "reason",
+  "claimed_on",
+  "finished_on",
+  "provider_result"
+ ],
+ "fields": [
+  {
+   "fieldname": "payment_request",
+   "label": "Yêu cầu nạp tiền",
+   "fieldtype": "Link",
+   "options": "Payment Request",
+   "read_only": 1,
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "recipient_map",
+   "label": "Người nhận",
+   "fieldtype": "Link",
+   "options": "Zalo User Map",
+   "read_only": 1
+  },
+  {
+   "fieldname": "dedupe_key",
+   "label": "Mã chống lặp",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1,
+   "unique": 1,
+   "hidden": 1,
+   "print_hide": 1
+  },
+  {
+   "fieldname": "message_text",
+   "label": "Nội dung dự kiến",
+   "fieldtype": "Small Text",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "created_on",
+   "label": "Thời điểm lập",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "state",
+   "label": "Trạng thái",
+   "fieldtype": "Select",
+   "options": "Queued\nSending\nVerified\nRejected\nUnverified\nHeld\nUnknown",
+   "read_only": 1,
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "reason",
+   "label": "Kết quả",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "claimed_on",
+   "label": "Thời điểm xử lý",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "finished_on",
+   "label": "Thời điểm kết thúc",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "provider_result",
+   "label": "Đối soát nhà cung cấp",
+   "fieldtype": "Long Text",
+   "read_only": 1
+  }
+ ],
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1
+  }
+ ]
+}

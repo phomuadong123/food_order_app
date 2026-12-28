@@ -113,7 +113,14 @@ def _display_actor(actor):
 def _public_event(event):
     data = _data(event.details, {})
     if data.get("transport"):
-        data = {key: data.get(key) for key in ("recipient", "transport", "kind")}
+        safe = {key: data.get(key) for key in ("recipient", "transport", "kind")}
+        from food_order_app import secure_oa
+        if data["transport"]=="zalo" and secure_oa.required(getattr(frappe,"conf",{})):
+            # _detail only retrieves these records for the existing office role.
+            # No provider IDs, credential/capability URLs or raw payload.
+            safe["kind"] = data.get("kind") if data.get("kind") in ("all", "selected", "pending", "new", "tracking") else None
+            safe.update(notifications.public_delivery_details(data,event.action))
+        data=safe
     elif event.action == "Lưu danh sách chốt":
         data = {key: data[key] for key in ("summary", "note", "deadline") if key in data}
     elif event.action == "Điều chỉnh danh sách đã chốt":

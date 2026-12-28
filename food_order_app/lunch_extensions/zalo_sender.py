@@ -76,6 +76,10 @@ def _bound_daily_send(raw_uid, text, timeout, profile_name, current_recipient):
 
 def send_zalo_message(zalo_id, message_text, *, timeout=15, profile_name=None, current_recipient=None):
     """Preserve unbound legacy delivery; scoped addressing is worker-only."""
+    from food_order_app import secure_oa
+    if secure_oa.required(getattr(frappe,"conf",{})):
+        from food_order_app.secure_oa_text import deliver
+        return deliver(profile_name,zalo_id,message_text,current_recipient)
     from food_order_app.vptutq_events.oa_identity import legacy_allowed
     # A Desk rebind can change the login UID without changing the immutable
     # follower observation. Classify by the exact claimed map as well as UID.

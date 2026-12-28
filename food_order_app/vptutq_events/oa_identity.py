@@ -3,6 +3,7 @@ The inherited Zalo User Map remains keyed by the Social App identity.
 Legacy direct-send helpers may not guess any newly bound OA address, even when the numeric IDs are equal.
 """
 import frappe
+from food_order_app import secure_oa
 
 from . import domain as d
 
@@ -42,6 +43,21 @@ def recipient(profile,*,require_account=False,settings=None):
     if not rows:
         # A later legacy map with a raw key colliding with a newly verified
         # binding must not route to someone else's account-scoped OA identity.
+        if require_account and secure_oa.required(getattr(frappe,'conf',{})):
+            if settings is None:
+                from .production_oa import approved_settings
+                settings=approved_settings()
+            if not settings or not secure_oa.matches(frappe,settings) or not legacy_allowed(raw):return None
+            # Historical is usable only for this exact already-eligible raw
+            # identity, after a positive official same-App/OA observation.
+            rows=frappe.db.sql("""SELECT name FROM `tabVPTUTQ OA Follower`
+                WHERE state='Historical' AND account_scope=%s AND oa_uid=%s AND app_uid=%s LIMIT 2""",
+                (follower_scope(settings),raw,raw))
+            if len(rows)!=1:return None
+            other=frappe.db.sql("""SELECT name FROM `tabVPTUTQ OA Follower`
+                WHERE name<>%s AND (oa_uid=%s OR app_uid=%s) LIMIT 1""",(rows[0][0],raw,raw))
+            clash=frappe.db.sql("""SELECT name FROM `tabZalo User Map` WHERE name<>%s AND zalo_id=%s LIMIT 1""",(name,raw))
+            return raw if not other and not clash else None
         return raw if legacy_allowed(raw) else None
     if len(rows)!=1:return None
     b=rows[0]
@@ -52,13 +68,18 @@ def recipient(profile,*,require_account=False,settings=None):
             from .production_oa import approved_settings
             settings=approved_settings()
         if not settings or b.account_scope!=follower_scope(settings):return None
+        if secure_oa.required(getattr(frappe,'conf',{})) and not secure_oa.matches(frappe,settings):return None
     # A collision/rebind discovered after append blocks delivery instead of
     # automatically rewriting either native identity.
     collisions=frappe.db.sql("""SELECT name FROM `tabZalo User Map`
                                   WHERE zalo_id IN %s AND name<>%s LIMIT 1""",((b.oa_uid,b.app_uid),name))
     if collisions:return None
+    # Secure delivery must hold a known ambiguous alias regardless of
+    # observation state. A Pending/Historical collision is not an authority
+    # to send to the earlier Linked record. Legacy branch is byte-equivalent.
+    state_filter="" if require_account and secure_oa.required(getattr(frappe,"conf",{})) else " AND state='Linked'"
     others=frappe.db.sql("""SELECT name FROM `tabVPTUTQ OA Follower`
-        WHERE name<>%s AND state='Linked' AND (oa_uid IN %s OR app_uid IN %s) LIMIT 1""",
+        WHERE name<>%s"""+state_filter+""" AND (oa_uid IN %s OR app_uid IN %s) LIMIT 1""",
         (b.name,(b.oa_uid,b.app_uid),(b.oa_uid,b.app_uid)))
     return None if others else b.oa_uid
 
@@ -68,7 +89,7 @@ def inbound_actor(name,uid,*,account=None,oa_id=None):
     actor=frappe.db.get_value("Zalo User Map",name,("name","zalo_id","oa_follower"),as_dict=True,for_update=True)
     if not actor:return None
     rows=_binding(name)
-    if rows:
+    if rows or secure_oa.required(getattr(frappe,'conf',{})):
         from .production_oa import approved_settings,account_key
         settings=approved_settings()
         if not settings or account is not None and account_key(settings)!=account or oa_id is not None and settings.oa_id!=oa_id:

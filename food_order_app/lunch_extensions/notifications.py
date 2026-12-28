@@ -32,10 +32,12 @@ def _transport_mode():
         or any(os.environ.get(key, "") not in ("", "0") for key in
                ("VPTUTQ_COMBINED_TEST_SCOPE", "VPTUTQ_TEST_SCOPE", "VPTUTQ_QA_SCOPE"))
     )
+    from food_order_app import secure_oa
+    secure = secure_oa.required(frappe.conf)
     if local_scope or isolated_demo() or not host or host.endswith((".localhost", ".local", ".test", ".example", ".invalid", ".internal")):
-        return "mock"
+        return "held" if secure else "mock"
     mode = str(frappe.conf.get("lunch_extensions_notification_transport") or "mock").strip().lower()
-    return "zalo" if mode == "zalo" else "mock"
+    return "zalo" if mode == "zalo" else "held" if secure else "mock"
 
 
 def _request_context(request):
@@ -139,6 +141,8 @@ def enqueue_mock_notification(
 
     payload = _message_payload(event=event, request=request, payload=payload, recipient_zalo_user=recipient_zalo_user)
     mode = _transport_mode()
+    if mode == "held":
+        payload["delivery"] = {"outcome":"held","reason":"provider_unconfigured","attempted":False,"verified_delivery":False}
     document = frappe.get_doc(
         {
             "doctype": "Lunch Adjustment Notification",
@@ -149,7 +153,7 @@ def enqueue_mock_notification(
             "recipient_role": recipient_role,
             "dedupe_key": dedupe_key,
             "payload": json.dumps(payload, ensure_ascii=False, sort_keys=True),
-            "status": "Queued" if mode == "zalo" else "Mocked",
+            "status": "Queued" if mode == "zalo" else "Failed" if mode == "held" else "Mocked",
             "created_at": now(),
         }
     )
@@ -233,6 +237,7 @@ def deliver_outbox_notification(notification):
         frappe.log_error(title="Lunch extension Zalo notification delivery", message="Could not claim notification before sending.")
         return {"delivered": False, "reason": "claim failed"}
 
+    verified = False
     try:
         def current_recipient():
             if _transport_mode() == "zalo" and _vote_url(payload["session"]) == payload["vote_url"]:
@@ -241,23 +246,31 @@ def deliver_outbox_notification(notification):
 
         response = send_zalo_message(recipient, payload["message"], timeout=15,
                                      profile_name=document.recipient_zalo_user, current_recipient=current_recipient)
-        # Historical enum Delivered means OA accepted the submission, not that a person received/read it.
-        outcome, reason, status = "oa_accepted", "provider accepted submission; receipt not verified", "Delivered"
-        receipt = response.get("data")
-        if isinstance(receipt, dict) and isinstance(receipt.get("message_id"), str):
-            payload["delivery"]["provider_message_id"] = receipt["message_id"]
+        from food_order_app import secure_oa
+        secure = secure_oa.required(frappe.conf)
+        if secure:
+            verified = response.get("verified") is True and response.get("state") == "verified"
+            outcome, reason, status = response["state"], response["reason"], "Delivered" if verified else "Failed"
+            payload["delivery"].update(response)
+        else:
+            # Historical enum Delivered means OA accepted submission, not receipt.
+            verified = False
+            outcome, reason, status = "oa_accepted", "provider accepted submission; receipt not verified", "Delivered"
+            receipt = response.get("data")
+            if isinstance(receipt, dict) and isinstance(receipt.get("message_id"), str):
+                payload["delivery"]["provider_message_id"] = receipt["message_id"]
     except DeliveryRejected as exc:
         outcome, reason, status = "rejected", str(exc), "Failed"
     except DeliveryUnknown as exc:
         outcome, reason, status = "unknown", str(exc), "Failed"
     except Exception:
         outcome, reason, status = "unknown", "unexpected transport error", "Failed"
-    payload["delivery"].update(outcome=outcome, reason=reason, verified_delivery=False, finished_at=str(now()))
+    payload["delivery"].update(outcome=outcome, reason=reason, verified_delivery=verified, finished_at=str(now()))
     frappe.db.set_value("Lunch Adjustment Notification", notification,
                         {"status": status, "payload": json.dumps(payload, ensure_ascii=False)}, update_modified=False)
-    if outcome != "oa_accepted":
+    if outcome not in ("oa_accepted","verified"):
         frappe.log_error(title="Lunch extension Zalo notification delivery", message=f"Delivery outcome: {outcome}; {reason}")
-    return {"accepted": outcome == "oa_accepted", "delivered": False, "outcome": outcome}
+    return {"accepted": outcome in ("oa_accepted","acknowledged","verified"), "delivered": verified, "outcome": outcome}
 
 
 def active_manager_recipients():

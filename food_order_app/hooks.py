@@ -27,7 +27,8 @@ scheduler_events = {
         "* * * * *": ["food_order_app.conference.scheduler.close_due_conferences",
                       "food_order_app.vptutq_events.event_notifications.scheduled_notices",
                       "food_order_app.vptutq_events.inbound_polling.scheduled_inbound",
-                      "food_order_app.vptutq_events.meal_service.finalize_due_meals"],
+                      "food_order_app.vptutq_events.meal_service.finalize_due_meals",
+                      "food_order_app.secure_oa.scheduled_refresh"],
         # Site timezone is explicitly checked by the new worker (ICT).
         "0 2 * * *": ["food_order_app.vptutq_events.follower_sync.nightly_sync"],
     },

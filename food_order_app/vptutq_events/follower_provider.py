@@ -12,6 +12,7 @@ import frappe
 import requests
 
 from food_order_app.release_policy import production_origin, isolated_demo
+from food_order_app import secure_oa
 from . import domain as d
 from .production_oa import _public_name, _numeric_uid, _safe_string, _read_json, TEST_ENV
 
@@ -64,12 +65,18 @@ def approved_settings():
     # OA detail.user_id_by_app belongs to the same App namespace used by
     # the inherited dashboard/Vote OAuth login, not any other App on this OA.
     if not _safe_string(cfg) or not app or not oa or _numeric_uid(os.getenv("ZALO_APP_ID"))!=app:return None
-    return Settings(site,origin,cfg,app,oa)
+    result=Settings(site,origin,cfg,app,oa)
+    if secure_oa.required(c) and not secure_oa.matches(frappe,result):return None
+    return result
 
 
 def _token(settings):
     try:
         if approved_settings()!=settings:raise Hold("configuration_changed")
+        if secure_oa.required(frappe.conf):
+            token=secure_oa.access_token(frappe,settings)
+            if token is None:raise Hold("provider_configuration_unavailable")
+            return token
         r=frappe.db.get_value("Zalo Config",settings.config,("name","app_id","access_token","need_relogin"),as_dict=True)
         token=r.get("access_token") if r else None
         if (not r or r.name!=settings.config or r.app_id!=settings.app_id or r.need_relogin
@@ -125,7 +132,8 @@ class Provider:
     def __init__(self,settings):
         self.settings=settings
         self.session=requests.Session()
-        self.session.trust_env=False
+        if not secure_oa.configure_session(frappe,self.session,settings):
+            self.session.close();raise Hold("provider_configuration_unavailable")
         self.started=time.monotonic()
         self.last=None
         self.calls=0
@@ -151,7 +159,7 @@ class Provider:
         query={} if params is None else {"data":json.dumps(params,separators=(",",":"))}
         try:
             with self.session.get(url,params=query,headers={"access_token":token},
-                                  timeout=(5,10),allow_redirects=False,stream=True) as response:
+                                  timeout=(5,10),verify=True,allow_redirects=False,stream=True) as response:
                 if response.status_code==429:raise Hold("rate_limit")
                 value=_read_json(response)
                 if not isinstance(value,dict):raise Hold("provider_response_unavailable")

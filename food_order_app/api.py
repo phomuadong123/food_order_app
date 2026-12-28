@@ -1363,6 +1363,8 @@ def zalo_log(title, data):
         )
 
 def refresh_zalo_tokens():
+    from food_order_app import secure_oa
+    if secure_oa.required(frappe.conf):return None
 
     try:
 
@@ -1467,6 +1469,8 @@ def refresh_zalo_tokens():
         return None
     
 def call_zalo_api(endpoint, method="GET", data=None):
+    from food_order_app import secure_oa
+    if secure_oa.required(frappe.conf):return {"error": -1, "message": "Legacy OA transport unavailable"}
 
     try:
 
@@ -1972,6 +1976,8 @@ def get_zalo_group_messages(group_id, offset=0, count=50):
         return {"success": False, "error": str(e)}
     
 def _get_works_zalo_config():
+    from food_order_app import secure_oa
+    if secure_oa.required(frappe.conf):return None
     config = frappe.db.sql("""
         SELECT name, app_id, secret_key, refresh_token, access_token, proxy_url
         FROM `tabZalo Config` 

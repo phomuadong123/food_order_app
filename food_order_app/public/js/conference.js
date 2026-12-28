@@ -480,6 +480,23 @@
                 : el("p", {}, "Số suất không thay đổi."));
     }
 
+    function notificationHistory(messages) {
+        const real = messages.some(event => event.details.notification);
+        if (!real) return paginate(messages, page => table(["Ng\u01b0\u1eddi nh\u1eadn", "Tr\u1ea1ng th\u00e1i", "Th\u1eddi gian"],
+            page.map(event => [event.details.recipient, display(event.action), datetime(event.creation)])));
+        return paginate(messages, page => table(["Ng\u01b0\u1eddi nh\u1eadn", "Tr\u1ea1ng th\u00e1i", "Th\u1eddi gian l\u1eadp", "Th\u1eddi gian g\u1eedi", "Chi ti\u1ebft"],
+            page.map(event => {
+                const info = event.details.notification;
+                if (!info) return [event.details.recipient, display(event.action), datetime(event.creation), "-", "-"];
+                const body = el("details", {}, el("summary", {}, "Xem n\u1ed9i dung"),
+                    info.reason ? el("p", {}, info.reason) : null,
+                    ...String(info.content || "").split("\n").filter(Boolean).map(line => el("p", {}, line)),
+                    info.provider_on ? el("p", {}, "OA ghi nh\u1eadn: " + datetime(info.provider_on)) : null,
+                    info.checked_on ? el("p", {}, "Ki\u1ec3m tra l\u00fac: " + datetime(info.checked_on)) : null);
+                return [event.details.recipient, info.status, datetime(event.creation), datetime(info.attempted_on), body];
+            })));
+    }
+
     function administrationHistory(events, meals) {
         const search = el("input", { placeholder: "Tìm người thực hiện, khách mời hoặc ghi chú", "aria-label": "Tìm lịch sử" });
         const action = select("", [["", "Tất cả thao tác"], ...new Set(events.map(event => event.action))]);
@@ -745,7 +762,7 @@
         }
         for (const element of [search, agency, response, meal, delivery]) element.addEventListener("input", draw);
         draw();
-        const messages = conf.events.filter(event => event.details.transport === "mock");
+        const messages = conf.events.filter(event => event.details.transport === "mock" || (event.details.transport === "zalo" && event.details.notification));
         const history = conf.events.filter(event => !event.details.transport);
         const serviceMeals = conf.closure.summary && (closed || conf.status === "Hoàn thành")
             ? conf.closure.summary.meals : conf.summary.meals;
@@ -758,9 +775,7 @@
         el("h2", {}, "Khách mời"), el("div", { class: "vpt-filters" }, search, agency, response, meal, office ? delivery : null),
         office && sending ? selectedCount : null, invites,
         canReadOffice ? el("div", { class: "vpt-actions" },
-            button("Lịch sử gửi thông báo", () => modal("Lịch sử gửi thông báo", paginate(messages, page =>
-                table(["Người nhận", "Trạng thái", "Thời gian"], page.map(event => [event.details.recipient,
-                    display(event.action), datetime(event.creation)]))))),
+            button("Lịch sử gửi thông báo", () => modal("Lịch sử gửi thông báo", notificationHistory(messages))),
             button("Lịch sử hội nghị", () => modal("Lịch sử hội nghị", administrationHistory(history, conf.meals)))) : null);
     }
 

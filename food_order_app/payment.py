@@ -207,7 +207,12 @@ def _confirm_payment_preview(amount, zalo_id, preview_token):
             "amount":quote["amount"], "status":"Pending", "preview_id":quote["reference"],
             "bank_info":_bank_info_text(quote["bank"]), "qr_code":_qr_for_quote(quote["amount"],quote["bank"]),
         }).insert(ignore_permissions=True)
-        _enqueue_payment_review(user.full_name, quote["amount"])
+        from food_order_app import secure_oa
+        if secure_oa.required(getattr(frappe,"conf",{})):
+            from food_order_app.secure_oa_payment import queue_review
+            queue_review(payment.name)
+        else:
+            _enqueue_payment_review(user.full_name, quote["amount"])
         return {"success": True, "payment_request":payment.name, "status":"Pending",
                 "amount":quote["amount"], "reference":quote["reference"], "replayed":False}
     except frappe.PermissionError:
@@ -285,7 +290,11 @@ def create_payment_request(amount=None, zalo_id=None, preview_token=None):
             f"Vui lòng kiểm tra và duyệt yêu cầu tại link!\n"
             f"{get_url()}/api/method/food_order_app.api.payment_request"
         )
-    if verified:
+    from food_order_app import secure_oa
+    if secure_oa.required(getattr(frappe,"conf",{})):
+        from food_order_app.secure_oa_payment import queue_review
+        queue_review(pr.name)
+    elif verified:
         if frappe.conf.get("vptutq_payment_notification_transport") == "zalo":
             frappe.enqueue("food_order_app.payment.notify_admins_by_zalo", queue="short",
                            enqueue_after_commit=True, message=message)
@@ -304,6 +313,8 @@ def direct_message_payload(user_id, message_text):
 
 
 def send_zalo_message(user_id, message_text, *, timeout=None):
+    from food_order_app import secure_oa
+    if secure_oa.required(frappe.conf):return None
     try:
         # Newly linked OA/App IDs must use the verified event adapter;
         # raw legacy destinations cannot safely address those identities.
@@ -347,6 +358,8 @@ def send_zalo_message(user_id, message_text, *, timeout=None):
 def notify_admins_by_zalo(message):
     """Gửi tin nhắn Zalo OA cho tất cả admin trong Zalo User Map."""
     from food_order_app.release_policy import isolated_demo
+    from food_order_app import secure_oa
+    if secure_oa.required(frappe.conf):return {"success":False,"sent":0,"reason":"scoped_payment_notice_required"}
 
     if isolated_demo() or (strict_web_enabled() and
                            (not production_origin() or frappe.conf.get("vptutq_payment_notification_transport") != "zalo")):

@@ -33,6 +33,8 @@ def zalo_log(title, data):
 # REFRESH TOKEN DAILY SCHEDULER
 # =========================================================
 def daily_refresh_zalo_token():
+    from food_order_app import secure_oa
+    if secure_oa.required(frappe.conf):return
 
     try:
 
