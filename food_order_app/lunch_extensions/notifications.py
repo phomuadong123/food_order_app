@@ -234,7 +234,13 @@ def deliver_outbox_notification(notification):
         return {"delivered": False, "reason": "claim failed"}
 
     try:
-        response = send_zalo_message(recipient, payload["message"], timeout=15)
+        def current_recipient():
+            if _transport_mode() == "zalo" and _vote_url(payload["session"]) == payload["vote_url"]:
+                return _recipient_is_deliverable(document)
+            return None
+
+        response = send_zalo_message(recipient, payload["message"], timeout=15,
+                                     profile_name=document.recipient_zalo_user, current_recipient=current_recipient)
         # Historical enum Delivered means OA accepted the submission, not that a person received/read it.
         outcome, reason, status = "oa_accepted", "provider accepted submission; receipt not verified", "Delivered"
         receipt = response.get("data")

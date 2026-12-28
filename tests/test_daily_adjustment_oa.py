@@ -180,6 +180,7 @@ class Notices(unittest.TestCase):
         rec=Row(status="Queued",payload=json.dumps(payload),recipient_zalo_user="target",event="lunch_adjustment_approved")
         self.fp.db.sql.side_effect=lambda query,*a,**k: ([Row(zalo_id="synthetic",roles="User")] if "zalo_id" in query else [Row(status=rec.status)])
         self.fp.get_doc.return_value=rec
+        self.fp.db.get_value.return_value=None  # historical map has no Linked follower observation
         def set_value(_dt,_name,fields,**kwargs):
             for k,v in fields.items(): setattr(rec,k,v)
         self.fp.db.set_value.side_effect=set_value
