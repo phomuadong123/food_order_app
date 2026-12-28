@@ -6,6 +6,8 @@ is one native Conference Meal child. Combined rows carry event counts without
 multiplying headline event totals. No attendance or actual quantity is inferred.
 """
 from io import BytesIO
+from datetime import datetime
+from re import fullmatch
 
 import frappe
 from frappe.utils import now_datetime
@@ -13,6 +15,7 @@ from frappe.utils import now_datetime
 from . import api as a
 from . import identity
 from . import report_access as r
+from food_order_app.pagination import page_window
 
 MAX_EXPORT_ROWS = 20000
 MAX_MEAL_ROWS = 2000
@@ -141,10 +144,31 @@ _HISTORY_VISIBLE = """(
             AND CASE WHEN JSON_VALID(ci.answers) THEN UPPER(JSON_TYPE(ci.answers))='OBJECT'
                 AND JSON_LENGTH(ci.answers)>0 ELSE 0 END)
     )))"""
-_HISTORY_START = """CASE WHEN COALESCE(eg.is_current,1)=1 THEN e.starts_on
-    WHEN JSON_VALID(eg.withdrawn_snapshot) THEN JSON_UNQUOTE(JSON_EXTRACT(eg.withdrawn_snapshot,'$.metadata.starts_on'))
-    ELSE NULL END"""
+# The native field is DATETIME(6); the frozen snapshot is a Python str(),
+# which omits a zero fractional part. Harmonize *both* types before SQL
+# sorting/filtering so equal instants use the declared stable name tie-break.
+# A missing/malformed frozen start remains NULL, never the current event date.
+_HISTORY_SNAPSHOT_START = "JSON_UNQUOTE(JSON_EXTRACT(eg.withdrawn_snapshot,'$.metadata.starts_on'))"
+_HISTORY_START_PATTERN = (r"^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])[ T]"
+                          r"([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]([.][0-9]{1,6})?$")
+# MariaDB can project an impossible CAST as NULL yet compare it as a date
+# inside WHERE/derived COUNT. Validate Gregorian day-of-month *before* CAST.
+_HISTORY_START = f"""CASE WHEN COALESCE(eg.is_current,1)=1 THEN CAST(e.starts_on AS DATETIME(6))
+ WHEN JSON_VALID(eg.withdrawn_snapshot) THEN CASE WHEN {_HISTORY_SNAPSHOT_START} REGEXP '{_HISTORY_START_PATTERN}' THEN CASE
+ WHEN SUBSTRING({_HISTORY_SNAPSHOT_START},1,4)<>'0000' AND CAST(SUBSTRING({_HISTORY_SNAPSHOT_START},9,2) AS UNSIGNED)<=DAY(LAST_DAY(CONCAT(SUBSTRING({_HISTORY_SNAPSHOT_START},1,7),'-01')))
+ THEN CAST(REPLACE({_HISTORY_SNAPSHOT_START},'T',' ') AS DATETIME(6)) ELSE NULL END ELSE NULL END ELSE NULL END"""
 
+
+def _snapshot_datetime(value):
+    # Preserve the exact original valid representation; suppress malformed
+    # historical display dates rather than exposing impossible/live dates.
+    if not isinstance(value,str) or fullmatch(_HISTORY_START_PATTERN,value) is None:
+        return None
+    try:
+        datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    return value
 
 def _history_event_public(row):
     if int(row.get("is_current") if row.get("is_current") is not None else 1) == 1:
@@ -157,8 +181,10 @@ def _history_event_public(row):
     # edited event. Missing/malformed old snapshot metadata stays unavailable
     # rather than leaking its new title, dates, organizer or creator details.
     historical = dict(row)
-    for key in ("title","event_type","organizer","starts_on","ends_on"):
+    for key in ("title","event_type","organizer"):
         historical[key] = metadata.get(key) if isinstance(metadata.get(key), str) else None
+    for key in ("starts_on","ends_on"):
+        historical[key] = _snapshot_datetime(metadata.get(key))
     historical["event_code"] = saved.get("event_code") if saved and isinstance(saved.get("event_code"),str) else ""
     historical["creator_name"] = ""
     if saved:
@@ -184,12 +210,12 @@ def _personal_event_history(filters, actor, page, size, offset):
         from datetime import timedelta
         conditions.append("(" + _HISTORY_START + ") < %s")
         params.append((filters["end"] + timedelta(days=1)).isoformat())
-    rows = frappe.db.sql(f"""SELECT {_EVENT_COLUMNS},e.response_deadline,
+    rows,pager = a.sql_page(f"""SELECT {_EVENT_COLUMNS},e.response_deadline,
         eg.is_current,eg.withdrawn_on,eg.withdrawn_snapshot
         {_EVENT_SOURCE} WHERE {r.where_sql(conditions)}
-        ORDER BY ({_HISTORY_START}) DESC,e.name DESC,eg.guest_name,eg.name LIMIT %s OFFSET %s""",
-        (*params,size+1,offset),as_dict=True)
-    return a.page_result([_history_event_public(row) for row in rows],page,size)
+        ORDER BY ({_HISTORY_START}) DESC,e.name DESC,eg.guest_name,eg.name""",
+        params,page,size)
+    return dict(pager,items=[_history_event_public(row) for row in rows])
 
 
 def _event_report(filters, actor, page, size, offset, *, export=False, own_history=False):
@@ -204,7 +230,10 @@ def _event_report(filters, actor, page, size, offset, *, export=False, own_histo
     event_count = frappe.db.sql(f"SELECT COUNT(DISTINCT e.name) {_EVENT_SOURCE} WHERE {where}", params)[0][0]
     if export and total > MAX_EXPORT_ROWS:
         a.fail("Báo cáo vượt giới hạn xuất tệp. Vui lòng thu hẹp bộ lọc.")
-    limit = total + 1 if export else size + 1
+    if not export:
+        page=page_window(total,page,size)["page"]
+        offset=(page-1)*size
+    limit = total + 1 if export else size
     rows = frappe.db.sql(f"SELECT {_EVENT_COLUMNS} {_EVENT_SOURCE} WHERE {where} "
                          f"{_EVENT_SORT} LIMIT %s OFFSET %s",
                          (*params, limit, 0 if export else offset), as_dict=True)
@@ -426,8 +455,12 @@ def _report(filters, user, page=1, page_size=25, *, export=False):
         # Meal answer/closure JSON belongs to each whole native conference.
         # Bound the set and aggregate exactly once, then apply stable pagination.
         rows, total, summary, meal_guest_items = _meal_report(filters, user.name, identity.role(user), export=export)
+        page=page_window(total,page,size)["page"]
+        offset=(page-1)*size
         items = rows if export else rows[offset:offset + size]
-    result = {"items": items, "page": page, "page_size": size, "has_next": False if export else offset + size < total,
+    pager=page_window(total,page,size)
+    if export: pager["has_next"]=False
+    result = {**pager, "items":items,
             "total_rows": total, "summary": summary,
             "group_basis": GROUP_BASIS if filters["group_id"] else None,
             "group_basis_label": GROUP_LABEL if filters["group_id"] else None,
@@ -464,7 +497,7 @@ def filter_options(option, search="", page=1, page_size=25):
     if option == "creator":
         # A former/inactive creator retains the event linkage. Do not require
         # current follow/active flags or discard old events if their map is gone.
-        rows = frappe.db.sql("""
+        rows,pager = a.sql_page("""
             SELECT DISTINCT e.creator_zalo AS id,
               COALESCE(NULLIF(u.real_name,''),NULLIF(u.full_name,''),'Người tạo (không còn hồ sơ)') AS full_name
             FROM `tabVPTUTQ Event` e
@@ -472,14 +505,14 @@ def filter_options(option, search="", page=1, page_size=25):
             WHERE COALESCE(e.creator_zalo,'')<>'' AND
               (COALESCE(u.real_name,'') LIKE %s ESCAPE '!' OR COALESCE(u.full_name,'') LIKE %s ESCAPE '!'
                OR e.title LIKE %s ESCAPE '!' OR e.event_code LIKE %s ESCAPE '!')
-            ORDER BY full_name,id LIMIT %s OFFSET %s
-        """, (*([needle] * 4), size + 1, offset), as_dict=True)
+            ORDER BY full_name,id
+        """,([needle]*4),page,size)
     else:
         # Search all actual invitation snapshots (even an old display name),
         # choose the newest *matching* snapshot for each stable internal ID.
         # That makes paginated options distinct and reproducible without
         # replacing past guest metadata with current OA profile fields.
-        rows = frappe.db.sql("""
+        rows,pager = a.sql_page("""
             SELECT id,full_name,position,organization,department FROM (
               SELECT eg.zalo_user AS id,
                  COALESCE(NULLIF(eg.guest_name,''),'Khách mời') AS full_name,
@@ -494,11 +527,11 @@ def filter_options(option, search="", page=1, page_size=25):
                  COALESCE(eg.organization,'') LIKE %s ESCAPE '!' OR
                  COALESCE(eg.department,'') LIKE %s ESCAPE '!')
             ) matched WHERE row_rank=1
-            ORDER BY full_name,id LIMIT %s OFFSET %s
-        """, (*([needle] * 4), size + 1, offset), as_dict=True)
-    return a.page_result([{"id":row["id"],"full_name":_text(row["full_name"]),
+            ORDER BY full_name,id
+        """,([needle]*4),page,size)
+    return dict(pager,items=[{"id":row["id"],"full_name":_text(row["full_name"]),
                           "position":_text(row.get("position")),"organization":_text(row.get("organization")),
-                          "department":_text(row.get("department"))} for row in rows], page, size)
+                          "department":_text(row.get("department"))} for row in rows])
 
 
 @frappe.whitelist(allow_guest=True, methods=["GET"])
@@ -525,8 +558,9 @@ def meal_guests(conference_id, meal_id, kind="meal", scope="all", creator_id="",
     invites = _invites([conference_id], filters, user.name, role=role, include_people=True)
     seals = _seals([conference_id], user.name, role=role)
     result = _roster(rows, invites, seals)
-    page_result = a.page_result(result[offset:offset + size + 1], page, size)
-    return page_result | {"total_rows": len(result)}
+    pager=page_window(len(result),page,size)
+    offset=(pager["page"]-1)*size
+    return dict(pager,items=result[offset:offset+size],total_rows=len(result))
 
 
 # Display labels are fixed; untrusted business strings are explicitly Excel text.
@@ -680,11 +714,11 @@ def personal_history(kind="event", start="", end="", page=1, page_size=25):
     where, params = _meal_where(filters, user.name, identity.role(user), personal=True)
     # Only current actor's invitation rows are read; no other guest names,
     # raw identifiers or aggregate roster counts are returned.
-    rows = frappe.db.sql(f"""SELECT {_MEAL_META_COLUMNS},mine.answers,mine.responded_on
+    rows,pager = a.sql_page(f"""SELECT {_MEAL_META_COLUMNS},mine.answers,mine.responded_on
         {_MEAL_SOURCE}
         INNER JOIN `tabConference Invitation` mine ON mine.conference=c.name AND mine.zalo_user=%s
-        WHERE {where} {_MEAL_SORT}, mine.name LIMIT %s OFFSET %s""",
-        (user.name, *params, size + 1, offset), as_dict=True)
+        WHERE {where} {_MEAL_SORT}, mine.name""",
+        (user.name,*params),page,size)
     now = now_datetime()
     items = []
     seals = _seals(list(dict.fromkeys(row["conference_id"] for row in rows)), user.name,
@@ -696,4 +730,4 @@ def personal_history(kind="event", start="", end="", page=1, page_size=25):
         item.update(registration_state=r.answer(row["answers"], row["meal_id"]),
                     responded_on=_stamp(row["responded_on"]), actual_served=None)
         items.append(item)
-    return a.page_result(items, page, size)
+    return dict(pager,items=items)

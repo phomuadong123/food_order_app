@@ -329,16 +329,19 @@ class DashboardTests(TestCase):
             with self.assertRaises(PermissionError):
                 self.dashboard._destination(self.principal,{"target":target,"session_id":"DRAFT-private"})
     def test_invites_query_own_only_not_draft_and_actual_effective_status(self):
-        self.frappe.db.sql.return_value=[NS(name="C1",conference_name="Họp",status="Đang lấy ý kiến",
+        self.frappe.db.sql.side_effect=[[(1,)],[NS(name="C1",conference_name="Họp",status="Đang lấy ý kiến",
                                            registration_starts_on=NOW-timedelta(hours=1),deadline=NOW-timedelta(seconds=1),
-                                           starts_on=NOW+timedelta(hours=1),ends_on=NOW+timedelta(hours=2))]
-        item=self.dashboard._invites(self.user)[0]
+                                           starts_on=NOW+timedelta(hours=1),ends_on=NOW+timedelta(hours=2))]]
+        result=self.dashboard._invites(self.user,search="_%");item=result["items"][0]
+        self.assertEqual((result["total_records"],result["total_pages"]),(1,1))
         self.assertEqual(item["status"],"Hết hạn lấy ý kiến")
         self.assertEqual(item["starts_on"],str(NOW+timedelta(hours=1)))
         self.assertEqual(item["ends_on"],str(NOW+timedelta(hours=2)))
         q,args=self.frappe.db.sql.call_args.args
         self.assertIn("i.zalo_user=%s",q);self.assertIn("c.status<>%s",q)
-        self.assertEqual(args,("map-a","Bản nháp",101))
+        self.assertEqual(args,("Bản nháp","map-a","%!_!%%",20,0))
+        count_sql,count_args=self.frappe.db.sql.call_args_list[0].args
+        self.assertIn(q.removesuffix(" LIMIT %s OFFSET %s"),count_sql);self.assertEqual(count_args,args[:-2])
     def test_menu_guest_no_queries_and_signed_inactive_no_business(self):
         self.assertFalse(self.dashboard.page_context()["authenticated"])
         self.frappe.db.sql.assert_not_called();self.frappe.db.get_value.assert_not_called()
@@ -357,7 +360,7 @@ class DashboardTests(TestCase):
             with self.subTest(role=role,active=active,oa=oa):
                 self.user.roles=role;self.user.is_active=active;self.user.oa_follower=oa
                 eligible=bool(active and role in ("User","Admin","Quản trị bếp"))
-                with patch.object(self.dashboard,"_invites",return_value=([],False)), \
+                with patch.object(self.dashboard,"_invites",return_value={"items":[],"page":1,"page_size":20,"total_records":0,"total_pages":1,"has_next":False}), \
                      patch.object(self.dashboard,"_session",return_value=actual_session) as session, \
                      patch.object(self.dashboard,"_finance_available",return_value=True) as finance:
                     model=self.dashboard.page_context()
@@ -371,7 +374,7 @@ class DashboardTests(TestCase):
 
     def test_home_payment_history_entry_preserves_disabled_finance_status(self):
         self.signed();self.user.roles="User";self.user.is_active=1
-        with patch.object(self.dashboard,"_invites",return_value=([],False)), \
+        with patch.object(self.dashboard,"_invites",return_value={"items":[],"page":1,"page_size":20,"total_records":0,"total_pages":1,"has_next":False}), \
              patch.object(self.dashboard,"_session",return_value=None), \
              patch.object(self.dashboard,"_finance_available",return_value=False):
             model=self.dashboard.page_context()
@@ -382,24 +385,31 @@ class DashboardTests(TestCase):
             with self.assertRaises(PermissionError):
                 self.dashboard._destination(self.principal,{"target":"daily","session_id":"invented"})
 
-    def test_blank_legacy_role_personal_only_and_recent_invite_bound(self):
-        rows=[NS(name=f"C{i}",conference_name="Họp",status="Đã chốt",deadline=NOW) for i in range(101)]
-        self.frappe.db.sql.return_value=rows
-        items,truncated=self.dashboard._invites(self.user,include_count=True)
-        self.assertEqual(len(items),100);self.assertTrue(truncated)
-        self.assertEqual(items[-1]["name"],"C99")
-        self.assertEqual(len(self.dashboard._invites(self.user)),100)
+    def test_blank_legacy_role_own_invites_over_100_and_no_foreign_draft_access(self):
+        rows=[NS(name=f"C{i}",conference_name="Họp",status="Đã chốt",deadline=NOW) for i in range(131)]
+        def sql(query,args,**kw):
+            if query.startswith("SELECT COUNT(*)"):
+                self.assertIn("i.zalo_user=%s",query);return [(131,)]
+            limit,offset=args[-2:];return rows[offset:offset+limit]
+        self.frappe.db.sql.side_effect=sql
+        result=self.dashboard._invites(self.user,999,20)
+        self.assertEqual((result["page"],result["total_pages"],result["total_records"]),(7,7,131))
+        self.assertEqual([x["name"] for x in result["items"]],[f"C{i}" for i in range(120,131)])
+        self.frappe.db.exists.side_effect=lambda doctype,filters: filters["zalo_user"]=="map-a" and filters["conference"] in {"C130","draft"}
+        self.frappe.db.get_value.side_effect=lambda doctype,key,field: "Bản nháp" if key=="draft" else "Đã chốt"
         for role in (None,"","   "):
             self.user.roles=role
             with patch.object(self.dashboard,"_session",return_value={"name":"S1"}):
                 self.assertEqual(self.dashboard._destination(self.principal,{"target":"daily","session_id":"S1"})[0],"daily")
                 self.assertEqual(self.dashboard._destination(self.principal,{"target":"payment"})[0],"payment")
-                self.assertEqual(self.dashboard._destination(self.principal,{"target":"conference","conference_id":"C99"})[0],"conference")
+                self.assertEqual(self.dashboard._destination(self.principal,{"target":"conference","conference_id":"C130"})[0],"conference")
                 self.assertEqual(self.dashboard._business_role(self.user),"User")
-                for body in ({"target":"statistics","session_id":"S1"},{"target":"manage"},{"target":"conference","conference_id":"C100"}):
+                for body in ({"target":"statistics","session_id":"S1"},{"target":"manage"},{"target":"conference","conference_id":"foreign"},{"target":"conference","conference_id":"draft"}):
                     with self.assertRaises(PermissionError):self.dashboard._destination(self.principal,body)
+        self.request.args=MultiDict({"invite_page":"99999999999","invite_page_size":"10000","invite_search":"  Hội nghị  "})
+        self.assertEqual(self.dashboard._invite_options(self.request),(1,20,"Hội nghị"))
     def test_target_matrix_own_invite_session_and_manager_scope(self):
-        with patch.object(self.dashboard,"_session",return_value={"name":"S1"}),patch.object(self.dashboard,"_invites",return_value=[{"name":"C1"}]):
+        with patch.object(self.dashboard,"_session",return_value={"name":"S1"}),patch.object(self.dashboard,"_own_conference",side_effect=lambda person,conference:conference=="C1"):
             self.assertEqual(self.dashboard._destination(self.principal,{"target":"daily","session_id":"S1"}),("daily","S1","/vote?session=S1"))
             self.assertEqual(self.dashboard._destination(self.principal,{"target":"payment"}),("payment",None,"/payment"))
             self.assertEqual(self.dashboard._destination(self.principal,{"target":"conference","conference_id":"C1"}),("conference",None,"/xac-nhan-com-hoi-nghi?conference=C1"))

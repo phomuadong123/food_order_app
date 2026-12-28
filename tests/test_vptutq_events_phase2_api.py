@@ -80,7 +80,7 @@ class Phase2ApiTests(unittest.TestCase):
 
     def person(self, name="U1", available=1):
         return Row(name=name, full_name="Khách", position="Chức vụ", organization="Đơn vị",
-                   department="Phòng", available=available, metadata_id="M", zalo_id="PRIVATE-TEST-ONLY")
+                   department="Phòng", available=available, metadata_id="M", pending_link=0, zalo_id="PRIVATE-TEST-ONLY")
 
     def request(self, data, csrf="test-value", fields=None, **changes):
         form = fields if fields is not None else {"payload": [json.dumps(data)], "dashboard_csrf": [csrf]}
@@ -90,7 +90,7 @@ class Phase2ApiTests(unittest.TestCase):
         self.frappe.local.request = request
 
     def test_directory_auth_no_raw_id_and_page(self):
-        self.frappe.db.sql.return_value = [self.person("A"), self.person("B")]
+        self.frappe.db.sql.side_effect = [[(3,)],[self.person("A")]]
         result = self.api.directory(search="_%", page=2, page_size=1)
         self.assertEqual(result["items"], [{"id":"A","full_name":"Khách","position":"Chức vụ",
                                            "organization":"Đơn vị","department":"Phòng","available":True}])
@@ -98,7 +98,8 @@ class Phase2ApiTests(unittest.TestCase):
         query, params = self.frappe.db.sql.call_args.args
         self.assertIn("u.oa_follower=1", query)
         self.assertIn("LIMIT %s OFFSET %s", query)
-        self.assertEqual(params, (*(["%!_!%%"]*5),2,1))
+        self.assertEqual(params, (*(["%!_!%%"]*6),1,1))
+        self.assertEqual((result["total_records"],result["total_pages"]),(3,3))
         self.access.no_store.assert_called()
 
     def test_roles_no_desk_or_inactive_admin_upgrade(self):
@@ -146,12 +147,13 @@ class Phase2ApiTests(unittest.TestCase):
             self.api.group_selection("G")
 
     def test_groups_list_tab_sql_excludes_private_of_other(self):
-        self.frappe.db.sql.return_value = []
-        self.api.groups(tab="shared",page="2",page_size="20")
+        self.frappe.db.sql.side_effect = [[(0,)]]
+        result=self.api.groups(tab="shared",page="2",page_size="20")
+        self.assertEqual((result["page"],result["total_records"]),(1,0))
         query,args = self.frappe.db.sql.call_args.args
         self.assertIn("g.creator_zalo<>%s AND g.visibility='Shared'", query)
         self.assertIn("COALESCE(g.archived,0)=0", query)
-        self.assertEqual(args, ("O1","%%",21,20))
+        self.assertEqual(args, ("O1","%%"))
         with self.assertRaises(Validation):
             self.api.groups(tab="all")
 
@@ -457,11 +459,11 @@ class Phase2ApiTests(unittest.TestCase):
 
     def test_guest_event_listing_forces_own_invites(self):
         self.dashboard.current.return_value=Row(user=Row(name="U1",roles="User",is_active=1,oa_follower=1,zalo_id="z"))
-        self.frappe.db.sql.return_value=[]
-        self.api.list_events()
+        self.frappe.db.sql.side_effect=[[(0,)]]
+        result=self.api.list_events()
         sql,args=self.frappe.db.sql.call_args.args
         self.assertIn("i.zalo_user=%s",sql)
-        self.assertEqual(args[-3:],("U1",26,0))
+        self.assertEqual(args[-1],"U1");self.assertEqual(result["total_records"],0)
         with self.assertRaises(Permission):
             self.api.list_events(owner="others")
 

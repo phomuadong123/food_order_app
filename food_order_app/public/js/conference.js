@@ -57,9 +57,11 @@
         target.replaceChildren(...sections.filter(section => section != null));
     }
 
-    function status(message = "", error = false) {
-        notice.textContent = message;
+    function status(message = "", error = false, tone = "success") {
+        const feedback=Boolean(window.VPTUTQUI&&message&&(error||!/^Đang /.test(message)));
+        notice.textContent = feedback ? "" : message;
         notice.toggleAttribute("data-error", error);
+        if(feedback)window.VPTUTQUI.toast(message,error?"error":tone);
     }
 
     function csrfHeaders() {
@@ -74,11 +76,14 @@
         const params = new URLSearchParams(Object.entries(args).filter(([, value]) => value != null)
             .map(([key, value]) => [key, typeof value === "object" ? JSON.stringify(value) : value]));
         const url = prefix + namespace + "." + method;
-        const response = await fetch(post ? url : url + "?" + params, {
-            method: post ? "POST" : "GET", cache: "no-store",
-            headers: post ? csrfHeaders() : {},
-            body: post ? params : undefined,
-        });
+        let response;
+        try {
+            response = await fetch(post ? url : url + "?" + params, {
+                method: post ? "POST" : "GET", cache: "no-store",
+                headers: post ? csrfHeaders() : {},
+                body: post ? params : undefined,
+            });
+        } catch (_) { throw new Error(post ? "Không thể xác nhận kết quả. Vui lòng kiểm tra lại trạng thái trước khi thử lại." : "Không thể tải dữ liệu. Vui lòng kiểm tra kết nối."); }
         return readResponse(response);
     }
 
@@ -158,9 +163,11 @@
     function paginate(rows, render, size = 12) {
         const target = el("div");
         let page = 0;
-        const total = Math.ceil(rows.length / size);
         function draw() {
+            const total=Math.max(1,Math.ceil(rows.length/size));
+            page=Math.max(0,Math.min(page,total-1));
             target.replaceChildren(render(rows.slice(page * size, (page + 1) * size)));
+            if(window.VPTUTQUI){target.append(window.VPTUTQUI.pager({page:page+1,page_size:size,total_records:rows.length,total_pages:total,has_next:page+1<total},n=>{page=n-1;draw();},n=>{size=n;page=0;draw();}));return;}
             if (total < 2) return;
             target.append(el("div", { class: "vpt-pager" },
                 button("Trang trước", () => { page--; draw(); }, { disabled: page === 0 }),
@@ -261,7 +268,7 @@
             save.textContent = "Đang xử lý…";
             errorMessage.textContent = "";
             try { await submit(form); dialog.close(); }
-            catch (error) { errorMessage.textContent = error.message; }
+            catch (error) { if(window.VPTUTQUI){errorMessage.setAttribute("aria-live","off");status(error.message,true);} errorMessage.textContent = error.message; }
             finally {
                 save.disabled = close.disabled = dismiss.disabled = false;
                 save.textContent = label;
@@ -379,43 +386,46 @@
                 [...row.querySelectorAll("[name]")].map(input => [input.name, input.value])));
             if (picker) data.zalo_users = [...picker.picked];
             const name = await api("save_conference", { name: record.name, values: data }, true);
+            window.VPTUTQUI?.flash(record.name?"Đã lưu thông tin hội nghị.":"Đã tạo bản nháp hội nghị.");
             location.assign("/xac-nhan-com-hoi-nghi?" + new URLSearchParams({ conference: name }));
         }, "Lưu bản nháp");
     }
 
     async function conferences() {
-        const rows = await api("conferences");
         const search = el("input", { placeholder: "Tìm theo tên hội nghị", "aria-label": "Tìm hội nghị" });
-        const state = select("", [["", "Tất cả trạng thái"], ...[...new Set(rows.map(row => row.status))]
-            .map(value => [value, display(value)])]);
+        const states=["Bản nháp","Chưa đến giờ đăng ký","Đang lấy ý kiến","Hết hạn lấy ý kiến","Đã chốt","Hoàn thành","Đã huỷ"];
+        const state=select("",[["","Tất cả trạng thái"],...states.map(value=>[value,display(value)])]);
         state.setAttribute("aria-label", "Trạng thái hội nghị");
-        const start = field(["start", "Từ ngày", "date"]);
-        const end = field(["end", "Đến ngày", "date"]);
-        const results = el("div");
-        const active = ["Đang lấy ý kiến", "Chưa đến giờ đăng ký", "Hết hạn lấy ý kiến", "Đã chốt", "Bản nháp"];
-        rows.sort((a, b) => (active.indexOf(a.status) + 7) % 8 - (active.indexOf(b.status) + 7) % 8
-            || String(b.starts_on).localeCompare(String(a.starts_on)));
-        function draw() {
-            const from = start.firstElementChild.value;
-            const to = end.firstElementChild.value;
-            const selected = rows.filter(row => (!state.value || row.status === state.value)
-                && (!from || row.starts_on.slice(0, 10) >= from) && (!to || row.starts_on.slice(0, 10) <= to)
-                && textMatches([row.conference_name], search.value));
-            results.replaceChildren(paginate(selected, page => table(
-                ["Hội nghị", "Trạng thái", "Hạn đăng ký", "Khách đã phản hồi", "Số bữa", "Thao tác"],
-                page.map(row => [el("div", { class: "vpt-row-title" },
-                    el("a", { href: row.vote_url }, row.conference_name), el("small", {}, datetime(row.starts_on)),
-                    el("small", {}, "Đến " + datetime(row.ends_on))),
-                    conferenceSchedule(row), datetime(row.deadline),
-                    `${row.replied}/${row.invited}`, row.meal_count, menu("Thao tác", copyTracking(row.tracking_url))]))));
+        const start=field(["start","Từ ngày","date"]),end=field(["end","Đến ngày","date"]);
+        const results=el("div",{role:"region","aria-label":"Danh sách hội nghị"});
+        let page=1,size=20,seq=0,timer;
+        async function draw(){
+            const id=++seq;
+            const from=start.firstElementChild.value,to=end.firstElementChild.value;
+            if(from&&to&&from>to){results.removeAttribute("aria-busy");status("Ngày kết thúc phải từ ngày bắt đầu trở đi.",true);return;}
+            results.setAttribute("aria-busy","true");status("Đang tải danh sách…");
+            try{
+                const result=await api("conferences",{page,page_size:size,search:search.value.trim(),state:state.value,start:from,end:to});
+                if(id!==seq||!results.isConnected)return;
+                if(!result||!Array.isArray(result.items))throw new Error("Dữ liệu trả về không hợp lệ.");
+                page=Number(result.page)||1;
+                results.replaceChildren(table(["Hội nghị","Trạng thái","Hạn đăng ký","Khách đã phản hồi","Số bữa","Thao tác"],result.items.map(row=>[
+                    el("div",{class:"vpt-row-title"},el("a",{href:row.vote_url},row.conference_name),el("small",{},datetime(row.starts_on)),el("small",{},"Đến "+datetime(row.ends_on))),
+                    conferenceSchedule(row),datetime(row.deadline),`${row.replied}/${row.invited}`,row.meal_count,menu("Thao tác",copyTracking(row.tracking_url))])));
+                if(window.VPTUTQUI)results.append(window.VPTUTQUI.pager(result,n=>{page=n;draw();},n=>{page=1;size=n;draw();},"hội nghị"));
+                status();
+            }catch(error){if(id===seq&&results.isConnected){results.replaceChildren(el("p",{},error.message),button("Thử lại",draw));status(error.message,true);}}
+            finally{if(id===seq)results.removeAttribute("aria-busy");}
         }
-        for (const control of [search, state, start, end]) control.addEventListener("input", draw);
-        draw();
+        function reset(wait=false){clearTimeout(timer);seq++;page=1;if(wait)timer=setTimeout(()=>{if(results.isConnected)draw();},250);else draw();}
+        search.addEventListener("input",()=>reset(true));
+        for(const control of [state,start.firstElementChild,end.firstElementChild])control.addEventListener("change",()=>reset());
         content.replaceChildren(heading("Quản lý cơm hội nghị", content.dataset.office === "1"
             ? button("Tạo phiên đăng ký", () => conferenceForm(), { class: "vpt-primary" }) : null,
             excel("Xuất Excel", "conferences")),
         el("div", { class: "vpt-filters vpt-report-filters" },
             el("label", {}, "Tên hội nghị", search), el("label", {}, "Trạng thái", state), start, end), results);
+        await draw();
     }
 
     function answerFields(meals, responses, editable = true) {
@@ -566,6 +576,7 @@
                 } catch { /* Show the URL for manual copying. */ }
             }
             modal("Đường dẫn theo dõi", el("input", { readonly: true, value: url, "aria-label": "Đường dẫn theo dõi" }));
+            status("Không thể sao chép tự động. Vui lòng sao chép thủ công.",false,"info");
         });
     }
 
@@ -627,7 +638,7 @@
                     : await api("send", { conference: name, mode, invitations: [...selected], expected_count }, true);
                 await refresh();
                 status(Object.entries(results).filter(([, quantity]) => quantity)
-                    .map(([label, quantity]) => display(label) + " · " + quantity).join(" · "));
+                    .map(([label, quantity]) => display(label) + " · " + quantity).join(" · "),false,"info");
             }, "Xác nhận gửi");
         };
         const sendButton = (mode, label) => button(label, () => send(mode, label));
@@ -931,7 +942,7 @@
             if (save.disabled) return;
             errorMessage.textContent = "";
             try { await submit(selected()); }
-            catch (error) { errorMessage.textContent = error.message; }
+            catch (error) { if(window.VPTUTQUI){errorMessage.setAttribute("aria-live","off");status(error.message,true);} errorMessage.textContent = error.message; }
         });
         form.prepend(el("p", {}, "Khi lưu, bữa không chọn sẽ ở trạng thái Chưa phản hồi."),
             el("div", { class: "vpt-actions" }, count, boxes.length > 1 ? toggle : null));
@@ -995,7 +1006,7 @@
             }, { "data-view": "manage" }));
         }
         await showTab(data.kitchen && (!data.invited || activeGuestTab === "manage") ? "manage" : "personal");
-        status();
+        status();window.VPTUTQUI?.consumeFlash();
     }
 
     if (guest) guestPage().catch(error => status(error.message, true));

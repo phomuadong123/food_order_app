@@ -2,7 +2,7 @@
 {% set title = 'Đăng ký cơm hội nghị | ' ~ brand.unit %}
 {% block navbar %}{% endblock %}
 {% block content %}
-<link rel="stylesheet" href="/assets/food_order_app/css/conference.css?v=3">
+<link rel="stylesheet" href="/assets/food_order_app/css/conference.css?v=4">
 <meta name="referrer" content="no-referrer">
 <meta name="vpt-csrf" content="{{ csrf_token | e }}">
 <div class="vpt-shell vpt-conference">
@@ -20,6 +20,7 @@
 <footer class="vpt-footer"><div class="vpt-wrap">{% for line in brand.copyright_lines %}<p class="copyright">{{ line }}</p>{% endfor %}</div></footer>
 </div>
 <script defer src="/assets/food_order_app/js/vptutq_timeline.js?v=1"></script>
-<script defer src="/assets/food_order_app/js/conference.js?v=8"></script>
+<script defer src="/assets/food_order_app/js/vptutq_ui.js?v=1"></script>
+<script defer src="/assets/food_order_app/js/conference.js?v=9"></script>
 {% endblock %}
 {% block footer %}{% endblock %}

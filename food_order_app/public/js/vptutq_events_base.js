@@ -70,6 +70,7 @@
         dashboardCSRF = frappeCSRF = "";
         dirty = false;
         if (dialog.open) dialog.close();
+        window.VPTUTQUI?.clear();
         clear(content);
         app.hidden = true;
         location.replace("/trang-chu");
@@ -153,15 +154,22 @@
             return result.message;
         } finally { inFlight -= 1; if(write&&mutations.has(method)) mutationInFlight-=1; }
     }
-    function status(message, error = false) {
+    function status(message, error = false, tone = "success") {
         if (concealed) return;
-        live.textContent = message || "";
+        const feedback=Boolean(window.VPTUTQUI&&message&&(error||!/^Đang /.test(message)));
+        live.textContent = feedback ? "" : message || "";
         live.dataset.error = error ? "1" : "0";
+        if(feedback)window.VPTUTQUI.toast(message,error?"error":tone);
     }
-    function localStatus(node,message,error=false) {
-        node.textContent = message || "";
+    function localStatus(node,message,error=false,tone="success") {
+        const feedback=Boolean(window.VPTUTQUI&&message&&(error||!/^Đang /.test(message)));
+        // Persistent inline correction belongs to a form/dialog; completed
+        // actions are always transient feedback, including after re-render.
+        node.textContent = feedback&&(!error||!node.closest("form,dialog")) ? "" : message || "";
         node.className = "ev-status";
         node.dataset.error = error ? "1" : "0";
+        if(feedback&&error)node.setAttribute("aria-live","off");else node.setAttribute("aria-live","polite");
+        if(feedback)window.VPTUTQUI.toast(message,error?"error":tone);
     }
     function start() {
         current();
@@ -237,7 +245,8 @@
             el("table",{},el("thead",{},el("tr",{},headers.map(h=>el("th",{scope:"col"},h)))),
                 el("tbody",{},rows.map(row=>el("tr",{},row.map(c=>el("td",{},c)))))));
     }
-    function pager(result, onPage) {
+    function pager(result, onPage, onSize) {
+        if(window.VPTUTQUI)return window.VPTUTQUI.pager(result,onPage,onSize);
         return el("div",{class:"ev-page"},el("span",{},"Trang "+text(result.page)),
             actions(button("Trước",()=>onPage(Number(result.page)-1),false,{disabled:Number(result.page)<=1}),
                 button("Sau",()=>onPage(Number(result.page)+1),false,{disabled:!result.has_next})));

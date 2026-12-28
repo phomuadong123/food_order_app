@@ -6,7 +6,9 @@ never a provider, local user records or DB writes in application functions.
 """
 import importlib.util
 from io import BytesIO
+from calendar import monthrange
 import json
+import re
 from pathlib import Path
 import sqlite3
 import sys
@@ -35,6 +37,19 @@ class Database:
         # shape on synthetic data only, not a MariaDB runtime claim.
         self.connection.create_function("JSON_UNQUOTE",1,lambda v:v)
         self.connection.create_function("JSON_LENGTH",1,lambda v:len(json.loads(v)))
+        self.connection.create_function("REGEXP",2,lambda pattern,value:bool(value is not None and re.search(pattern,str(value))))
+        def datetime6(value):
+            if value is None:return None
+            try:return datetime.fromisoformat(str(value)).isoformat(sep=" ",timespec="microseconds")
+            except (ValueError,TypeError):return None
+        self.connection.create_function("NATIVE_DATETIME6",1,datetime6)
+        self.connection.create_function("CONCAT",-1,lambda *values:"".join(map(str,values)) if all(v is not None for v in values) else None)
+        def last_day(value):
+            try:
+                day=datetime.fromisoformat(str(value));return day.replace(day=monthrange(day.year,day.month)[1]).date().isoformat()
+            except (TypeError,ValueError):return None
+        self.connection.create_function("LAST_DAY",1,last_day)
+        self.connection.create_function("DAY",1,lambda v:int(v[-2:]) if v is not None else None)
         self.calls = []
         self.connection.executescript("""
         CREATE TABLE `tabZalo User Map` (name TEXT, real_name TEXT, full_name TEXT, oa_follower INT, zalo_id TEXT);
@@ -64,6 +79,12 @@ class Database:
     def sql(self, statement, params=(), as_dict=False):
         assert statement.strip().upper().startswith("SELECT"), statement
         self.calls.append((statement, params))
+        # SQLite cannot CAST AS DATETIME(6) (coerces to numeric instead of
+        # MariaDB temporal type). Emulate exactly the two casts for the
+        # in-memory contract; actual MariaDB regression is separate.
+        statement=statement.replace("CAST(e.starts_on AS DATETIME(6))","NATIVE_DATETIME6(e.starts_on)")
+        snap="REPLACE(JSON_UNQUOTE(JSON_EXTRACT(eg.withdrawn_snapshot,'$.metadata.starts_on')),'T',' ')"
+        statement=statement.replace("CAST("+snap+" AS DATETIME(6))","NATIVE_DATETIME6("+snap+")")
         rows = self.connection.execute(statement.replace("%s", "?"), tuple(params)).fetchall()
         return [dict(row) if as_dict else tuple(row) for row in rows]
 
@@ -134,6 +155,8 @@ def api_module(db, actor):
     fake_a.fail = fail
     fake_a.page_result = lambda rows,page,size: {
         "items":rows[:size], "page":page, "page_size":size, "has_next":len(rows)>size}
+    from food_order_app.pagination import query_page
+    fake_a.sql_page=lambda query,params,page,size:query_page(db,query,params,page,size)
     fake_a.post_payload = lambda **kwargs: (actor[0],actor[1])
     fake_i = ModuleType("food_order_app.vptutq_events.identity")
     fake_i.role = lambda user: user.role
@@ -487,6 +510,53 @@ class ReportingTests(unittest.TestCase):
                 self.assertTrue(found[0]["withdrawn"] and not found[0]["can_open"])
                 self.assertEqual(found[0]["history_state"],"Lời mời đã rút")
                 self.assertIsNone(found[0]["actual_attendance"])
+
+    def test_personal_history_datetime6_equal_fractional_ties_and_malformed_snapshot(self):
+        # Native MariaDB formats a zero-frac DATETIME(6) with six decimals,
+        # whereas the frozen producer str(datetime) omits them. Equal starts
+        # must use name DESC. An invalid frozen date never uses the later live
+        # date in history filters (or grants live detail access).
+        actor="G-HISTORY"
+        rows=(
+            ("E10",1,"2026-12-26 12:00:00.000000",None),
+            ("E11",0,"2027-01-01 12:00:00.000000","2026-12-26 12:00:00"),
+            ("E12",0,"2027-01-01 12:00:00.000000","2026-12-26T12:00:00.100001"),
+            ("E13",0,"2027-01-01 12:00:00.000000","malformed"),
+            ("E14",0,"2027-01-01 12:00:00.000000","2026-02-30 12:00:00"),
+            ("E15",0,"2027-01-01 12:00:00.000000","2028-02-29 12:00:00.123456"),
+            ("E16",0,"2027-01-01 12:00:00.000000","2026-13-01 12:00:00"),
+            ("E17",0,"2027-01-01 12:00:00.000000","0000-02-29 12:00:00"),
+        )
+        for eid,current,start,snapshot_start in rows:
+            self.db.insert("VPTUTQ Event",(eid,"SK-"+eid,"Live "+eid,"Hội nghị","Đơn vị",start,"2027-01-01 13:00:00","O1",start))
+            snapshot=None
+            if not current:
+                frozen=json.loads(self.withdrawal_snapshot("Frozen "+eid,snapshot_start))
+                if eid in ("E13","E14","E16","E17"):frozen["metadata"]["ends_on"]=snapshot_start
+                snapshot=json.dumps(frozen)
+            self.db.insert("VPTUTQ Event Guest",(eid+"-I",eid,actor,"Khách","","","","Pending","","",None,current,1,None,snapshot))
+        self.initial_changes=self.db.connection.total_changes
+        self.set_actor(actor,"")
+        dated=self.report.personal_history(start="2026-12-26",end="2026-12-26",page_size=1)
+        self.assertEqual((dated["total_records"],dated["total_pages"]),(3,3))
+        ordered=[self.report.personal_history(start="2026-12-26",end="2026-12-26",page_size=1,page=n)["items"][0]["event_id"] for n in (1,2,3)]
+        self.assertEqual(ordered,["E12","E11","E10"])
+        self.assertEqual(self.report.personal_history(start="2027-01-01",end="2027-01-01")["items"],[])
+        invalid_range=self.report.personal_history(start="2026-02-28",end="2026-03-01",page=9999)
+        self.assertEqual((invalid_range["page"],invalid_range["total_records"],invalid_range["items"]),(1,0,[]))
+        leap=self.report.personal_history(start="2028-02-29",end="2028-02-29")["items"]
+        self.assertEqual([x["event_id"] for x in leap],["E15"])
+        self.assertEqual(leap[0]["starts_on"],"2028-02-29 12:00:00.123456")
+        all_rows=self.report.personal_history()["items"]
+        self.assertEqual([row["event_id"] for row in all_rows],["E15","E12","E11","E10","E17","E16","E14","E13"])
+        for row in all_rows:
+            if row["event_id"] in ("E13","E14","E16","E17"):
+                self.assertTrue(row["withdrawn"] and not row["can_open"])
+                self.assertIsNone(row["starts_on"])
+                self.assertIsNone(row["ends_on"])
+        for value in ("not-a-date","2026-02-30 12:00:00","2026-13-01 12:00:00","0000-02-29 12:00:00",None):
+            self.assertIsNone(self.report._snapshot_datetime(value))
+        self.assertEqual(self.report._snapshot_datetime("2028-02-29T12:00:00.123456"),"2028-02-29T12:00:00.123456")
 
     def test_unknown_native_metrics_not_exact_zero(self):
         self.assertIsNone(rules.registered_count([{"answers":"malformed"}],"M1"))

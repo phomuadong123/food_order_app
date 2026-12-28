@@ -1,5 +1,5 @@
 import json
-from datetime import date
+from datetime import date,timedelta
 from hashlib import sha256
 from uuid import uuid4
 
@@ -9,6 +9,8 @@ from frappe.utils import get_datetime, now_datetime
 from food_order_app.conference import access, notifications
 from food_order_app.lunch_extensions.vote_auth import require_vote_csrf
 from food_order_app.vptutq_events import linked_scope
+from food_order_app.vptutq_events import domain as paging_rules
+from food_order_app.pagination import page_window,query_page
 
 AGENCY = "Conference Agency"
 GUEST = "Conference Guest"
@@ -201,9 +203,12 @@ def save_catalog(kind, values, name=None):
 
 
 @frappe.whitelist(allow_guest=True, methods=["GET"])
-def conferences():
+def conferences(page=None,page_size=20,search="",state="",start="",end=""):
     access.no_store()
     user = access.check_management("kitchen")
+    if page is not None:
+        return _conferences_page(user,page,page_size,search,state,start,end)
+    # Preserve the established unpaged response for existing callers.
     rows = frappe.get_all(CONFERENCE, fields=("name", *CONFERENCE_FIELDS, "status"),
                           order_by="starts_on desc, name")
     from food_order_app.conference.demo import visible_in_presentation
@@ -225,6 +230,67 @@ def conferences():
         row.vote_url = access.target(row.name)
         row.tracking_url = access.auth_path(row.name)
     return rows
+
+
+def _conferences_page(user,page,page_size,search,state,start,end):
+    """Read a bounded page with the existing conference scope, not a new grant."""
+    try:
+        page,size,_=paging_rules.pagination(page,page_size)
+        needle=paging_rules.like_term(search)
+        first=date.fromisoformat(start) if start else None
+        last=date.fromisoformat(end) if end else None
+        if (first and first.isoformat()!=start) or (last and last.isoformat()!=end) or (first and last and first>last):
+            raise ValueError()
+        after=last+timedelta(days=1) if last else None
+    except (ValueError,TypeError,OverflowError):
+        _check(False,"Bộ lọc hoặc số trang không hợp lệ.")
+    _check(state in ("",DRAFT,OPEN,SCHEDULED,EXPIRED,CLOSED,DONE,CANCELLED),"Trạng thái hội nghị không hợp lệ.")
+    from food_order_app.conference.demo import demo_site
+    if demo_site():
+        # Demo-only presentation rules stay unchanged. The native QA catalog
+        # is intentionally complete, then filtered/paged here; never use this
+        # branch for production.
+        rows=[row for row in conferences()
+              if (not state or row.status==state)
+              and (not first or get_datetime(row.starts_on).date()>=first)
+              and (not last or get_datetime(row.starts_on).date()<=last)
+              and search.strip().casefold() in (row.conference_name or "").casefold()]
+        pager=page_window(len(rows),page,size)
+        offset=(pager["page"]-1)*size
+        return dict(pager,items=rows[offset:offset+size])
+    where=["COALESCE(c.conference_name,'') LIKE %s ESCAPE '!'"]
+    params=[needle]
+    # Identical native visible_conferences scope: Admin sees all; kitchen
+    # sees unlinked or exactly assigned linked conference rows only.
+    if access.role(user)!="Admin":
+        where.append("""(NOT EXISTS (SELECT 1 FROM `tabVPTUTQ Event Meal` l WHERE l.conference=c.name)
+            OR EXISTS (SELECT 1 FROM `tabVPTUTQ Event Meal` l
+                JOIN `tabVPTUTQ Meal Assignment` a ON a.event_meal=l.name
+                WHERE l.conference=c.name AND a.zalo_user=%s AND a.enabled=1))""")
+        params.append(user.name)
+    if first:
+        where.append("c.starts_on >= %s");params.append(first.isoformat())
+    if after:
+        where.append("c.starts_on < %s");params.append(after.isoformat())
+    now=now_datetime()
+    if state:
+        where.append("""(CASE WHEN c.status=%s AND COALESCE(c.deadline,%s)<=%s THEN %s
+            WHEN c.status=%s AND c.registration_starts_on>%s THEN %s ELSE c.status END)=%s""")
+        params.extend((OPEN,now,now,EXPIRED,OPEN,now,SCHEDULED,state))
+    fields=",".join("c."+field for field in ("name",*CONFERENCE_FIELDS,"status"))
+    query=f"""SELECT {fields},
+        (SELECT COUNT(*) FROM `tabConference Invitation` i WHERE i.conference=c.name) AS invited,
+        (SELECT COUNT(*) FROM `tabConference Invitation` i WHERE i.conference=c.name AND i.responded_on IS NOT NULL) AS replied,
+        (SELECT COUNT(*) FROM `tabConference Meal` m WHERE m.parent=c.name AND m.parenttype='Meal Conference') AS meal_count
+        FROM `tabMeal Conference` c WHERE {" AND ".join(where)}
+        ORDER BY c.starts_on DESC,c.name"""
+    rows,pager=query_page(frappe.db,query,params,page,size)
+    for row in rows:
+        row.status=_state(row,now)
+        row.invited,row.replied,row.meal_count=int(row.invited),int(row.replied),int(row.meal_count)
+        row.vote_url=access.target(row.name)
+        row.tracking_url=access.auth_path(row.name)
+    return dict(pager,items=rows)
 
 
 @frappe.whitelist(allow_guest=True, methods=["GET"])

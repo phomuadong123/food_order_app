@@ -73,6 +73,7 @@ def model(role, *, invited=True, session=True, finance=True, extension=True):
     if invited and result["authenticated"]:
         result["invites"] = [dict(name="fixture-invite", title="Hội nghị triển khai nhiệm vụ",
                                   status="Đang lấy ý kiến", deadline_label="10:00 ngày 25/12/2026")]
+    result.update(can_invites=result["authenticated"],invite_search="",invite_pager={"page":1,"page_size":20,"total_records":len(result["invites"]),"total_pages":1})
     if not extension:
         result["can_stats"] = False
     return result
@@ -293,14 +294,15 @@ def empty_and_security_display_checks(browser, render):
 
     context = browser.new_context()
     item = model("OA")
-    item["invites"] = [dict(item["invites"][0], name=f"fixture-invite-{index}") for index in range(100)]
-    item["invites_truncated"] = True
+    item["invites"] = [dict(item["invites"][0], name=f"fixture-invite-{index}") for index in range(20)]
+    item["invite_pager"] = dict(page=6,page_size=20,total_records=131,total_pages=7)
     posted, unexpected = bindings(context, {"model": item}, render)
     page = context.new_page()
     page.goto(ORIGIN + HOME)
-    assert page.get_by_text("Đang hiển thị 100 lời mời gần đây.", exact=True).is_visible()
-    assert page.locator('button[name="target"][value="conference"]').count() == 100
-    assert not page.get_by_text("Xem tất cả", exact=True).count()
+    assert page.get_by_text("101–120 / 131 bản ghi", exact=True).is_visible()
+    assert page.locator('button[name="target"][value="conference"]').count() == 20
+    assert not page.get_by_text("Tối đa 100 lời mời gần đây", exact=True).count()
+    assert page.locator(".vpt-home-pager").get_by_role("link",name="Cuối").count()==1
     assert not posted and not unexpected
     checks += 1
     context.close()
@@ -351,7 +353,7 @@ def main():
         thread.start()
         try:
             with sync_playwright() as playwright:
-                browser = playwright.chromium.launch(executable_path=str(args.browser.resolve()), args=["--no-sandbox", "--disable-background-networking"])
+                browser = playwright.chromium.launch(executable_path=str(args.browser.resolve()), chromium_sandbox=True, args=["--disable-background-networking"])
                 layout = layout_checks(browser, render, args.screenshots)
                 navigation = navigation_checks(browser, render)
                 security = empty_and_security_display_checks(browser, render)

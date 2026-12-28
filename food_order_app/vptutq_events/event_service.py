@@ -256,18 +256,18 @@ def list_events(search="",owner="all",page=1,page_size=25):
         conditions.append("e.creator_zalo"+("=%s" if owner=="mine" else "<>%s"))
         params.append(user.name)
     where=" AND ".join(conditions)
-    rows=frappe.db.sql(f"""
+    rows,pager=a.sql_page(f"""
         SELECT e.name,e.event_code,e.title,e.organizer,e.event_type,e.starts_on,e.ends_on,e.response_deadline,e.creator_zalo,
             COALESCE(NULLIF(u.real_name,''),NULLIF(u.full_name,''),'Người dùng') AS creator_name
         FROM `tabVPTUTQ Event` e LEFT JOIN `tabZalo User Map` u ON u.name=e.creator_zalo
-        WHERE {where} ORDER BY e.starts_on DESC,e.name LIMIT %s OFFSET %s
-    """,(*params,size+1,offset),as_dict=True)
+        WHERE {where} ORDER BY e.starts_on DESC,e.name
+    """,params,page,size)
     now=now_datetime()
     result=[{"id":row.name,"event_code":row.event_code,"title":row.title,"organizer":row.organizer,
         "event_type":row.event_type,"starts_on":str(row.starts_on),"ends_on":str(row.ends_on),
         "response_deadline":str(row.response_deadline or ""),"state":d.lifecycle(get_datetime(row.starts_on),get_datetime(row.ends_on),now=now),
         "creator_name":row.creator_name,"own":row.creator_zalo==user.name} for row in rows]
-    return a.page_result(result,page,size)
+    return dict(pager,items=result)
 
 
 def event_detail(event_id):
@@ -297,14 +297,14 @@ def event_guests(event_id,search="",response="all",page=1,page_size=25):
         a.fail("Trạng thái phản hồi không hợp lệ.")
     filter_sql="" if response=="all" else " AND response_state=%s"
     parameters=(doc.name,needle,needle,needle,needle)+( () if response=="all" else (response,) )
-    rows=frappe.db.sql("""
+    rows,pager=a.sql_page("""
         SELECT name,guest_name,position,organization,department,notify_selected,response_state,
             substitute_name,substitute_organization,responded_on,response_source
         FROM `tabVPTUTQ Event Guest` WHERE event=%s AND is_current=1
         AND (guest_name LIKE %s ESCAPE '!' OR COALESCE(position,'') LIKE %s ESCAPE '!'
              OR COALESCE(organization,'') LIKE %s ESCAPE '!' OR COALESCE(department,'') LIKE %s ESCAPE '!')
-    """+filter_sql+" ORDER BY guest_name,name LIMIT %s OFFSET %s",(*parameters,size+1,offset),as_dict=True)
-    return a.page_result([_public_invite(row)|{"id":row.name,"notify_selected":bool(row.notify_selected)} for row in rows],page,size)
+    """+filter_sql+" ORDER BY guest_name,name",parameters,page,size)
+    return dict(pager,items=[_public_invite(row)|{"id":row.name,"notify_selected":bool(row.notify_selected)} for row in rows])
 
 
 def event_notices(event_id,page=1,page_size=25,state="all",verification_state="all",search="",start="",end="",milestone="all",date_basis="planned",kind="all",purpose="all"):
@@ -313,17 +313,17 @@ def event_notices(event_id,page=1,page_size=25,state="all",verification_state="a
     page,size,offset=a.checked(d.pagination,page,page_size)
     recipient_sql="COALESCE(i.guest_name,NULLIF(u.real_name,''),NULLIF(u.full_name,''),'Người tạo sự kiện')"
     filter_sql,params=a.checked(notice_logs.list_filters,state,verification_state,search,start,end,milestone,recipient_sql=recipient_sql,date_basis=date_basis,kind=kind,purpose=purpose)
-    rows=frappe.db.sql(f"""
+    rows,pager=a.sql_page(f"""
         SELECT n.name,n.milestone,n.due_on,n.state,n.kind,n.purpose,n.completed_on,n.failure_code,n.attempt_count,
             n.recipient_zalo,n.evaluated_on,n.attempted_on,n.accepted_on,n.verified_on,n.verification_state,n.verification_checked_on,n.verification_attempt_count,
             {recipient_sql} AS recipient_name
         FROM `tabVPTUTQ Event Notice` n LEFT JOIN `tabVPTUTQ Event Guest` i ON i.name=n.invitation AND i.event=n.event
         LEFT JOIN `tabZalo User Map` u ON u.name=n.recipient_zalo
-        WHERE n.event=%s{filter_sql} ORDER BY n.due_on,n.kind,n.name LIMIT %s OFFSET %s
-    """,(doc.name,*params,size+1,offset),as_dict=True)
+        WHERE n.event=%s{filter_sql} ORDER BY n.due_on,n.kind,n.name
+    """,(doc.name,*params),page,size)
     can_retry=_edit_allowed(doc,user)
-    return a.page_result([notice_logs.list_row(r,can_retry=can_retry)|{"milestone":r.milestone,"kind":r.kind,"purpose":r.purpose}
-                         for r in rows],page,size)
+    return dict(pager,items=[notice_logs.list_row(r,can_retry=can_retry)|{"milestone":r.milestone,"kind":r.kind,"purpose":r.purpose}
+                         for r in rows])
 
 
 def event_notice_logs(event_id,notice_id,page=1,page_size=25,step="all"):
@@ -340,14 +340,14 @@ def event_audit(event_id,page=1,page_size=25):
     identity.read_user(admin_only=True)
     doc=_event(event_id)
     page,size,offset=a.checked(d.pagination,page,page_size)
-    rows=frappe.db.sql("""
+    rows,pager=a.sql_page("""
         SELECT l.name,l.action,l.creation,l.details,
             COALESCE(NULLIF(u.real_name,''),NULLIF(u.full_name,''),'Hệ thống') AS actor_name
         FROM `tabVPTUTQ Event Audit` l LEFT JOIN `tabZalo User Map` u ON u.name=l.actor_zalo
-        WHERE l.event=%s ORDER BY l.creation DESC,l.name DESC LIMIT %s OFFSET %s
-    """,(doc.name,size+1,offset),as_dict=True)
-    return a.page_result([{"id":r.name,"action":r.action,"creation":str(r.creation),"actor_name":r.actor_name,
-        "details":json.loads(r.details or "{}")} for r in rows],page,size)
+        WHERE l.event=%s ORDER BY l.creation DESC,l.name DESC
+    """,(doc.name,),page,size)
+    return dict(pager,items=[{"id":r.name,"action":r.action,"creation":str(r.creation),"actor_name":r.actor_name,
+        "details":json.loads(r.details or "{}")} for r in rows])
 
 
 def update_basic():

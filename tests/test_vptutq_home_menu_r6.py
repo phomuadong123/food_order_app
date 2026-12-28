@@ -17,13 +17,13 @@ BASE='<!doctype html><html><head><title>{{ title }}</title></head><body>{% block
 BRAND={"unit":"Văn phòng Tỉnh ủy Tuyên Quang","logo":"","title":"Hệ thống quản lý Bếp ăn","copyright_lines":("Hệ thống quản lý Bếp ăn",)}
 class Page(HTMLParser):
     def __init__(self,markup):
-        super().__init__(convert_charrefs=True);self.forms=[];self.current=None;self.links=[];self.text=[];self.meta=[];self.timelines=[];self.clocks=[];self.feed(markup)
+        super().__init__(convert_charrefs=True);self.forms=[];self.get_forms=[];self.current=None;self.links=[];self.text=[];self.meta=[];self.timelines=[];self.clocks=[];self.feed(markup)
     def handle_starttag(self,tag,attrs):
         attrs=dict(attrs)
         if "data-vpt-timeline-slot" in attrs:self.timelines.append(attrs)
         if "data-vpt-timeline-clock" in attrs:self.clocks.append(attrs["data-vpt-timeline-clock"])
         if tag=="form":
-            assert self.current is None;self.current={"attrs":attrs,"inputs":{},"buttons":[]};self.forms.append(self.current)
+            assert self.current is None;self.current={"attrs":attrs,"inputs":{},"buttons":[]};(self.forms if attrs.get("method")=="post" else self.get_forms).append(self.current)
         elif tag=="input" and self.current is not None:
             name=attrs.get("name");assert name and name not in self.current["inputs"];self.current["inputs"][name]=attrs.get("value")
         elif tag=="button" and self.current is not None:self.current["buttons"].append(attrs)
@@ -41,7 +41,7 @@ def model(role,*,session=True,finance=True,extension=True,invite=True,login=True
     return dict(authenticated=auth,login_available=login,person="Người dùng hợp lệ",role={"U":"Người dùng","K":"Quản trị bếp","O":"Quản trị","G":"Đại biểu","X":"Chưa được cấp quyền","ANON":""}[role],notice="" if active or follower else "Vui lòng xác thực.",
         **caps,session={"name":"session-synthetic-R6","title":"Bữa trưa hằng ngày","date_label":"27/12/2026","status":"Đang mở"} if active and session else None,
         finance_available=bool(active and finance),csrf_token="framework-synthetic-R6",dashboard_csrf="dashboard-synthetic-R6",
-        invites=[{"name":"invite-synthetic-R6","title":"Hội nghị của tôi","status":"Đang lấy ý kiến","deadline_label":"11:30 ngày 27/12/2026"}] if caps["can_invites"] and invite else [],invites_truncated=False)
+        invites=[{"name":"invite-synthetic-R6","title":"Hội nghị của tôi","status":"Đang lấy ý kiến","deadline_label":"11:30 ngày 27/12/2026"}] if caps["can_invites"] and invite else [],invite_search="",invite_pager={"page":1,"page_size":20,"total_records":int(caps["can_invites"] and invite),"total_pages":1})
 
 @unittest.skipIf(Environment is None,"Jinja2 required; run targeted test using Frappe-compatible Python")
 class HomeMenuR6Tests(unittest.TestCase):
@@ -51,6 +51,10 @@ class HomeMenuR6Tests(unittest.TestCase):
         return Page(env.get_template("www/trang-chu.html").render(brand=BRAND,dashboard=d,native_handoff_document=handoff,title="Trang chủ",show_conference_person=d["authenticated"],person=d["person"]))
     def check_forms(self,p,expected):
         targets=[]
+        for f in p.get_forms:
+            self.assertEqual(f["attrs"].get("method"),"get")
+            self.assertEqual(f["attrs"].get("action"),"/trang-chu#vpt-home-invitations")
+            self.assertTrue(set(f["inputs"])<={"invite_search","invite_page_size","invite_page"})
         for f in p.forms:
             self.assertEqual(f["attrs"].get("method"),"post");self.assertEqual(f["attrs"].get("action"),ENTER);self.assertIn(f["attrs"].get("target"),(None,"_self"))
             self.assertEqual(len(f["buttons"]),1);button=f["buttons"][0]

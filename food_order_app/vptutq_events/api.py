@@ -9,6 +9,7 @@ import frappe
 
 from . import domain as d
 from . import identity
+from food_order_app.pagination import query_page
 
 MAP = "Zalo User Map"
 PROFILE = "VPTUTQ Guest Profile"
@@ -82,6 +83,10 @@ def page_result(rows, page, size):
     return {"items": rows[:size], "page": page, "page_size": size, "has_next": len(rows) > size}
 
 
+def sql_page(query, parameters, page, size):
+    return query_page(frappe.db,query,parameters,page,size)
+
+
 _DIRECTORY_COLUMNS = """
     u.name, COALESCE(NULLIF(u.real_name,''), NULLIF(u.full_name,''), 'Người dùng') AS full_name,
     COALESCE(p.name,'') AS metadata_id,
@@ -139,7 +144,7 @@ def directory(search="", page=1, page_size=25):
     # Original directory block retains its existing name ordering. Positively
     # discovered OA rows append in immutable observation sequence, including
     # verified but unlinked identities that cannot be selected for invitations.
-    rows = frappe.db.sql(f"""
+    rows,pager = sql_page(f"""
         SELECT name,full_name,position,organization,department,available,pending_link
         FROM (
             SELECT {_DIRECTORY_COLUMNS}, 0 AS pending_link,
@@ -160,9 +165,9 @@ def directory(search="", page=1, page_size=25):
               ))
         ) directory_rows
         ORDER BY append_block,CASE WHEN append_block=0 THEN full_name ELSE '' END,
-                 append_sequence,name LIMIT %s OFFSET %s
-    """, (*([value] * 6), size + 1, offset), as_dict=True)
-    return page_result([_public_person(row) for row in rows], page, size)
+                 append_sequence,name
+    """, ([value] * 6), page,size)
+    return dict(pager,items=[_public_person(row) for row in rows])
 
 
 @frappe.whitelist(allow_guest=True, methods=["GET"])
@@ -244,16 +249,16 @@ def groups(tab="mine", search="", page=1, page_size=25):
     page, size, offset = checked(d.pagination, page, page_size)
     value = checked(d.like_term, search)
     scope = "g.creator_zalo=%s" if tab == "mine" else "g.creator_zalo<>%s AND g.visibility='Shared'"
-    rows = frappe.db.sql(f"""
+    rows,pager = sql_page(f"""
         SELECT g.name,g.group_title,g.creator_zalo,g.visibility,g.archived,g.revision,
                COALESCE(NULLIF(u.real_name,''),NULLIF(u.full_name,''),'Người dùng') AS owner_name,
                (SELECT COUNT(*) FROM `tabVPTUTQ Group Member` m WHERE m.guest_group=g.name) AS member_count
         FROM `tabVPTUTQ Guest Group` g
         LEFT JOIN `tabZalo User Map` u ON u.name=g.creator_zalo
         WHERE COALESCE(g.archived,0)=0 AND ({scope}) AND g.group_title LIKE %s ESCAPE '!'
-        ORDER BY g.group_title,g.name LIMIT %s OFFSET %s
-    """, (user.name, value, size + 1, offset), as_dict=True)
-    return page_result([_public_group(row, user) for row in rows], page, size)
+        ORDER BY g.group_title,g.name
+    """, (user.name,value),page,size)
+    return dict(pager,items=[_public_group(row,user) for row in rows])
 
 
 @frappe.whitelist(allow_guest=True, methods=["GET"])
@@ -262,16 +267,16 @@ def group_members(group_id, search="", page=1, page_size=25):
     group = _group_row(group_id, user)
     page, size, offset = checked(d.pagination, page, page_size)
     value = checked(d.like_term, search)
-    rows = frappe.db.sql(f"""
+    rows,pager = sql_page(f"""
         SELECT {_DIRECTORY_COLUMNS} FROM `tabVPTUTQ Group Member` m
         INNER JOIN `tabVPTUTQ Guest Group` g ON g.name=m.guest_group
         INNER JOIN `tabZalo User Map` u ON u.name=m.zalo_user {_DIRECTORY_JOIN}
         WHERE m.guest_group=%s AND COALESCE(g.archived,0)=0
               AND (g.creator_zalo=%s OR g.visibility='Shared') AND {_DIRECTORY_FILTER}
-        ORDER BY full_name,u.name LIMIT %s OFFSET %s
-    """, (group.name, user.name, *([value] * 5), size + 1, offset), as_dict=True)
+        ORDER BY full_name,u.name
+    """,(group.name,user.name,*([value]*5)),page,size)
     group.member_count = frappe.db.count(MEMBER, filters={"guest_group": group.name})
-    result = page_result([_public_person(row) for row in rows], page, size)
+    result = dict(pager,items=[_public_person(row) for row in rows])
     result["group"] = _public_group(group, user)
     return result
 

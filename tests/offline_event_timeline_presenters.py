@@ -55,13 +55,13 @@ def main():
             if name=="list_events":data={"items":[base],"page":1,"has_next":False}
             elif name=="event_detail":data={**base,"invitation":{"response_state":"Pending"},"can_respond":False}
             elif name=="event_meals":data={"items":[meal],"page":1,"has_next":False}
-            elif name=="conferences":data=[conference]
+            elif name=="conferences":data={"items":[conference],"page":1,"page_size":20,"total_records":1,"total_pages":1,"has_next":False}
             elif name=="vote":data=user_conf()
             else:route.abort();return
             route.fulfill(status=200,headers={"content-type":"application/json","date":DATE},body=json.dumps({"message":data},ensure_ascii=False))
         ctx.route("**/*",handler)
         def scripts(*files):
-            for f in ("vptutq_timeline.js",*files):page.add_script_tag(content=(JS/f).read_text(encoding="utf8"))
+            for f in ("vptutq_timeline.js","vptutq_ui.js",*files):page.add_script_tag(content=(JS/f).read_text(encoding="utf8"))
         def timeline(label="Sắp diễn ra",index=0):
             loc=page.locator(".vpt-timeline").nth(index)
             loc.wait_for()

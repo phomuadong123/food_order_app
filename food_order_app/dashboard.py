@@ -1,5 +1,6 @@
 """Role-aware business Home. A dashboard session is not a Vote/payment/Desk grant."""
 from urllib.parse import urlencode
+from re import fullmatch
 
 import frappe
 from frappe.utils import now_datetime
@@ -8,10 +9,13 @@ from food_order_app import api, dashboard_auth as auth
 from food_order_app.conference import access
 from food_order_app.conference import api as conference_api
 from food_order_app.lunch_extensions.feature_flags import lunch_extensions_enabled
+from food_order_app.pagination import query_page, page_window
+from food_order_app.vptutq_events.domain import like_term
 
 ROLES = {"User": "Người dùng", "Quản trị bếp": "Quản trị bếp", "Admin": "Quản trị"}
 MANAGERS = {"Quản trị bếp", "Admin"}
-INVITE_LIMIT = 100
+INVITE_PAGE_SIZES = (10, 20, 50, 100)
+INVITE_PAGE_SIZE = 20
 TARGETS = {"daily", "payment", "statistics", "conference", "manage", "create", "agency", "service", "daily_reports", "event_meal", "history_conference"}
 # Only existing business routes. These values are not supplied by the client.
 MANAGEMENT = {"manage": None, "create": "create", "agency": "agency", "service": "service", "daily_reports": "daily"}
@@ -59,20 +63,44 @@ def _session():
                 status=DAILY_STATUS.get(window, "Đang mở"))
 
 
-def _invites(person, *, include_count=False):
-    # Only the caller's own invited, non-draft conferences; unpublished draft
-    # invitations are not auto-listed on Home. Existing direct links unaffected.
-    rows = frappe.db.sql("""
+def _invite_options(request):
+    # GET presentation parameters only; never accepted by dashboard.enter.
+    args=request.args if request else {}
+    raw_page=args.get("invite_page","1")
+    raw_size=args.get("invite_page_size",str(INVITE_PAGE_SIZE))
+    page=int(raw_page) if isinstance(raw_page,str) and fullmatch(r"[1-9][0-9]{0,8}",raw_page) else 1
+    size=int(raw_size) if isinstance(raw_size,str) and fullmatch(r"[1-9][0-9]{0,2}",raw_size) else INVITE_PAGE_SIZE
+    size=size if size in INVITE_PAGE_SIZES else INVITE_PAGE_SIZE
+    search=args.get("invite_search","")
+    try:
+        like_term(search)
+    except ValueError:
+        search=""
+    return page,size,search.strip()
+
+
+def _invites(person, page=1, size=INVITE_PAGE_SIZE, search=""):
+    # Exact own invitation and native non-draft scope for both count and page.
+    # EXISTS prevents duplicate invitations from creating duplicate conference cards.
+    query="""
         SELECT c.name,c.conference_name,c.status,c.registration_starts_on,c.deadline,c.starts_on,c.ends_on
-        FROM `tabConference Invitation` i
-        INNER JOIN `tabMeal Conference` c ON c.name=i.conference
-        WHERE i.zalo_user=%s AND c.status<>%s
-        ORDER BY c.starts_on DESC,c.name LIMIT %s
-    """, (person.name, conference_api.DRAFT, INVITE_LIMIT + 1), as_dict=True)
-    items = [dict(name=row.name, title=row.conference_name, status=conference_api._state(row),
-                  deadline=str(row.deadline or ""),starts_on=str(getattr(row,"starts_on",None) or ""),
-                  ends_on=str(getattr(row,"ends_on",None) or "")) for row in rows[:INVITE_LIMIT]]
-    return (items, len(rows) > INVITE_LIMIT) if include_count else items
+        FROM `tabMeal Conference` c
+        WHERE c.status<>%s AND EXISTS (SELECT 1 FROM `tabConference Invitation` i
+            WHERE i.conference=c.name AND i.zalo_user=%s)
+            AND COALESCE(c.conference_name,'') LIKE %s ESCAPE '!'
+        ORDER BY c.starts_on DESC,c.name
+    """
+    rows,info=query_page(frappe.db,query,(conference_api.DRAFT,person.name,like_term(search)),page,size)
+    items=[dict(name=row.name,title=row.conference_name,status=conference_api._state(row),
+                deadline=str(row.deadline or ""),starts_on=str(getattr(row,"starts_on",None) or ""),
+                ends_on=str(getattr(row,"ends_on",None) or "")) for row in rows]
+    return dict(info,items=items)
+
+
+def _own_conference(person, conference):
+    # Authorize exact target, independent of current search or result page.
+    return bool(frappe.db.exists("Conference Invitation",{"conference":conference,"zalo_user":person.name})
+        and frappe.db.get_value("Meal Conference",conference,"status") not in (None,conference_api.DRAFT))
 
 
 def page_context():
@@ -80,7 +108,8 @@ def page_context():
     request = getattr(frappe.local, "request", None)
     result = dict(authenticated=False, login_available=auth.login_available(), person="", role="",
                   can_daily=False, can_payment=False, can_manage=False, can_office=False, can_stats=False, can_invites=False,
-                  session=None, invites=[], invites_truncated=False, finance_available=False, csrf_token="", dashboard_csrf="",
+                  session=None, invites=[], invite_pager=page_window(0,1,INVITE_PAGE_SIZE), invite_search="",
+                  invite_page_sizes=INVITE_PAGE_SIZES, finance_available=False, csrf_token="", dashboard_csrf="",
                   notice=RETRY_NOTICE if request and request.args.get("access") == "retry" else EMPTY_NOTICE)
     principal = auth.current()
     if not principal:
@@ -93,14 +122,16 @@ def page_context():
     user = principal.user
     caps = _capabilities(user)
     can_invites = caps.pop("can_invites")
-    invites, truncated = _invites(user, include_count=True) if can_invites else ([], False)
+    invite_page,invite_size,invite_search=_invite_options(request)
+    invite_pager=_invites(user,invite_page,invite_size,invite_search) if can_invites else page_window(0,1,invite_size)
+    invites=invite_pager.pop("items",[])
     result.update(caps, authenticated=True, person=access.name_of(user) if caps["can_daily"] or can_invites else "",
                   role=ROLES[_business_role(user)] if caps["can_daily"] else
                        "Đại biểu" if can_invites else "Chưa được cấp quyền",
                   # Restore the inherited daily/wallet Home sections for
                   # eligible active roles, alongside Phase 2 event functions.
                   session=_session() if caps["can_daily"] else None,
-                  can_invites=bool(can_invites), invites=invites, invites_truncated=truncated,
+                  can_invites=bool(can_invites), invites=invites, invite_pager=invite_pager, invite_search=invite_search,
                   timeline_now=str(now_datetime()) if invites else "",
                   finance_available=caps["can_payment"] and _finance_available(),
                   dashboard_csrf=csrf, csrf_token=frappe.sessions.get_csrf_token(),
@@ -170,7 +201,7 @@ def _destination(principal, body):
             auth._deny()
         return "conference", None, access.target(conference=conference)
     if target == "conference":
-        if not caps["can_invites"] or body["conference_id"] not in {x["name"] for x in _invites(principal.user)}:
+        if not caps["can_invites"] or not _own_conference(principal.user,body["conference_id"]):
             auth._deny()
         return "conference", None, access.target(conference=body["conference_id"])
     if target not in MANAGEMENT or not caps["can_manage"] or (target in ("create", "agency") and not caps["can_office"]):

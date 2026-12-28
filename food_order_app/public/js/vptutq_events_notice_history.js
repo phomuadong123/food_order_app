@@ -104,9 +104,9 @@
         if(!scopeID(parent)||!(["event","meal"].includes(type))||(type==="event"&&!U.admin)||(type==="meal"&&config.canView!==true)||(!U.admin&&!U.kitchen))return empty("Bạn không có quyền xem lịch sử thông báo.");
         const listMethod=type==="event"?"event_notices":"event_meal_notices",logMethod=type==="event"?"event_notice_logs":"event_meal_notice_logs",key=type==="event"?"event_id":"event_meal_id";
         const parentArgs={[key]:parent};
-        let listSeq=0,detailSeq=0,page=1,logPage=1,activeNotice=null,returnFocus=null;
+        let listSeq=0,detailSeq=0,page=1,logPage=1,activeNotice=null,returnFocus=null,size=PAGE_SIZE,logSize=PAGE_SIZE;
         let filters={state:"all",verification_state:"all",search:"",start:"",end:"",date_basis:"planned",kind:"all",purpose:"all",...(type==="event"?{milestone:"all"}:{})};
-        const root=el("section",{class:"ev-notice-history"}),listPane=el("div",{}),detailPane=el("div",{hidden:true,tabindex:"-1"});
+        const root=el("section",{class:"ev-notice-history"}),listPane=el("div",{}),detailPane=el("div",{class:"ev-notice-detail",hidden:true,tabindex:"-1"});
         const listArea=el("div",{role:"region","aria-label":"Lịch sử thông báo"}),listStatus=el("p",{role:"status","aria-live":"polite"});
         const search=input("notice_search","",{maxlength:120,placeholder:"Tên người nhận"}),state=select("notice_state",STATES,"all"),verification=select("notice_verification",VERIFICATIONS,"all"),
             from=input("notice_start","",{type:"date"}),to=input("notice_end","",{type:"date"}),basis=select("notice_date_basis",DATE_BASES,"planned"),
@@ -127,15 +127,16 @@
         async function loadList(){
             const epoch=++listSeq;clear(listArea);listArea.append(empty("Đang tải lịch sử…"));listArea.setAttribute("aria-busy","true");U.localStatus(listStatus,"");
             try{
-                const r=resultList(await U.call(listMethod,{...parentArgs,...filters,page,page_size:PAGE_SIZE}));
+                const r=resultList(await U.call(listMethod,{...parentArgs,...filters,page,page_size:size}));
                 if(!active()||epoch!==listSeq)return;
+                page=r.page;
                 clear(listArea);const rows=r.items.map(row=>{
                     const detail=button("Xem chi tiết",()=>showDetail(row,detail));detail.disabled=!scopeID(row.id);
                     return [label(row),str(row.recipient_name)||"—",time(row.due_on),time(row.evaluated_on),el("div",{},time(row.attempted_on,"Chưa có lần gửi"),el("small",{},"Lần thử ghi nhận: "+count(row.attempt_count))),
                         el("div",{},"OA tiếp nhận: "+time(row.accepted_on),el("small",{},"Xác minh thành công: "+time(row.verified_on)),realTime(row.verification_checked_on)?el("small",{},"Kiểm tra gần nhất: "+time(row.verification_checked_on)):null,el("small",{},"Lần đối soát: "+count(row.verification_attempt_count))),el("div",{},statusBadge(row),row.failure_code?el("small",{},reasonText(row.failure_code)):null),detail];
                 });
                 const view=table("Lịch sử thông báo",["Mốc / Nội dung","Người nhận","Dự kiến gửi","Đánh giá mốc","Thử gửi thực tế","Tiếp nhận / xác minh","Kết quả","Thao tác"],rows);
-                if(view.classList)view.classList.add("ev-notice-table");listArea.append(view,pager(r,n=>{page=n;loadList()}));
+                if(view.classList)view.classList.add("ev-notice-table");listArea.append(view,pager(r,n=>{page=n;loadList()},n=>{size=n;page=1;loadList()}));
             }catch(e){if(active()&&epoch===listSeq){clear(listArea);listArea.append(info(e.message),button("Thử lại",loadList));U.localStatus(listStatus,"Không thể tải lịch sử thông báo.",true);}}
             finally{if(epoch===listSeq)listArea.removeAttribute("aria-busy");}
         }
@@ -160,7 +161,7 @@
                         if(!reason.value.trim())throw new U.RequestError("Nhập lý do gửi lại thông báo.",true);
                         const r=await U.call("retry_notice",{notice_type:type,notice_id:row.id,reason:reason.value.trim()},{write:true});
                         if(r?.state!=="Planned")throw new U.RequestError("Chưa xác nhận được trạng thái yêu cầu gửi lại.");
-                        back();await loadList();if(active())U.localStatus(listStatus,"Đã ghi nhận yêu cầu gửi lại. Chưa xác nhận gửi thành công.");
+                        back();await loadList();if(active())U.localStatus(listStatus,"Đã ghi nhận yêu cầu gửi lại. Chưa xác nhận gửi thành công.",false,"info");
                     },error),true);
                     retryPanel.append(info("Chỉ gửi lại thông báo đã bị từ chối gửi và đủ điều kiện. Hệ thống lưu lần mới, không xác nhận đã gửi thành công."),field("Lý do gửi lại *",reason),error,
                         actions(button("Hủy",()=>{clear(retryPanel);retryPanel.append(triggerRetry);}),confirm));
@@ -170,9 +171,10 @@
             async function loadLogs(){
                 const epoch=++detailSeq;clear(history);history.append(empty("Đang tải các bước và lịch sử…"));history.setAttribute("aria-busy","true");U.localStatus(detailStatus,"");
                 try{
-                    const r=resultList(await U.call(logMethod,{...parentArgs,notice_id:row.id,step:stepFilter,page:logPage,page_size:PAGE_SIZE}));
+                    const r=resultList(await U.call(logMethod,{...parentArgs,notice_id:row.id,step:stepFilter,page:logPage,page_size:logSize}));
                     if(!active()||activeNotice!==row||epoch!==detailSeq)return;
-                    clear(history);history.append(...(r.items.length?r.items.map(renderLog):[empty("Chưa có lần ghi nhận chi tiết.")]),pager(r,n=>{logPage=n;loadLogs()}));
+                    logPage=r.page;
+                    clear(history);history.append(...(r.items.length?r.items.map(renderLog):[empty("Chưa có lần ghi nhận chi tiết.")]),pager(r,n=>{logPage=n;loadLogs()},n=>{logSize=n;logPage=1;loadLogs()}));
                 }catch(e){if(active()&&activeNotice===row&&epoch===detailSeq){clear(history);history.append(info(e.message),button("Thử lại",loadLogs));U.localStatus(detailStatus,"Không thể tải lịch sử chi tiết.",true);}}
                 finally{if(epoch===detailSeq)history.removeAttribute("aria-busy");}
             }
@@ -197,7 +199,7 @@
     }
     function inboundView(config){
         if(!U.admin||!scopeID(config?.parent))return empty("Bạn không có quyền xem lịch sử tiếp nhận phản hồi.");
-        const root=el("section",{class:"ev-notice-history"}),area=el("div",{role:"region","aria-label":"Lịch sử tiếp nhận phản hồi"}),status=el("p",{role:"status","aria-live":"polite"});let page=1,seq=0;
+        const root=el("section",{class:"ev-notice-history"}),area=el("div",{role:"region","aria-label":"Lịch sử tiếp nhận phản hồi"}),status=el("p",{role:"status","aria-live":"polite"});let page=1,seq=0,size=PAGE_SIZE;
         let filters={search:"",status:"all",start:"",end:""};
         const search=input("inbound_search","",{maxlength:120,placeholder:"Tên người gửi, mã sự kiện hoặc nội dung chuẩn hóa"}),state=select("inbound_status",[["all","Tất cả kết quả"],["Recorded","Đã ghi nhận phản hồi"],["Held","Chưa áp dụng — cần đối soát"]],"all"),
             from=input("inbound_start","",{type:"date"}),to=input("inbound_end","",{type:"date"});
@@ -211,8 +213,9 @@
         async function load(){
             const epoch=++seq;clear(area);area.append(empty("Đang tải lịch sử tiếp nhận…"));area.setAttribute("aria-busy","true");U.localStatus(status,"");
             try{
-                const r=resultList(await U.call("event_inbound_logs",{event_id:config.parent,...filters,page,page_size:PAGE_SIZE}));
+                const r=resultList(await U.call("event_inbound_logs",{event_id:config.parent,...filters,page,page_size:size}));
                 if(!active()||epoch!==seq)return;
+                page=r.page;
                 clear(area);const rows=r.items.map(v=>{
                     const result=inboundPresentation(v),isSub=v.response_state==="Substitute";
                     return [str(v.guest_name)||"Chưa xác định",inboundCode(v.event_code),time(v.provider_occurred_on),time(v.fetched_on),time(v.evaluated_on),time(v.processed_on,"Chưa áp dụng"),
@@ -221,7 +224,7 @@
                         inboundDetail(v)];
                 });
                 const view=table("Lịch sử tiếp nhận phản hồi",["Người gửi đã liên kết","Mã sự kiện","Thời điểm tin OA","Tiếp nhận lúc","Đánh giá lúc","Áp dụng lúc","Phản hồi chuẩn hóa","Kết quả / lý do","Nội dung"],rows);
-                if(view.classList)view.classList.add("ev-notice-table");area.append(view,pager(r,n=>{page=n;load()}));
+                if(view.classList)view.classList.add("ev-notice-table");area.append(view,pager(r,n=>{page=n;load()},n=>{size=n;page=1;load()}));
             }catch(e){if(active()&&epoch===seq){clear(area);area.append(info(e.message),button("Thử lại",load));U.localStatus(status,"Không thể tải lịch sử tiếp nhận phản hồi.",true);}}
             finally{if(epoch===seq)area.removeAttribute("aria-busy");}
         }

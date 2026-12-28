@@ -420,15 +420,15 @@ def event_inbound_logs(event_id,page=1,page_size=25,search="",status="all",start
         where.append("r.evaluated_on<%s");args.append(after)
     # Verify the retained event/invitation/actor relation, including withdrawn
     # historic invites. Never associate unscoped diagnostics with an event.
-    rows=frappe.db.sql("""
+    rows,pager=a.sql_page("""
         SELECT r.name,r.receipt_key,r.guest_name,r.event_code,r.provider_occurred_on,
             r.provider_epoch_ms,r.fetched_on,r.evaluated_on,r.processed_on,r.command_text,
             r.response_state,r.substitute_name,r.substitute_organization,r.status,r.reason,
             r.before_response,r.after_response
         FROM `tabVPTUTQ OA Inbound Receipt` r
         JOIN `tabVPTUTQ Event Guest` i ON i.name=r.invitation AND i.event=r.event AND i.zalo_user=r.actor_zalo
-        WHERE """+" AND ".join(where)+" ORDER BY r.evaluated_on DESC,r.name DESC LIMIT %s OFFSET %s",
-        (*args,size+1,offset),as_dict=True)
+        WHERE """+" AND ".join(where)+" ORDER BY r.evaluated_on DESC,r.name DESC",
+        args,page,size)
     items=[{"id":r.name,"message_ref":r.receipt_key,"guest_name":r.guest_name,"event_code":r.event_code,
         "provider_occurred_on":str(r.provider_occurred_on or ""),"provider_epoch_ms":r.provider_epoch_ms or "",
         "fetched_on":str(r.fetched_on or ""),"evaluated_on":str(r.evaluated_on),"processed_on":str(r.processed_on or ""),
@@ -436,4 +436,4 @@ def event_inbound_logs(event_id,page=1,page_size=25,search="",status="all",start
         "substitute_name":r.substitute_name or "","substitute_organization":r.substitute_organization or "",
         "status":r.status,"reason":r.reason,"before_response":json.loads(r.before_response) if r.before_response else None,
         "after_response":json.loads(r.after_response) if r.after_response else None} for r in rows]
-    return a.page_result(items,page,size)
+    return dict(pager,items=items)

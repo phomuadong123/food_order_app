@@ -12,13 +12,13 @@
             actions(button("＋ Tạo cơm hội nghị",createAction,true)):null);
         const area=el("div",{});
         root.append(area);
-        let seq=0;
+        let seq=0,size=SIZE;
         async function load(page=1){
             const id=++seq;area.setAttribute("aria-busy","true");
             try{
-                const r=await U.call("event_meals",{event_id:d.id,page,page_size:SIZE});
+                const r=await U.call("event_meals",{event_id:d.id,page,page_size:size});
                 if(!U.alive(token)||id!==seq||!root.isConnected)return;
-                clear(area);
+                page=r.page;clear(area);
                 const items=assignedOnly?r.items.filter(v=>v.can_service===true):r.items;
                 area.append(table("Bữa cơm hội nghị",["Bữa cơm","Thời gian / Hạn đăng ký","Địa điểm","Khách mời","Trạng thái","Thao tác"],items.map(v=>[
                     el("div",{},el("strong",{},v.title),el("small",{},v.meal_period||"")),
@@ -30,7 +30,7 @@
                     actions(button(v.can_manage?"Quản lý bữa cơm":v.can_service?"Xem phục vụ":"Xem đăng ký",()=>U.enterConference(v.conference_id)),
                     v.can_edit_basic===true&&v.basic&&Object.keys(v.basic).length?button("Cập nhật thông tin",()=>editBasic(v,()=>load(page))):null,
                     (U.admin||U.kitchen)&&v.can_view_notices===true?button("Thông báo",()=>notices(v)):null)])),
-                    pager(r,n=>load(n)));
+                    pager(r,n=>load(n),n=>{size=n;load(1)}));
             }catch(e){if(U.alive(token)&&id===seq&&root.isConnected){clear(area);area.append(info(e.message),button("Thử lại",()=>load(page)));}}
             finally{if(id===seq)area.removeAttribute("aria-busy");}
         }
@@ -63,7 +63,7 @@
     function personLabel(p){return [p.full_name||"Người dùng",p.position,p.organization,p.department].filter(Boolean).join(" · ");}
     function peopleDialog(titleText,people,initial,apply){
         const result=new Set(initial),source=new Map(people.map(p=>[p.id,p]));
-        let page=1;
+        let page=1,size=SIZE;
         const search=input("meal_guest_search","",{maxlength:120,placeholder:"Họ tên, đơn vị, phòng ban"});
         const header=el("div",{class:"ev-summary"}),list=el("div",{class:"ev-select-list"}),foot=el("div",{});
         const initialKey=JSON.stringify([...initial].sort());
@@ -75,8 +75,8 @@
             updateCount();
             const needle=search.value.trim().toLocaleLowerCase("vi");
             const all=people.filter(p=>personLabel(p).toLocaleLowerCase("vi").includes(needle));
-            const max=Math.max(1,Math.ceil(all.length/SIZE));page=Math.max(1,Math.min(page,max));
-            const visible=all.slice((page-1)*SIZE,page*SIZE);
+            const max=Math.max(1,Math.ceil(all.length/size));page=Math.max(1,Math.min(page,max));
+            const visible=all.slice((page-1)*size,page*size);
             clear(list);
             const pageAll=check("Chọn tất cả trên trang hiện tại",visible.length>0&&visible.every(p=>result.has(p.id)),e=>{
                 visible.forEach(p=>e.target.checked?result.add(p.id):result.delete(p.id));load();
@@ -86,7 +86,7 @@
             for(const p of visible)list.append(check(p.full_name||"Người dùng",result.has(p.id),e=>{
                 e.target.checked?result.add(p.id):result.delete(p.id);updateCount();pageAll.querySelector("input").checked=visible.every(x=>result.has(x.id));
             },false,[p.position,p.organization,p.department].filter(Boolean).join(" · ")));
-            clear(foot);foot.append(pager({page,has_next:page<max},n=>{page=n;load()}));
+            clear(foot);foot.append(pager({page,page_size:size,total_records:all.length,total_pages:max,has_next:page<max},n=>{page=n;load()},n=>{size=n;page=1;load()}));
         }
         search.addEventListener("input",()=>load(true));
         load();

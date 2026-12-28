@@ -6,6 +6,7 @@ import json
 import frappe
 
 from . import domain as d
+from food_order_app.pagination import page_window
 
 LOG="VPTUTQ Notice Log"
 PHASES=("Evaluation","Claim","Result","Verification")
@@ -174,6 +175,7 @@ def list_logs(filters,page,size,offset,step="all"):
     d.require(step in ("all",*STEPS),"Bước thông báo không hợp lệ.")
     filters=dict(filters)
     if step!="all":filters["step"]=step
+    pager=page_window(frappe.db.count(LOG,filters=filters),page,size)
     rows=frappe.get_all(LOG,filters=filters,fields=list(PUBLIC_FIELDS),order_by="observed_on asc,creation asc,name asc",
-                        limit_start=offset,limit_page_length=size+1)
-    return {"items":[public_row(row) for row in rows[:size]],"page":page,"page_size":size,"has_next":len(rows)>size}
+                        limit_start=(pager["page"]-1)*size,limit_page_length=size) if pager["total_records"] else []
+    return dict(pager,items=[public_row(row) for row in rows])

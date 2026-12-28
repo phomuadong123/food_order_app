@@ -1,5 +1,5 @@
 /* The product dashboard is server-rendered. JavaScript only filters the
- * displayed menu and revalidates a browser back/forward cache restore. */
+ * displayed menu, handles page-size form submission, and revalidates a browser back/forward cache restore. */
 (() => {
     "use strict";
     const privatePage = document.getElementById("vpt-home-private");
@@ -19,7 +19,8 @@
     const input = document.getElementById("vpt-home-search");
     const searchBox = document.getElementById("vpt-home-search-box");
     const noResult = document.getElementById("vpt-home-no-result");
-    const ownLink = document.getElementById("vpt-home-own-link");
+    for (const size of privatePage.querySelectorAll("[data-pager-size]"))
+        size.addEventListener("change", () => size.form.requestSubmit());
     if (!input || !noResult || !searchBox) return;
     searchBox.hidden = false;
     const normalize = (value) => String(value).normalize("NFD")
@@ -27,13 +28,11 @@
 
     function filter() {
         const query = normalize(input.value);
-        const ownMatches = Boolean(ownLink && normalize(ownLink.textContent).includes(query));
         let total = 0;
         for (const group of privatePage.querySelectorAll("[data-home-group]")) {
             let groupCount = 0;
             for (const card of group.querySelectorAll("[data-home-card]")) {
-                const show = normalize(card.textContent).includes(query)
-                    || (group.id === "vpt-home-invitations" && ownMatches);
+                const show = normalize(card.textContent).includes(query);
                 card.hidden = !show;
                 groupCount += Number(show);
             }

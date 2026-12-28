@@ -15,7 +15,7 @@
     // No free-form opaque IDs, only bound selections from actual authorized lists.
     function choose(kind,currently,onSelect){
         let mode=kind==="group"?"mine":kind==="event"?"all":"";
-        let q="",page=1,seq=0;
+        let q="",page=1,seq=0,size=SIZE;
         const shell=el("div",{}),area=el("div",{});
         const search=input("query","",{maxlength:120,placeholder:kind==="group"?"Tên nhóm":kind==="event"?"Tên sự kiện hoặc đơn vị":"Họ tên, đơn vị"});
         const modeSelect=kind==="group"?select("mode",[["mine","Nhóm của tôi"],["shared","Nhóm dùng chung"]],mode):null;
@@ -26,11 +26,11 @@
             const n=++seq;area.setAttribute("aria-busy","true");
             try{
                 let result;
-                if(kind==="group")result=await U.call("groups",{tab:mode,search:q,page,page_size:SIZE});
-                else if(kind==="event")result=await U.call("list_events",{owner:"all",search:q,page,page_size:SIZE});
-                else result=await U.call("filter_options",{option:kind,search:q,page,page_size:SIZE});
+                if(kind==="group")result=await U.call("groups",{tab:mode,search:q,page,page_size:size});
+                else if(kind==="event")result=await U.call("list_events",{owner:"all",search:q,page,page_size:size});
+                else result=await U.call("filter_options",{option:kind,search:q,page,page_size:size});
                 if(n!==seq||!area.isConnected)return;
-                clear(area);
+                page=result.page;clear(area);
                 if(!result.items.length)area.append(empty());
                 for(const item of result.items){
                     let name=kind==="group"||kind==="event"?item.title:item.full_name;
@@ -39,7 +39,7 @@
                     area.append(el("div",{class:"ev-summary"},el("div",{},el("strong",{},name),el("p",{class:"ev-subtle"},sub)),
                         button(currently&&currently.id===item.id?"Đã chọn":"Chọn",()=>{onSelect({id:item.id,label:name});U.closeModal();},false)));
                 }
-                area.append(pager(result,p=>{page=p;load()}));
+                area.append(pager(result,p=>{page=p;load()},n=>{size=n;page=1;load()}));
             }catch(e){if(n===seq)U.localStatus(m.errors,e.message,true);}
             finally{if(n===seq)area.removeAttribute("aria-busy")}
         }
@@ -63,7 +63,7 @@
         const filter=card("",el("div",{class:"ev-filter"},field("Từ ngày",start),field("Đến ngày",end),field("Tìm kiếm",search),
             U.admin?field("Người tạo / phạm vi",scope):null,selectedControls,actions(doSearch)));
         U.show(el("div",{},title("Báo cáo, thống kê","Số liệu phản hồi và dữ liệu bữa cơm theo đúng bộ lọc, phạm vi được cấp."),tabrow,filter,status,results));
-        let applied=null,seq=0;
+        let applied=null,seq=0,size=SIZE;
         function currentFilters(){
             if(start.value&&end.value&&start.value>end.value)throw new U.RequestError("Ngày kết thúc phải từ ngày bắt đầu trở đi.",true);
             return {kind,scope:U.admin?scope.value:"all",creator_id:U.admin?selected.creator?.id||"":"",
@@ -82,9 +82,9 @@
             U.localStatus(status,"Đang tổng hợp dữ liệu…");
             const used={...applied};
             try{
-                const r=await U.call("report",{...used,page,page_size:SIZE});
+                const r=await U.call("report",{...used,page,page_size:size});
                 if(!U.alive(token)||seq!==id)return;
-                clear(results);results.append(renderReport(r,used,()=>load(1)),pager(r,n=>load(n)));
+                clear(results);results.append(renderReport(r,used,()=>load(1)),pager(r,n=>load(n),n=>{size=n;load(1)}));
                 U.localStatus(status,"");
             }catch(e){if(U.alive(token)&&seq===id){clear(results);results.append(info(e.message),button("Thử lại",()=>load(page)));U.localStatus(status,"",false);}}
             finally{if(seq===id)results.removeAttribute("aria-busy");}
@@ -130,7 +130,7 @@
         tab();apply();
     }
     function mealRoster(meal,filters){
-        let page=1,seq=0;
+        let page=1,seq=0,size=SIZE;
         const holder=el("div",{});
         const m=U.modal("Khách mời bữa cơm: "+(meal.conference_name||"Bữa cơm hội nghị"),el("div",{},
             el("p",{class:"ev-subtle"},(meal.title||"")+" · "+date(meal.meal_starts_on)),
@@ -138,13 +138,13 @@
         async function load(){
             const id=++seq;holder.setAttribute("aria-busy","true");
             try{
-                const r=await U.call("meal_guests",{...filters,conference_id:meal.conference_id,meal_id:meal.meal_id,page,page_size:SIZE});
+                const r=await U.call("meal_guests",{...filters,conference_id:meal.conference_id,meal_id:meal.meal_id,page,page_size:size});
                 if(id!==seq||!holder.isConnected)return;
-                clear(holder);
+                page=r.page;clear(holder);
                 holder.append(table("Khách mời từng bữa",["Khách mời","Chức vụ / Đơn vị","Đăng ký hiện tại","Tại thời điểm chốt","Phản hồi lúc","Trạng thái phục vụ bữa","Phục vụ thực tế"],
                     r.items.map(p=>[p.guest_name||"—",[p.position,p.organization].filter(Boolean).join(" · ")||"—",
                         reg[p.registration_state]||"—",reg[p.closed_registration_state]||"—",date(p.responded_on),p.service_status||"—",nullText(p.actual_served)])),
-                    pager(r,n=>{page=n;load()}));
+                    pager(r,n=>{page=n;load()},n=>{size=n;page=1;load()}));
             }catch(e){if(id===seq)U.localStatus(m.errors,e.message,true);}
             finally{if(id===seq)holder.removeAttribute("aria-busy");}
         }
@@ -152,7 +152,7 @@
     }
     function historyPage(){
         const token=U.start(),body=el("div",{}),tabrow=el("div",{}),start=dateField("start"),end=dateField("end");
-        let kind="event",seq=0;
+        let kind="event",seq=0,size=SIZE;
         const f=card("",el("div",{class:"ev-filter"},field("Từ ngày",start),field("Đến ngày",end),button("Tìm kiếm",()=>load(1),true)));
         U.show(el("div",{class:"ev-guest"},title("Lịch sử cá nhân","Tra cứu các sự kiện và bữa cơm hội nghị của riêng bạn."),tabrow,f,body));
         function tab(){clear(tabrow);tabrow.append(U.tabs([["event","Sự kiện"],["meal","Bữa cơm hội nghị"]],kind,v=>{kind=v;tab();load(1)}));}
@@ -160,7 +160,7 @@
             if(start.value&&end.value&&start.value>end.value){U.status("Ngày kết thúc phải từ ngày bắt đầu trở đi.",true);return;}
             const id=++seq,used=kind;body.setAttribute("aria-busy","true");
             try{
-                const r=await U.call("personal_history",{kind:used,start:start.value,end:end.value,page,page_size:SIZE});
+                const r=await U.call("personal_history",{kind:used,start:start.value,end:end.value,page,page_size:size});
                 if(!U.alive(token)||id!==seq)return;
                 clear(body);
                 if(!r.items.length)body.append(empty("Chưa có lịch sử trong thời gian đã chọn."));
@@ -178,7 +178,7 @@
                                 p.conference_status==="Bản nháp"?info("Bữa cơm chưa công bố. Chỉ xem thông tin lịch sử."):null));
                     }
                 }
-                body.append(pager(r,n=>load(n)));U.status("");
+                body.append(pager(r,n=>load(n),n=>{size=n;load(1)}));U.status("");
             }catch(e){if(U.alive(token)&&id===seq){clear(body);body.append(info(e.message),button("Thử lại",()=>load(page)));}}
             finally{if(id===seq)body.removeAttribute("aria-busy")}
         }

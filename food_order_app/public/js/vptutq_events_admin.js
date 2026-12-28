@@ -12,9 +12,9 @@
     const personMeta=p=>[p.position,p.organization,p.department].filter(Boolean).join(" · ");
     const displayPerson=p=>el("div",{},el("strong",{},identityName(p)),el("small",{},personMeta(p)||"—"));
     const write=(method,payload,options={})=>U.call(method,payload,{write:true,...options});
-    let listState={search:"",owner:U.admin?"all":"invited",page:1};
-    let directoryState={search:"",page:1};
-    let groupState={search:"",tab:"mine",page:1};
+    let listState={search:"",owner:U.admin?"all":"invited",page:1,page_size:25};
+    let directoryState={search:"",page:1,page_size:25};
+    let groupState={search:"",tab:"mine",page:1,page_size:25};
     let navMode={view:"list",event:null};
     const pageSize=25;
     const validPageId=value=>typeof value==="string"&&value.length>0&&value.length<=140&&!/[\x00-\x1f\x7f]/.test(value);
@@ -48,7 +48,7 @@
         const area=el("section",{"aria-busy":"true"});
         const s=input("search",listState.search,{placeholder:"Tìm tên, đơn vị hoặc mã sự kiện",maxlength:120});
         const owner=U.admin?select("owner",[["all","Tất cả sự kiện"],["mine","Do tôi tạo"],["others","Quản trị khác"],["invited","Sự kiện tôi được mời"]],listState.owner):null;
-        const submit=button("Tìm kiếm",()=>{listState={search:s.value.trim(),owner:owner?owner.value:"invited",page:1};loadList()},true);
+        const submit=button("Tìm kiếm",()=>{listState={...listState,search:s.value.trim(),owner:owner?owner.value:"invited",page:1};loadList()},true);
         s.addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();submit.click()}});
         const filter=card("",el("div",{class:"ev-filter"},field("Tìm kiếm",s),owner?field("Người tạo / danh mục",owner):null,
             actions(submit,button("Xóa lọc",()=>{s.value="";if(owner)owner.value="all";submit.click();}))));
@@ -60,13 +60,14 @@
             area.setAttribute("aria-busy","true");
             U.status("Đang tải danh sách…");
             try{
-                const result=await U.call("list_events",{...listState,page_size:pageSize});
+                const result=await U.call("list_events",listState);
                 if(!U.alive(token)||epoch!==seq)return;
+                listState.page=result.page;
                 const rows=result.items.map(v=>[el("div",{},el("strong",{},v.title),el("small",{},v.event_type+" · "+v.organizer),el("small",{},v.event_code)),
                     el("div",{},date(v.starts_on),el("small",{},"Đến "+date(v.ends_on))),eventState(v.state,v.starts_on,v.ends_on),U.admin?textCreator(v):null,
                     button("Xem chi tiết",()=>nav("detail",v.id))].filter(x=>x!==null));
                 clear(area);area.append(table("Danh sách sự kiện",U.admin?["Sự kiện","Thời gian","Trạng thái","Người tạo","Thao tác"]:["Sự kiện","Thời gian","Trạng thái","Thao tác"],rows),
-                    pager(result,p=>{listState.page=p;loadList();}));
+                    pager(result,p=>{listState.page=p;loadList();},n=>{listState.page_size=n;listState.page=1;loadList();}));
                 U.status("");
             }catch(e){if(U.alive(token)&&epoch===seq){clear(area);area.append(info(e.message),button("Thử lại",loadList));U.status("",false);}}
             finally{if(epoch===seq)area.removeAttribute("aria-busy")}
@@ -77,10 +78,10 @@
     function directory(){
         const token=U.start(),area=el("section",{}),syncArea=el("section",{"aria-live":"polite"});
         const search=input("search",directoryState.search,{maxlength:120,placeholder:"Họ tên, chức vụ, đơn vị, phòng ban"});
-        const run=button("Tìm kiếm",()=>{directoryState={search:search.value.trim(),page:1};load()},true);
+        const run=button("Tìm kiếm",()=>{directoryState={...directoryState,search:search.value.trim(),page:1};load()},true);
         search.addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();run.click()}});
         const syncButton=button("Đồng bộ người quan tâm OA",()=>U.guarded(syncButton,async()=>{
-            await write("sync_followers",{});pollRemaining=12;await loadSync();
+            await write("sync_followers",{});U.status("Đã ghi nhận yêu cầu đồng bộ.",false,"info");pollRemaining=12;await loadSync();
         }),true);
         const refresh=button("Làm mới dữ liệu",()=>{pollRemaining=12;load();loadSync();});
         const syncLabels={Queued:"Chờ đồng bộ",Running:"Đang đồng bộ",Completed:"Hoàn tất lượt quét",Partial:"Đã ghi nhận một phần",Held:"Chưa đồng bộ được",Busy:"Đang có lượt đồng bộ khác",Failed:"Đồng bộ chưa hoàn tất"};
@@ -113,11 +114,12 @@
         async function load(){
             const id=++seq;area.setAttribute("aria-busy","true");
             try{
-                const r=await U.call("directory",{...directoryState,page_size:pageSize});
+                const r=await U.call("directory",directoryState);
                 if(!U.alive(token)||id!==seq)return;
+                directoryState.page=r.page;
                 clear(area);area.append(table("Khách mời OA",["Họ tên","Chức vụ","Đơn vị","Phòng ban","Trạng thái","Thao tác"],
                     r.items.map(p=>[identityName(p),p.position||"—",p.organization||"—",p.department||"—",badge(p.pending_link?"Chưa liên kết tài khoản":p.available?"Đang quan tâm":"Không còn khả dụng",p.available?"ok":""),
-                        button("Cập nhật",()=>editPerson(p,load),false,{disabled:!p.available})])),pager(r,p=>{directoryState.page=p;load()}));
+                        button("Cập nhật",()=>editPerson(p,load),false,{disabled:!p.available})])),pager(r,p=>{directoryState.page=p;load()},n=>{directoryState.page_size=n;directoryState.page=1;load()}));
             }catch(e){if(U.alive(token)&&id===seq){clear(area);area.append(info(e.message),button("Thử lại",load));}}
             finally{if(id===seq)area.removeAttribute("aria-busy")}
         }
@@ -135,7 +137,7 @@
     // A picker owns one unique Set; filter/tab/page changes never replace it.
     function picker(config){
         const selected=config.selected, known=new Map((config.known||[]).map(p=>[p.id,p])), unavailable=new Set();
-        let tab=config.groupMode?(config.groupId?"existing":"all"):"mine", group=null, search="", page=1, seq=0;
+        let tab=config.groupMode?(config.groupId?"existing":"all"):"mine", group=null, search="", page=1, seq=0,pickSize=pageSize,reviewSize=pageSize;
         let groupCache=new Map(), selectionReviewPage=1;
         let reviewTimer=null;
         const root=el("div",{}), summary=el("div",{class:"ev-summary"}), bar=el("div",{}), body=el("div",{class:"ev-select-list"}), bottom=el("div",{}),
@@ -190,12 +192,12 @@
             try{
                 const groupsView=(!config.groupMode&&["mine","shared"].includes(tab)&&!group);
                 let r;
-                if(groupsView)r=await U.call("groups",{tab,search,page,page_size:pageSize});
-                else if(group)r=await U.call("group_members",{group_id:group.id,search,page,page_size:pageSize});
-                else if(tab==="existing")r=await U.call("group_members",{group_id:config.groupId,search,page,page_size:pageSize});
-                else r=await U.call("directory",{search,page,page_size:pageSize});
+                if(groupsView)r=await U.call("groups",{tab,search,page,page_size:pickSize});
+                else if(group)r=await U.call("group_members",{group_id:group.id,search,page,page_size:pickSize});
+                else if(tab==="existing")r=await U.call("group_members",{group_id:config.groupId,search,page,page_size:pickSize});
+                else r=await U.call("directory",{search,page,page_size:pickSize});
                 if(epoch!==seq||!root.isConnected)return;
-                clear(body);
+                page=r.page;clear(body);
                 if(groupsView){
                     if(!r.items.length)body.append(empty("Chưa tìm thấy nhóm khách mời."));
                     for(const g of r.items)body.append(el("div",{class:"ev-card"},el("strong",{},g.title),
@@ -218,14 +220,14 @@
                     }
                     redrawPeople();
                 }
-                bottom.append(pager(r,v=>{page=v;load();}));
+                bottom.append(pager(r,v=>{page=v;load();},n=>{pickSize=n;page=1;load();}));
             }catch(e){if(epoch===seq&&root.isConnected){clear(body);body.append(info(e.message),button("Thử lại",load));}}
             finally{if(epoch===seq)body.removeAttribute("aria-busy")}
         }
         let reviewSeq=0;
         async function renderReview(){
-            const rid=++reviewSeq, ids=[...selected], max=Math.max(1,Math.ceil(ids.length/pageSize));selectionReviewPage=Math.max(1,Math.min(selectionReviewPage,max));
-            const slice=ids.slice((selectionReviewPage-1)*pageSize,selectionReviewPage*pageSize);
+            const rid=++reviewSeq, ids=[...selected], max=Math.max(1,Math.ceil(ids.length/reviewSize));selectionReviewPage=Math.max(1,Math.min(selectionReviewPage,max));
+            const slice=ids.slice((selectionReviewPage-1)*reviewSize,selectionReviewPage*reviewSize);
             clear(review);review.append(el("h3",{},"Danh sách đã chọn"),empty("Đang đối chiếu thông tin…"));
             try{
                 const unknown=slice.filter(id=>!known.has(id));
@@ -247,7 +249,7 @@
                 if(!slice.length)review.append(empty("Chưa chọn khách mời."));
                 const stale=[...selected].filter(id=>unavailable.has(id)&&!known.has(id));
                 if(!config.groupMode&&stale.length)review.append(lockControl(button("Bỏ "+stale.length+" khách mời không còn khả dụng",()=>{if(!coordinator.busy()&&window.confirm("Bỏ các khách mời không còn khả dụng khỏi sự kiện?")){stale.forEach(id=>selected.delete(id));note();load();}})));
-                review.append(pager({page:selectionReviewPage,has_next:selectionReviewPage<max},n=>{selectionReviewPage=n;renderReview()}));
+                review.append(pager({page:selectionReviewPage,page_size:reviewSize,total_records:ids.length,total_pages:max,has_next:selectionReviewPage<max},n=>{selectionReviewPage=n;renderReview()},n=>{reviewSize=n;selectionReviewPage=1;renderReview()}));
             }catch(e){if(rid===reviewSeq){clear(review);review.append(info(e.message),button("Thử lại",renderReview));}}
         }
         // The initial request runs after the constructed picker is mounted.
@@ -258,8 +260,8 @@
         if(g&&(!g.can_edit||viewOnly)){
             const list=el("div",{});
             const m=U.modal(g.title,el("div",{},el("p",{class:"ev-subtle"},groupNames[g.visibility]+" · "+(g.owner_name||"")),list),button("Đóng",U.closeModal));
-            let gp=1;
-            async function load(){try{const r=await U.call("group_members",{group_id:g.id,page:gp,page_size:pageSize});clear(list);list.append(table("Thành viên nhóm",["Họ tên","Trạng thái"],r.items.map(p=>[displayPerson(p),badge(p.available?"Đang quan tâm":"Không còn khả dụng",p.available?"ok":"")])),pager(r,n=>{gp=n;load()}));}catch(e){U.localStatus(m.errors,e.message,true);}}
+            let gp=1,memberSize=pageSize;
+            async function load(){try{const r=await U.call("group_members",{group_id:g.id,page:gp,page_size:memberSize});if(!list.isConnected)return;gp=r.page;clear(list);list.append(table("Thành viên nhóm",["Họ tên","Trạng thái"],r.items.map(p=>[displayPerson(p),badge(p.available?"Đang quan tâm":"Không còn khả dụng",p.available?"ok":"")])),pager(r,n=>{gp=n;load()},n=>{memberSize=n;gp=1;load()}));}catch(e){U.localStatus(m.errors,e.message,true);}}
             load();return;
         }
         const chosen=new Set();
@@ -287,10 +289,11 @@
             const id=++seq;clear(choice);choice.append(tabs([["mine","Nhóm của tôi"],["shared","Nhóm dùng chung"]],groupState.tab,k=>{groupState.tab=k;groupState.page=1;load();}));
             area.setAttribute("aria-busy","true");
             try{
-                const r=await U.call("groups",{...groupState,page_size:pageSize});
+                const r=await U.call("groups",groupState);
                 if(!U.alive(token)||id!==seq)return;
+                groupState.page=r.page;
                 clear(area);area.append(table("Nhóm khách mời",["Nhóm","Phạm vi","Người tạo","Số thành viên","Thao tác"],r.items.map(g=>[g.title,groupNames[g.visibility]||"—",g.own?"Tôi":g.owner_name,g.member_count,
-                    actions(button(g.can_edit?"Cập nhật":"Xem thành viên",()=>groupDialog(g,load,!g.can_edit)))])),pager(r,p=>{groupState.page=p;load()}));
+                    actions(button(g.can_edit?"Cập nhật":"Xem thành viên",()=>groupDialog(g,load,!g.can_edit)))])),pager(r,p=>{groupState.page=p;load()},n=>{groupState.page_size=n;groupState.page=1;load()}));
             }catch(e){if(U.alive(token)&&id===seq){clear(area);area.append(info(e.message),button("Thử lại",load));}}
             finally{if(id===seq)area.removeAttribute("aria-busy")}
         }
@@ -344,13 +347,13 @@
         async function chooseRecipients(){
             try{U.requireSelectionReady(pickerUI.busy);}catch(e){U.localStatus(formErrors,e.message,true);return;}
             const ids=[...selected], draft=new Set(recipients);
-            let page=1, seq=0;
+            let page=1, seq=0,recipientSize=pageSize;
             const holder=el("div",{});
             const save=button("Xác nhận",()=>{recipients.clear();draft.forEach(id=>recipients.add(id));sendAll=recipients.size===selected.size&&selected.size>0;sync();U.closeModal(true);},true);
             const initial=JSON.stringify([...recipients].sort());
             const m=U.modal("Chọn người nhận thông báo",holder,actions(button("Hủy",U.closeModal),save),{dirty:()=>JSON.stringify([...draft].sort())!==initial});
             async function load(){
-                const v=++seq,slice=ids.slice((page-1)*pageSize,page*pageSize);
+                const v=++seq,max=Math.max(1,Math.ceil(ids.length/recipientSize));page=Math.max(1,Math.min(page,max));const slice=ids.slice((page-1)*recipientSize,page*recipientSize);
                 clear(holder);holder.append(empty("Đang tải danh sách…"));
                 try{
                     const r=slice.length?await write("selection_people",{guest_ids:slice}):{items:[]};
@@ -365,7 +368,7 @@
                         holder.append(personLine({...p,available},draft.has(id),e=>{e.target.checked?draft.add(id):draft.delete(id);quantity.textContent=draft.size+"/"+ids.length+" người nhận";},!available&&!draft.has(id)));
                     }
                     if(!slice.length)holder.append(empty("Chưa chọn khách mời."));
-                    holder.append(pager({page,has_next:page*pageSize<ids.length},n=>{page=n;load()}));
+                    holder.append(pager({page,page_size:recipientSize,total_records:ids.length,total_pages:max,has_next:page<max},n=>{page=n;load()},n=>{recipientSize=n;page=1;load()}));
                 }catch(e){U.localStatus(m.errors,e.message,true);}
             }
             load();
@@ -433,7 +436,7 @@
         const load=async(extra={})=>{
             state={...state,...extra};
             const v=++seq;area.setAttribute("aria-busy","true");
-            try{const r=await U.call(method,state);if(!U.alive(token)||v!==seq||!area.isConnected)return;clear(area);area.append(table(label,headers,r.items.map(row)),pager(r,n=>load({page:n})));}
+            try{const r=await U.call(method,state);if(!U.alive(token)||v!==seq||!area.isConnected)return;state.page=r.page;clear(area);area.append(table(label,headers,r.items.map(row)),pager(r,n=>load({page:n}),n=>load({page:1,page_size:n})));}
             catch(e){if(U.alive(token)&&v===seq){clear(area);area.append(info(e.message),button("Thử lại",()=>load()));}}
             finally{if(v===seq)area.removeAttribute("aria-busy")}
         };
@@ -503,7 +506,7 @@
     async function downloadInvitation(d){
         try{
             const file=await U.call("download_invitation",{event_id:d.id},{download:true});
-            U.saveBlob(file,d.attachment.name);
+            U.saveBlob(file,d.attachment.name);U.status("Đã tải tệp giấy mời.");
         }catch(e){U.status(e.message,true);}
     }
     function editBasic(d,refresh){

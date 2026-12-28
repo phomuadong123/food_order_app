@@ -62,3 +62,15 @@
 .vpt-events .ev-notice-step{margin:8px 0;padding:10px;border:1px solid var(--vpt-line,#e5e0d7);border-radius:7px}
 .vpt-events .ev-notice-content{margin-top:6px;white-space:pre-wrap;overflow-wrap:anywhere}
 .vpt-events .ev-notice-history [role="region"]:focus-visible{outline:2px solid var(--vpt-brand-deep,#a50010);outline-offset:3px}
+
+
+/* Remove only the programmatic route-pane outline, not keyboard controls or
+   scrollable data regions. Keep the focus target for assistive technology. */
+.vpt-events #vpt-event-content:focus { outline:none; }
+.vpt-events .ev-notice-detail[tabindex="-1"]:focus { outline:none; }
+.vpt-events .ev-table :is(th,td) { vertical-align:middle; border-inline-end:1px solid #e5e9ed; }
+.vpt-events .ev-table :is(th,td):last-child { border-inline-end:0; }
+.vpt-events .ev-table tbody tr:nth-child(even) { background:#fafbfd; }
+.vpt-events .ev-table :is(th,td) { padding:10px; }
+.vpt-events .ev-table th { background:#edf3ee; }
+.vpt-events .ev-table:focus-visible { outline:2px solid var(--vpt-brand-deep,#a50010); outline-offset:2px; }

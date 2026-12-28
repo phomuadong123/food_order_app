@@ -172,14 +172,14 @@ def event_meals(event_id,page=1,page_size=25):
             own+=" OR EXISTS (SELECT 1 FROM `tabVPTUTQ Meal Assignment` a WHERE a.event_meal=m.name AND a.zalo_user=%s AND a.enabled=1)"
             params.append(user.name)
         scope=" AND ("+own+")"
-    rows=frappe.db.sql("""
+    rows,pager=a.sql_page("""
         SELECT m.name,m.conference,m.venue_category,m.meal_starts_on,m.meal_ends_on,m.revision,m.ended_on,
                c.conference_name,c.deadline,c.registration_starts_on,c.status,c.coordinator,c.contact,c.notes,cm.meal_period,cm.venue,
                (SELECT COUNT(*) FROM `tabConference Invitation` i WHERE i.conference=m.conference) AS invited_count
         FROM `tabVPTUTQ Event Meal` m JOIN `tabMeal Conference` c ON c.name=m.conference
         JOIN `tabConference Meal` cm ON cm.parent=c.name AND cm.parenttype='Meal Conference' AND cm.parentfield='meals'
         WHERE m.event=%s
-    """+scope+" ORDER BY m.meal_starts_on,m.name LIMIT %s OFFSET %s",(*params,size+1,offset),as_dict=True)
+    """+scope+" ORDER BY m.meal_starts_on,m.name",params,page,size)
     results=[]
     for row in rows:
         permissions=linked_scope.permissions(user,row.conference)
@@ -194,7 +194,7 @@ def event_meals(event_id,page=1,page_size=25):
                       "notes":row.notes or ""} if permissions["edit"] else
                      {"notes":row.notes or ""} if permissions["service"] else {}),
             "invited_count":int(row.invited_count) if permissions["read"] else None})
-    return a.page_result(results,page,size)
+    return dict(pager,items=results)
 
 
 def _link_row(event_meal_id,*,lock=False):
@@ -245,14 +245,14 @@ def event_meal_notices(event_meal_id,page=1,page_size=25,state="all",verificatio
     page,size,offset=a.checked(d.pagination,page,page_size)
     filter_sql,params=a.checked(notice_logs.list_filters,state,verification_state,search,start,end,
                                recipient_sql="i.guest_name",date_basis=date_basis,kind=kind,purpose=purpose,meal=True)
-    rows=frappe.db.sql(f"""
+    rows,pager=a.sql_page(f"""
         SELECT n.name,n.due_on,n.state,n.attempt_count,n.failure_code,n.completed_on,i.guest_name AS recipient_name,
             n.recipient_zalo,n.evaluated_on,n.attempted_on,n.accepted_on,n.verified_on,n.verification_state,n.verification_checked_on,n.verification_attempt_count
         FROM `tabVPTUTQ Meal Notice` n JOIN `tabConference Invitation` i
         ON i.name=n.invitation AND i.conference=%s
-        WHERE n.event_meal=%s{filter_sql} ORDER BY n.due_on,n.name LIMIT %s OFFSET %s
-    """,(row.conference,row.name,*params,size+1,offset),as_dict=True)
-    return a.page_result([notice_logs.list_row(r,can_retry=scope["edit"])|{"kind":"Guest","purpose":"Meal reminder"} for r in rows],page,size)
+        WHERE n.event_meal=%s{filter_sql} ORDER BY n.due_on,n.name
+    """,(row.conference,row.name,*params),page,size)
+    return dict(pager,items=[notice_logs.list_row(r,can_retry=scope["edit"])|{"kind":"Guest","purpose":"Meal reminder"} for r in rows])
 
 
 def event_meal_notice_logs(event_meal_id,notice_id,page=1,page_size=25,step="all"):
