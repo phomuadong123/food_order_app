@@ -85,6 +85,7 @@ POST_METHODS = frozenset({
     'food_order_app.conference.api.update_service',
     'food_order_app.conference.spreadsheets.import_xlsx',
     'food_order_app.dashboard.enter',
+    'food_order_app.dashboard.logout',
     'food_order_app.lunch_extensions.admin.admin_get_session_context',
     'food_order_app.lunch_extensions.admin.admin_get_session_menu_items',
     'food_order_app.lunch_extensions.admin.admin_list_active_orders',

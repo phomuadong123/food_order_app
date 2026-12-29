@@ -9,6 +9,7 @@ import frappe
 
 from . import domain as d
 from . import identity
+from . import follower_membership as membership
 from food_order_app.pagination import query_page
 
 MAP = "Zalo User Map"
@@ -107,6 +108,20 @@ _DIRECTORY_FILTER = """(
 _FOLLOWER = "u.oa_follower=1 AND COALESCE(u.zalo_id,'')<>''"
 
 
+def _directory_columns(follower):
+    return _DIRECTORY_COLUMNS.replace(_FOLLOWER,follower)
+
+
+def _directory_observation_join():
+    # Keep inherited order in nonsecure sites. In the secure directory a
+    # uniquely verified Pending native App map keeps its immutable append
+    # sequence, and its former unlinked placeholder is omitted.
+    if not membership.account_scope():
+        return "o.linked_map=u.name AND o.state='Linked'"
+    return """(BINARY o.linked_map=BINARY u.name AND o.state='Linked'
+        OR BINARY o.app_uid=BINARY u.zalo_id AND o.state='Pending' AND o.hold_reason='existing_identity_preserved' AND COALESCE(u.oa_follower,0)<>1)"""
+
+
 def _public_person(row):
     result={"id":row.name,"full_name":row.full_name,"position":row.position or "",
             "organization":row.organization or "","department":row.department or "",
@@ -124,11 +139,12 @@ def _people(names, *, require_all=True):
         if not chunk:
             continue
         marks = ", ".join(["%s"] * len(chunk))
+        follower,params=membership.predicate()
         rows = frappe.db.sql(f"""
-            SELECT {_DIRECTORY_COLUMNS} FROM `tabZalo User Map` u
+            SELECT {_directory_columns(follower)} FROM `tabZalo User Map` u
             {_DIRECTORY_JOIN}
-            WHERE {_FOLLOWER} AND u.name IN ({marks})
-        """, tuple(chunk), as_dict=True)
+            WHERE ({follower}) AND u.name IN ({marks})
+        """, (*params,*params,*chunk), as_dict=True)
         for row in rows:
             result[row.name] = _public_person(row)
     if require_all and set(result) != set(names):
@@ -144,16 +160,19 @@ def directory(search="", page=1, page_size=25):
     # Original directory block retains its existing name ordering. Positively
     # discovered OA rows append in immutable observation sequence, including
     # verified but unlinked identities that cannot be selected for invitations.
+    anchor=membership.now_datetime()
+    follower,params=membership.predicate(now=anchor)
+    old_follower,old_params=membership.predicate("old",now=anchor)
     rows,pager = sql_page(f"""
         SELECT name,full_name,position,organization,department,available,pending_link
         FROM (
-            SELECT {_DIRECTORY_COLUMNS}, 0 AS pending_link,
+            SELECT {_directory_columns(follower)}, 0 AS pending_link,
                    CASE WHEN o.name IS NULL THEN 0 ELSE 1 END AS append_block,
                    COALESCE(o.`sequence`,0) AS append_sequence
             FROM `tabZalo User Map` u
             {_DIRECTORY_JOIN}
-            LEFT JOIN `tabVPTUTQ OA Follower` o ON o.linked_map=u.name AND o.state='Linked'
-            WHERE {_FOLLOWER} AND {_DIRECTORY_FILTER}
+            LEFT JOIN `tabVPTUTQ OA Follower` o ON {_directory_observation_join()}
+            WHERE ({follower}) AND {_DIRECTORY_FILTER}
             UNION ALL
             SELECT CONCAT('oa-observed:',s.name),s.display_name,'','','','',
                    0,1,1,s.`sequence`
@@ -161,12 +180,12 @@ def directory(search="", page=1, page_size=25):
             WHERE s.state='Pending' AND COALESCE(s.display_name,'') LIKE %s ESCAPE '!'
               AND (s.hold_reason='legacy_identity_conflict' OR NOT EXISTS (
                 SELECT 1 FROM `tabZalo User Map` old
-                WHERE old.zalo_id=s.app_uid AND old.oa_follower=1
+                WHERE BINARY old.zalo_id=BINARY s.app_uid AND ({old_follower})
               ))
         ) directory_rows
         ORDER BY append_block,CASE WHEN append_block=0 THEN full_name ELSE '' END,
                  append_sequence,name
-    """, ([value] * 6), page,size)
+    """, (*params,*params,*([value]*6),*old_params), page,size)
     return dict(pager,items=[_public_person(row) for row in rows])
 
 
@@ -267,14 +286,15 @@ def group_members(group_id, search="", page=1, page_size=25):
     group = _group_row(group_id, user)
     page, size, offset = checked(d.pagination, page, page_size)
     value = checked(d.like_term, search)
+    follower,params=membership.predicate()
     rows,pager = sql_page(f"""
-        SELECT {_DIRECTORY_COLUMNS} FROM `tabVPTUTQ Group Member` m
+        SELECT {_directory_columns(follower)} FROM `tabVPTUTQ Group Member` m
         INNER JOIN `tabVPTUTQ Guest Group` g ON g.name=m.guest_group
         INNER JOIN `tabZalo User Map` u ON u.name=m.zalo_user {_DIRECTORY_JOIN}
         WHERE m.guest_group=%s AND COALESCE(g.archived,0)=0
               AND (g.creator_zalo=%s OR g.visibility='Shared') AND {_DIRECTORY_FILTER}
         ORDER BY full_name,u.name
-    """,(group.name,user.name,*([value]*5)),page,size)
+    """,(*params,group.name,user.name,*([value]*5)),page,size)
     group.member_count = frappe.db.count(MEMBER, filters={"guest_group": group.name})
     result = dict(pager,items=[_public_person(row) for row in rows])
     result["group"] = _public_group(group, user)
@@ -290,16 +310,17 @@ def group_selection(group_id):
     """
     user = identity.read_user(admin_only=True)
     group = _group_row(group_id, user)
-    rows = frappe.db.sql("""
+    follower,params=membership.predicate()
+    rows = frappe.db.sql(f"""
         SELECT m.zalo_user AS id,
-               CASE WHEN u.oa_follower=1 AND COALESCE(u.zalo_id,'')<>'' THEN 1 ELSE 0 END AS available
+               CASE WHEN {follower} THEN 1 ELSE 0 END AS available
         FROM `tabVPTUTQ Group Member` m
         INNER JOIN `tabVPTUTQ Guest Group` g ON g.name=m.guest_group
         INNER JOIN `tabZalo User Map` u ON u.name=m.zalo_user
         WHERE m.guest_group=%s AND COALESCE(g.archived,0)=0
               AND (g.creator_zalo=%s OR g.visibility='Shared')
         ORDER BY m.zalo_user LIMIT %s
-    """, (group.name, user.name, d.MAX_SELECTION + 1), as_dict=True)
+    """, (*params,group.name,user.name,d.MAX_SELECTION + 1), as_dict=True)
     if len(rows) > d.MAX_SELECTION:
         fail("Nhóm vượt giới hạn lựa chọn.")
     result = {"id": group.name, "revision": int(group.revision),

@@ -1,4 +1,4 @@
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit, parse_qs
 
 import frappe
 
@@ -18,7 +18,12 @@ def profile(zalo_user, *, lock=False):
 
 
 def eligible(user):
-    return bool(user and user.zalo_id and (user.is_active or user.oa_follower))
+    if not user or not user.zalo_id:
+        return False
+    if user.is_active:
+        return True
+    from food_order_app.vptutq_events.follower_membership import follows
+    return follows(user)
 
 
 def name_of(user):
@@ -34,7 +39,9 @@ def principal(*, lock=False):
 
 
 def role(user):
-    return (user.roles or "").strip() if user and user.is_active else ""
+    if not eligible(user):return ""
+    assigned=(user.roles or "User").strip() or "User"
+    return assigned if assigned=="User" or assigned in MANAGER_ROLES else ""
 
 
 def capabilities(user):
@@ -71,6 +78,83 @@ def target(conference=None, view=None):
 def auth_path(conference=None, view=None):
     args = {"conference": conference} if conference else {"view": view} if view in MANAGEMENT_VIEWS else {}
     return "/api/method/food_order_app.api.start_conference_vote" + ("?" + urlencode(args) if args else "")
+
+
+def public_entry_origin(request):
+    from food_order_app.release_policy import production_origin,strict_web_enabled
+    from food_order_app.lunch_extensions import vote_auth
+    origin=production_origin()
+    return bool(strict_web_enabled() and origin and request and request.method=="GET"
+                and request.scheme=="https" and vote_auth.is_vote_oauth_origin(origin))
+
+
+def valid_conference_entry(request,conference=None,view=None,*,bootstrap=False):
+    from food_order_app.release_policy import production_origin
+    from food_order_app.vptutq_events import domain
+    origin=production_origin()
+    if (not public_entry_origin(request)
+            or request.headers.get("Origin") not in (None,origin)
+            or request.headers.get("Sec-Fetch-Mode") not in (None,"navigate")
+            or request.headers.get("Sec-Fetch-Dest") not in (None,"document")
+            or request.headers.get("Sec-Fetch-Site") not in (None,"same-origin","same-site","none","cross-site")
+            or (request.headers.get("Sec-Fetch-Site")=="cross-site"
+                and (request.headers.get("Sec-Fetch-Mode")!="navigate" or request.headers.get("Sec-Fetch-Dest")!="document"))):
+        return False
+    expected="/api/method/food_order_app.api.start_conference_vote" if bootstrap else VOTE_PATH if conference else MANAGE_PATH
+    if request.path!=expected:return False
+    if conference is not None:
+        if view is not None:return False
+        try:domain.identifier(conference)
+        except (domain.Invalid,TypeError):return False
+        args={"conference":[conference]}
+    else:
+        if view is not None and view not in MANAGEMENT_VIEWS:return False
+        args={"view":[view]} if view else {}
+    return request.args.to_dict(flat=False)==args
+
+
+def current_conference_entry(user):
+    # Same current genuine conference leaf and matching CSRF; a daily leaf
+    # must not become a new conference authorization from a GET bootstrap.
+    import hmac
+    from food_order_app import dashboard_auth
+    from food_order_app.lunch_extensions import vote_auth
+    request=getattr(frappe.local,"request",None)
+    row=vote_auth._current_session_row()
+    csrf=dashboard_auth._cookie(request,vote_auth.CSRF_COOKIE)
+    return bool(user and row and row.provider=="Zalo OAuth callback" and not row.lunch_session
+                and row.zalo_user==user.name and csrf
+                and hmac.compare_digest(row.csrf_hash or "",vote_auth._digest(csrf)))
+
+
+def can_open_target(user,path):
+    # Resolve only the same canonical destinations the native auth_path
+    # emits. OAuth verified the App identity; apply native object scope.
+    if not eligible(user) or not isinstance(path,str):return False
+    try:
+        parsed=urlsplit(path)
+        args=parse_qs(parsed.query,keep_blank_values=True,strict_parsing=True)
+    except (TypeError,ValueError):return False
+    if parsed.scheme or parsed.netloc or parsed.fragment:return False
+    if parsed.path==VOTE_PATH and set(args)=={"conference"} and len(args["conference"])==1:
+        conference=args["conference"][0]
+        from food_order_app.vptutq_events import domain,linked_scope
+        from food_order_app.conference import api
+        try:domain.identifier(conference)
+        except (domain.Invalid,TypeError):return False
+        if path!=target(conference=conference):return False
+        status=frappe.db.get_value("Meal Conference",conference,"status")
+        if not status:return False
+        own=bool(frappe.db.exists("Conference Invitation",{"conference":conference,"zalo_user":user.name}))
+        scope=linked_scope.permissions(user,conference)
+        return bool(scope["read"] or (own and status!=api.DRAFT))
+    if parsed.path==MANAGE_PATH and (not args or set(args)=={"view"} and len(args["view"])==1):
+        view=args["view"][0] if args else None
+        if view is not None and view not in MANAGEMENT_VIEWS:return False
+        if path!=target(view=view):return False
+        caps=capabilities(user)
+        return bool(caps["office"] if view in ("create","agency") else caps["kitchen"])
+    return False
 
 
 def no_store():

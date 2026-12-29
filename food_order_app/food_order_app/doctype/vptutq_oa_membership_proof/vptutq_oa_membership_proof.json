@@ -1,0 +1,105 @@
+{
+ "doctype": "DocType",
+ "module": "Food Order App",
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "allow_rename": 0,
+ "name": "VPTUTQ OA Membership Proof",
+ "sort_field": "checked_at",
+ "sort_order": "DESC",
+ "field_order": [
+  "observation",
+  "sync_run",
+  "checked_at",
+  "membership_state",
+  "proof_key",
+  "account_scope",
+  "oa_uid",
+  "app_uid"
+ ],
+ "fields": [
+  {
+   "fieldname": "observation",
+   "label": "Bản ghi quan tâm",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "VPTUTQ OA Follower",
+   "reqd": 1,
+   "search_index": 1,
+   "hidden": 1,
+   "print_hide": 1
+  },
+  {
+   "fieldname": "sync_run",
+   "label": "Lần đồng bộ",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "VPTUTQ OA Sync Run",
+   "reqd": 1,
+   "hidden": 1,
+   "print_hide": 1
+  },
+  {
+   "fieldname": "checked_at",
+   "label": "Thời gian xác minh",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "reqd": 1,
+   "in_list_view": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "membership_state",
+   "label": "Trạng thái xác minh",
+   "fieldtype": "Select",
+   "options": "Following\nNot following\nUnverified",
+   "reqd": 1,
+   "in_list_view": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "proof_key",
+   "label": "Khóa bằng chứng",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1,
+   "unique": 1,
+   "hidden": 1,
+   "print_hide": 1
+  },
+  {
+   "fieldname": "account_scope",
+   "label": "Phạm vi OA",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1,
+   "hidden": 1,
+   "print_hide": 1
+  },
+  {
+   "fieldname": "oa_uid",
+   "label": "Định danh OA",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1,
+   "hidden": 1,
+   "print_hide": 1
+  },
+  {
+   "fieldname": "app_uid",
+   "label": "Định danh ứng dụng",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1,
+   "hidden": 1,
+   "print_hide": 1
+  }
+ ],
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "report": 1
+  }
+ ]
+}

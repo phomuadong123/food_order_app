@@ -26,6 +26,7 @@ OAUTH_COOKIE = "lunch_vote_oauth"
 OAUTH_STATE_PREFIX = "lunch-vote."
 OAUTH_TTL_SECONDS = 10 * 60
 VOTE_TTL_SECONDS = 8 * 60 * 60
+DASHBOARD_TTL_SECONDS = 7 * 24 * 60 * 60
 
 
 @dataclass(frozen=True)
@@ -140,7 +141,10 @@ def _new_vote_session(lunch_session, zalo_user, *, provider, conference=False, v
     token = _random_value()
     csrf_token = _random_value()
     created = now_datetime()
-    expiry = add_to_date(created, seconds=VOTE_TTL_SECONDS)
+    dashboard = provider == "Zalo Dashboard OAuth callback"
+    if dashboard and (not conference or lunch_session):
+        frappe.throw("Phiên trang chủ không hợp lệ.", frappe.PermissionError)
+    expiry = add_to_date(created, seconds=DASHBOARD_TTL_SECONDS if dashboard else VOTE_TTL_SECONDS)
     if expires_at is not None:
         expiry = min(expiry, expires_at)
         if expiry <= created:
@@ -269,8 +273,13 @@ def get_current_vote_principal(*, required=False, conference=False):
         and row.vote_expires_at
         and row.vote_expires_at > now_datetime()
         and (row.lunch_session or conference)
-        and (row.is_active or (conference and row.oa_follower))
     )
+    if valid:
+        if conference and not row.is_active:
+            from food_order_app.conference import access
+            valid = access.eligible(access.profile(row.zalo_user))
+        else:
+            valid = bool(row.is_active)
     if valid and row.provider == "Local daily demo":
         from food_order_app.conference.demo import daily_demo_session_allowed
 

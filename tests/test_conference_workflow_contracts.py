@@ -22,16 +22,16 @@ class ConferenceWorkflowContracts(unittest.TestCase):
         self.when = datetime(2026, 4, 7, 8)
         self.start = self.when - timedelta(hours=1)
         self.end = self.when + timedelta(hours=1)
-        self.user = SimpleNamespace(name="delegate-a", roles="User", is_active=1)
-        self.office = SimpleNamespace(name="office-qa", roles="Admin", is_active=1)
-        self.kitchen = SimpleNamespace(name="kitchen-qa", roles="Quản trị bếp", is_active=1)
+        self.user = SimpleNamespace(name="delegate-a", roles="User", is_active=1, zalo_id="synthetic-user", oa_follower=0)
+        self.office = SimpleNamespace(name="office-qa", roles="Admin", is_active=1, zalo_id="synthetic-admin", oa_follower=0)
+        self.kitchen = SimpleNamespace(name="kitchen-qa", roles="Quản trị bếp", is_active=1, zalo_id="synthetic-kitchen", oa_follower=0)
         self.access = SimpleNamespace(principal=Mock(return_value=self.user), no_store=Mock(),
                                       actor=Mock(return_value="Synthetic QA actor"))
         self.frappe = SimpleNamespace(throw=throw, PermissionError=PermissionError, parse_json=lambda x: x,
                                      as_json=lambda x: json.dumps(x, default=str), session=SimpleNamespace(user="Guest"))
         self.csrf = Mock()
         self.events = []
-        self.auth = functions("conference/access.py", {"capabilities", "role", "check_management"}, {
+        self.auth = functions("conference/access.py", {"eligible", "capabilities", "role", "check_management"}, {
             "frappe": self.frappe, "MANAGER_ROLES": {"Admin","Quản trị bếp"},
             "principal":self.access.principal, "require_vote_csrf":self.csrf})
         self.access.check_management = self.auth["check_management"]
@@ -148,7 +148,7 @@ class ConferenceWorkflowContracts(unittest.TestCase):
             self.access.principal.return_value=person
             with self.subTest(person=person), self.assertRaises(PermissionError):
                 self.api["transition"]("conf-a","close")
-        for person in (None,self.user,SimpleNamespace(roles="Admin",is_active=0)):
+        for person in (None,self.user,SimpleNamespace(roles="Admin",is_active=0,zalo_id=None,oa_follower=0)):
             self.access.principal.return_value=person
             with self.subTest(person=person), self.assertRaises(PermissionError):
                 self.api["update_service"]("conf-a","a",self.api["SERVICE_STATES"][1])

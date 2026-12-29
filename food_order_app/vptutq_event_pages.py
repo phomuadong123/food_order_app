@@ -21,20 +21,31 @@ def get_page_context(context, page):
     access.no_store()
     principal = dashboard_auth.current()
     request = getattr(frappe.local, "request", None)
-    # Page entry never issues a second OAuth identity or trusts a query user.
-    if not principal or not request or not access.eligible(principal.user):
+    # A direct event link starts verified OAuth once when the browser lacks a
+    # native Dashboard grant. No query identity or preauth object lookup.
+    if not request:
         frappe.flags.redirect_location = "/trang-chu"
-        raise frappe.Redirect
+        raise frappe.Redirect(303)
+    if not principal or not dashboard_auth.csrf_value(principal,request):
+        if dashboard_auth.login_available():
+            response=dashboard_auth.deep_entry(page)
+            frappe.flags.redirect_location=response.location
+            raise frappe.Redirect(response.status_code)
+        frappe.flags.redirect_location="/trang-chu"
+        raise frappe.Redirect(303)
+    if not access.eligible(principal.user):
+        frappe.flags.redirect_location = "/trang-chu"
+        raise frappe.Redirect(303)
     user = principal.user
     role = access.role(user)
     if ((page in ("directory", "groups") and role != "Admin")
             or (page == "reports" and role not in ("Admin", "Quản trị bếp"))):
         frappe.flags.redirect_location = "/trang-chu"
-        raise frappe.Redirect
+        raise frappe.Redirect(303)
     csrf = dashboard_auth.csrf_value(principal, request)
     if not csrf:
         frappe.flags.redirect_location = "/trang-chu"
-        raise frappe.Redirect
+        raise frappe.Redirect(303)
     context.brand = brand()
     context.page_key = page
     context.event_admin = role == "Admin"

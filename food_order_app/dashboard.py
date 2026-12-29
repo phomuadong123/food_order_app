@@ -35,11 +35,12 @@ def _business_role(user):
 def _capabilities(user):
     role = _business_role(user)
     active = bool(user.is_active and role)
-    manage = active and role in MANAGERS
+    business_role = access.role(user) if role else None
+    manage = business_role in MANAGERS
     return dict(can_daily=active, can_payment=active, can_manage=manage,
-                can_office=active and role == "Admin",
-                can_stats=manage and lunch_extensions_enabled(),
-                can_invites=active or bool(role and not user.is_active and user.oa_follower))
+                can_office=business_role == "Admin",
+                can_stats=active and role in MANAGERS and lunch_extensions_enabled(),
+                can_invites=bool(business_role))
 
 
 def _finance_available():
@@ -126,8 +127,7 @@ def page_context():
     invite_pager=_invites(user,invite_page,invite_size,invite_search) if can_invites else page_window(0,1,invite_size)
     invites=invite_pager.pop("items",[])
     result.update(caps, authenticated=True, person=access.name_of(user) if caps["can_daily"] or can_invites else "",
-                  role=ROLES[_business_role(user)] if caps["can_daily"] else
-                       "Đại biểu" if can_invites else "Chưa được cấp quyền",
+                  role=ROLES[_business_role(user)] if can_invites else "Chưa được cấp quyền",
                   # Restore the inherited daily/wallet Home sections for
                   # eligible active roles, alongside Phase 2 event functions.
                   session=_session() if caps["can_daily"] else None,
@@ -212,6 +212,21 @@ def _destination(principal, body):
 @frappe.whitelist(allow_guest=True, methods=["GET"])
 def start_dashboard():
     return auth.start()
+
+
+@frappe.whitelist(allow_guest=True, methods=["POST"])
+def logout():
+    request = getattr(frappe.local, "request", None)
+    if (not request or request.method != "POST" or request.path != "/api/method/food_order_app.dashboard.logout"
+            or request.args or request.mimetype != "application/x-www-form-urlencoded"
+            or type(request.content_length) is not int or not 0 < request.content_length <= 4096):
+        auth._deny()
+    values = request.form.to_dict(flat=False)
+    if set(values) != {"dashboard_csrf","csrf_token"} or any(
+            len(parts)!=1 or not isinstance(parts[0],str) or not parts[0] or len(parts[0])>256
+            or any(ord(c)<32 or ord(c)==127 for c in parts[0]) for parts in values.values()):
+        auth._deny()
+    return auth.logout(values["dashboard_csrf"][0])
 
 
 @frappe.whitelist(allow_guest=True, methods=["POST"])

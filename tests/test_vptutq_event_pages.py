@@ -4,7 +4,7 @@ from pathlib import Path
 import sys
 from types import ModuleType, SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock,patch
 
 
 class Redirect(Exception):
@@ -26,6 +26,8 @@ class PageContextTest(unittest.TestCase):
         self.auth = ModuleType("food_order_app.dashboard_auth")
         self.auth.current = lambda: self.principal
         self.auth.csrf_value = lambda principal, request: self.csrf
+        self.auth.login_available=Mock(return_value=False)
+        self.auth.deep_entry=Mock(return_value=SimpleNamespace(location="/synthetic-oauth-entry",status_code=302))
         self.branding = ModuleType("food_order_app.branding")
         self.branding.brand = lambda: {"unit": "Văn phòng Tỉnh ủy"}
         self.access = ModuleType("food_order_app.conference.access")
@@ -114,6 +116,22 @@ class PageContextTest(unittest.TestCase):
         with self.assertRaises(Redirect):
             self.mod.get_page_context(SimpleNamespace(),"events")
         self.assertEqual(self.handoff_mark_count, 0)
+        self.auth.deep_entry.assert_not_called()
+
+    def test_direct_page_without_current_csrf_starts_exact_verified_entry_once(self):
+        self.auth.login_available.return_value=True
+        self.principal=None
+        with self.assertRaises(Redirect) as failure:
+            self.mod.get_page_context(SimpleNamespace(),"events")
+        self.assertEqual(failure.exception.args,(302,))
+        self.assertEqual(self.frappe.flags.redirect_location,"/synthetic-oauth-entry")
+        self.auth.deep_entry.assert_called_once_with("events")
+        self.auth.deep_entry.reset_mock()
+        self.set_role("User")
+        with self.assertRaises(Redirect):self.mod.get_page_context(SimpleNamespace(),"directory")
+        self.assertEqual(self.frappe.flags.redirect_location,"/trang-chu")
+        self.auth.deep_entry.assert_not_called()
+        self.assertEqual(self.handoff_mark_count,0)
 
     def test_no_arbitrary_website_page(self):
         with self.assertRaises(DoesNotExist):

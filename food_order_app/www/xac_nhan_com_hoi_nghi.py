@@ -20,6 +20,13 @@ def get_context(context):
     context.conference = frappe.form_dict.get("conference")
     context.auth_url = access.auth_path(context.conference)
     context.local_demo = conference_demo_request()
+    if not context.local_demo and not getattr(frappe.flags,"vptutq_presentation",None):
+        request=getattr(frappe.local,"request",None)
+        if context.conference and not access.principal() and access.public_entry_origin(request) and request.path==access.VOTE_PATH:
+            if not access.valid_conference_entry(request,context.conference):
+                frappe.throw("Đường dẫn hội nghị không hợp lệ.",frappe.PermissionError)
+            frappe.flags.redirect_location=context.auth_url
+            raise frappe.Redirect(302)
     if context.local_demo and frappe.session.user in DEMO_ACCOUNTS.values():
         args = urlencode({"conference": context.conference or ""})
         context.auth_url = "/api/method/food_order_app.conference.demo.open_conference?" + args

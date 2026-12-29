@@ -1,6 +1,7 @@
 """Targeted R5 state/log/official retrieval contracts; no real IO."""
 import ast
 from datetime import datetime,timedelta,timezone
+from zoneinfo import ZoneInfo
 from hashlib import sha256
 import importlib.util
 import json
@@ -11,12 +12,16 @@ import types
 import unittest
 from unittest import mock
 from food_order_app.vptutq_events import domain as d,notice_engine as engine
-from food_order_app.vptutq_events.oa_contract import ACK,REJECTED,UNCERTAIN,Outcome,parse_command,confirm_message,ContractError
+from food_order_app import secure_oa
+from food_order_app.vptutq_events.oa_contract import ACK,REJECTED,UNCERTAIN,Outcome,parse_command,confirm_message,command_text,ContractError
 
 ROOT=Path(__file__).resolve().parents[1]/"food_order_app/vptutq_events"
 UID="990000000000000001";OA="990000000000000002";FILE=b"private synthetic file"
 ACCOUNT=d.digest(["vptutq-oa-account-v1","synthetic.test","config","app",OA])
 NOTICE="VPTUTQ Event Notice";EVENT="VPTUTQ Event";LOG="VPTUTQ Notice Log"
+# Load and retain the actual UTC zone before patch.dict(sys.modules):
+# the Windows zoneinfo C extension must not be reimported in a temporary module map.
+UTC_ZONE=ZoneInfo("UTC")
 
 class Row(dict):
     __getattr__=dict.__getitem__
@@ -43,7 +48,7 @@ class Harness:
         self.file=Row(name="F1",file_name="giay-moi.pdf",file_size=len(FILE),is_private=1,attached_to_doctype=EVENT,
              attached_to_name="E1",get_content=lambda:FILE)
         self.frappe=types.SimpleNamespace(db=types.SimpleNamespace(get_value=self.get_value,sql=mock.Mock(),
-            set_value=self.set_value,commit=self.commit,rollback=lambda:None),get_doc=self.get_doc)
+            set_value=self.set_value,commit=self.commit,rollback=lambda:None),get_doc=self.get_doc,conf={})
         utils=types.ModuleType("frappe.utils");utils.get_system_timezone=lambda:"UTC"
         self.audit=load("food_order_app.vptutq_events.notice_audit",ROOT/"notice_audit.py",{"frappe":self.frappe})
         site_time=self.audit.site_time
@@ -51,16 +56,21 @@ class Harness:
             with mock.patch.dict(sys.modules,{"frappe":self.frappe,"frappe.utils":utils}):return site_time(epoch)
         self.audit.site_time=mock_site_time
         tree=ast.parse((ROOT/"event_notifications.py").read_text())
-        names={"Hold","_hold","_require","_recipient","_file","_event_steps","_event_plan","_meal_steps","_meal_plan",
+        names={"Hold","_hold","_require","_recipient","_file","_event_steps","_event_plan","_meal_steps","_meal_plan","_confirmation","_invitation_confirmation",
                "_intent","_eligible_due","FrappeNoticeStore"}
         nodes=[x for x in tree.body if isinstance(x,(ast.ClassDef,ast.FunctionDef)) and x.name in names]
-        ns={"frappe":self.frappe,"get_datetime":lambda v:v if isinstance(v,datetime) else datetime.fromisoformat(v),
+        identity_ast=ast.parse((ROOT/"oa_identity.py").read_text(encoding="utf8"))
+        identity_node=next(x for x in identity_ast.body if isinstance(x,ast.FunctionDef) and x.name=="recipient")
+        scope={"frappe":self.frappe,"secure_oa":secure_oa,"_binding":lambda name:[],"legacy_allowed":lambda raw:raw==UID}
+        exec(compile(ast.Module(body=[identity_node],type_ignores=[]),str(ROOT/"oa_identity.py"),"exec"),scope)
+        self.resolve_recipient=mock.Mock(wraps=scope["recipient"])
+        ns={"frappe":self.frappe,"secure_oa":secure_oa,"oa_identity":types.SimpleNamespace(recipient=self.resolve_recipient),"get_datetime":lambda v:v if isinstance(v,datetime) else datetime.fromisoformat(v),
             "now_datetime":lambda:self.now,"a":types.SimpleNamespace(EVENT=EVENT,GUEST="VPTUTQ Event Guest",NOTICE=NOTICE),
             "events":types.SimpleNamespace(_deadline=lambda e:e.response_deadline),"d":d,"audit":self.audit,
             "MEAL_NOTICE":"VPTUTQ Meal Notice","TABLES":(NOTICE,"VPTUTQ Meal Notice"),"FIELDS":(),"production_origin":lambda:"https://vptutq.test",
             "access":types.SimpleNamespace(auth_path=lambda c:"/auth?conference="+c),"native":types.SimpleNamespace(),
             "Step":engine.Step,"Plan":engine.Plan,"Claim":engine.Claim,"Outcome":Outcome,"ACK":ACK,"REJECTED":REJECTED,
-            "UNCERTAIN":UNCERTAIN,"confirm_message":confirm_message,"sha256":sha256,"json":json,"timedelta":timedelta}
+            "UNCERTAIN":UNCERTAIN,"confirm_message":confirm_message,"command_text":command_text,"sha256":sha256,"json":json,"timedelta":timedelta}
         exec(compile(ast.Module(body=nodes,type_ignores=[]),str(ROOT/"event_notifications.py"),"exec"),ns)
         self.store=ns["FrappeNoticeStore"](account_key=ACCOUNT)
         self.store._lock_context=lambda ref:(self.row,self.profile,self.parent,None)
@@ -129,6 +139,7 @@ class LifecycleTests(unittest.TestCase):
     def test_ack_only_pending_then_exact_all_verified(self):
         h=Harness();a,calls=h.adapter();self.assertEqual(h.run(a),"pending_verification")
         self.assertEqual(calls,["summary","invitation_file","confirmation"])
+        h.resolve_recipient.assert_any_call(h.profile,require_account=True)
         self.assertEqual(h.row.state,"Pending verification");self.assertIsNone(h.row.completed_on)
         self.assertEqual([r.phase for r in h.logs],["Evaluation"]*4+["Claim","Result"]*3)
         claim=h.store.claim_verification(h.ref,h.now);self.assertIsNone(h.row.verification_next_on);self.assertIsNone(h.store.claim_verification(h.ref,h.now))

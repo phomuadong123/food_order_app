@@ -193,7 +193,8 @@ class MealCreationTests(unittest.TestCase):
             {"frappe":types.SimpleNamespace(db=self.db),"native":self.native,"events":self.events,
              "a":self.a,"d":d,"identity":types.SimpleNamespace(name_of=lambda u:"Quản trị",deny=lambda:fail("denied")),
              "get_datetime":lambda s:datetime.fromisoformat(s),"now_datetime":lambda:datetime(2027,1,1,8),
-             "_guests":self.read_guests,"_batch_rows":self.read_prior,"MEAL_NOTICE":"VPTUTQ Meal Notice"})
+             "_guests":self.read_guests,"_batch_rows":self.read_prior,"MEAL_NOTICE":"VPTUTQ Meal Notice",
+             "follower_membership":types.SimpleNamespace(predicate=lambda: ("u.oa_follower=1 AND COALESCE(u.zalo_id,'')<>''",()))})
 
     def test_create_two_meals_20_to_18_and_19_without_event_change(self):
         self.db.sql.side_effect=[
@@ -204,6 +205,9 @@ class MealCreationTests(unittest.TestCase):
         result=self.scope["create_meals"]()
         self.assertFalse(result["repeated"])
         self.assertEqual([item["conference_id"] for item in result["items"]],["C1","C2"])
+        sql,selected=self.db.sql.call_args_list[0].args
+        self.assertIn("u.is_active=1 OR (u.oa_follower=1 AND COALESCE(u.zalo_id,'')<>'')",sql)
+        self.assertEqual(selected,tuple(sorted(self.snapshot)[:19]))
         calls=self.native._save_conference.call_args_list
         self.assertEqual([len(c.args[0]["zalo_users"]) for c in calls],[18,19])
         self.assertEqual([c.args[0]["deadline"] for c in calls],["2027-01-02 11:00:00","2027-01-02 18:00:00"])
@@ -268,7 +272,7 @@ class HandoffAndEndTests(unittest.TestCase):
     def test_home_role_aware_inherited_and_phase2_menu(self):
         markup=(ROOT/"www/trang-chu.html").read_text()
         for kind in ("daily","payment","statistics"):
-            self.assertIn("nav_card('"+kind+"',",markup)
+            self.assertNotIn("nav_card('"+kind+"',",markup)
         # Preserve phase2's scoped reports route, not the old conference-only report card.
         self.assertNotIn("nav_card('daily_reports',",markup)
         for path in ("/su-kien","/khach-moi","/nhom-khach-moi","/lich-su-ca-nhan","/bao-cao-su-kien"):

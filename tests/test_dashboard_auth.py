@@ -1,5 +1,6 @@
 """Offline source contract for production Dashboard: fake cache, provider and DB only."""
 import ast
+import pytz
 import hashlib
 import hmac
 import importlib.util
@@ -7,7 +8,7 @@ import re
 import sys
 import threading
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace as NS
 from unittest import TestCase
@@ -87,7 +88,11 @@ class DashboardTests(TestCase):
             "urlencode":__import__("urllib.parse",fromlist=["urlencode"]).urlencode,
             "MANAGEMENT_VIEWS":("create","service","agency","daily"),
             "VOTE_PATH":"/xac-nhan-com-hoi-nghi","MANAGE_PATH":"/com-hoi-nghi"})["target"]
-        self.access=NS(MAP="Zalo User Map",profile=self.profile,name_of=lambda u:u.real_name,no_store=Mock(),target=target)
+        # Execute actual role semantics against the synthetic legacy native
+        # follower eligibility; secure OA proof SQL is tested separately.
+        role=functions("conference/access.py",{"role"},{"MANAGER_ROLES":{"Admin","Quản trị bếp"},
+            "eligible":lambda u:bool(u and u.zalo_id and (u.is_active or u.oa_follower))})["role"]
+        self.access=NS(MAP="Zalo User Map",profile=self.profile,name_of=lambda u:u.real_name,no_store=Mock(),target=target,role=role)
         self.vote=NS(TOKEN_COOKIE="lunch_vote_auth",CSRF_COOKIE="lunch_vote_csrf",
                      is_vote_oauth_origin=lambda origin: self.request.host=="vptutq.example.test",
                      _current_session_row=Mock(return_value=None),_new_vote_session=Mock())
@@ -95,7 +100,7 @@ class DashboardTests(TestCase):
         self.requests=NS(post=Mock(),get=Mock())
         base_mod={
             "requests":self.requests,"werkzeug.utils":NS(redirect=redirect_stub),
-            "frappe":self.frappe,"frappe.utils":NS(now_datetime=lambda:NOW,get_datetime=lambda x:x),
+            "frappe":self.frappe,"frappe.utils":NS(now_datetime=lambda:NOW,get_datetime=lambda x:x,get_system_timezone=lambda:"Asia/Ho_Chi_Minh"),
             "food_order_app.conference.access":self.access,"food_order_app.lunch_extensions.vote_auth":self.vote,
             "food_order_app.release_policy":NS(production_origin=self.origin,strict_web_enabled=self.strict),
         }
@@ -142,6 +147,95 @@ class DashboardTests(TestCase):
         self.assertNotIn(call.args[1],response.location)
         self.assertNotIn(call.args[1].encode(),key)
         self.assertFalse(self.vote._new_vote_session.called)
+    def test_valid_dashboard_start_idempotent_no_reauth_or_extension(self):
+        self.signed()
+        expiry=self.row.vote_expires_at
+        self.auth._config.reset_mock()
+        for _ in range(2):
+            response=self.auth.start()
+            self.assertEqual((response.status_code,response.location),(303,"/trang-chu"))
+        self.assertEqual(self.row.vote_expires_at,expiry)
+        self.auth._config.assert_not_called()
+        self.cookies.set_cookie.assert_not_called()
+        self.cookies.delete_cookie.assert_not_called()
+        self.vote._new_vote_session.assert_not_called()
+        self.assertFalse(self.cache.data)
+    def test_expired_or_revoked_dashboard_start_new_oauth_only(self):
+        for field,bad in (("vote_expires_at",NOW),("status","Revoked")):
+            self.signed()
+            with patch.object(self.row,field,bad):
+                self.assertEqual(self.auth.start().status_code,302)
+        self.assertEqual(len(self.cache.data),2)
+    def test_dashboard_browser_fixed_window_current_identity(self):
+        self.signed();self.row.vote_expires_at=NOW+timedelta(days=7)
+        for time in (NOW,NOW+timedelta(days=1),NOW+timedelta(days=6,hours=23)):
+            with patch.object(self.auth,"now_datetime",return_value=time):
+                self.assertEqual(self.auth.current().user.name,"map-a")
+                self.assertEqual(self.auth.start().location,"/trang-chu")
+        self.assertEqual(self.row.vote_expires_at,NOW+timedelta(days=7))
+        self.cookies.set_cookie.assert_not_called()
+        with patch.object(self.auth,"now_datetime",return_value=NOW+timedelta(days=7)):
+            self.assertIsNone(self.auth.current())
+    def test_auto_home_hint_requires_actual_verified_identity_and_consumes_state(self):
+        from food_order_app import vptutq_events
+        from food_order_app.vptutq_events import domain
+        from urllib.parse import urlsplit,parse_qs
+        app="1234567890123456"
+        self.user.zalo_id=app
+        links=load_module("food_order_app.dashboard_deeplink","dashboard_deeplink.py",{
+            "frappe":self.frappe,"food_order_app.conference.access":self.access,
+            "food_order_app.vptutq_events.domain":domain})
+        self.request.path="/trang-chu";self.request.args=MultiDict({"zalo_id":app})
+        self.request.headers={"Sec-Fetch-Site":"cross-site","Sec-Fetch-Mode":"navigate","Sec-Fetch-Dest":"document"}
+        import food_order_app
+        with patch.dict(sys.modules,{"food_order_app.dashboard_deeplink":links}),patch.object(food_order_app,"dashboard_deeplink",links,create=True):
+            self.signed()
+            r=self.auth.deep_entry("home")
+            self.assertEqual((r.status_code,r.location),(303,"/trang-chu"))
+            self.assertFalse(self.cache.data);self.cookies.delete_cookie.assert_not_called()
+            self.request.args=MultiDict({"zalo_id":"1234567890123457"})
+            with self.assertRaises(PermissionError):self.auth.deep_entry("home")
+            self.cookies.delete_cookie.assert_not_called()
+            self.request.cookies=MultiDict();self.request.args=MultiDict({"zalo_id":app})
+            r=self.auth.deep_entry("home")
+            self.assertEqual(r.status_code,302)
+            self.assertNotIn(app,r.location)
+            state=parse_qs(urlsplit(r.location).query)["state"][0]
+            nonce=self.cookies.set_cookie.call_args.args[1]
+            entry=next(iter(self.cache.data.values()))[0]
+            self.assertTrue(entry.startswith(b"v2:"));self.assertNotIn(app.encode(),entry)
+            self.request.path="/api/method/food_order_app.api.zalo_callback"
+            self.request.args=MultiDict({"state":state,"code":CODE});self.request.cookies=MultiDict({self.auth.OAUTH_COOKIE:nonce})
+            self.frappe.db.get_value.return_value="map-a"
+            self.vote._new_vote_session.return_value=(self.row,TOKEN,CSRF)
+            with patch.object(self.auth,"_verified_zalo_profile",return_value=app) as exchange:
+                r=self.auth.callback(CODE,state)
+                self.assertEqual((r.status_code,r.location),(303,"/trang-chu"))
+                replay=self.auth.callback(CODE,state)
+                self.assertEqual(replay.location,"/trang-chu?access=retry")
+                exchange.assert_called_once()
+            self.vote._new_vote_session.assert_called_once()
+    def test_auto_hint_mismatch_after_oauth_cannot_create_session(self):
+        from food_order_app.vptutq_events import domain
+        from urllib.parse import urlsplit,parse_qs
+        import food_order_app
+        links=load_module("food_order_app.dashboard_deeplink","dashboard_deeplink.py",{
+            "frappe":self.frappe,"food_order_app.conference.access":self.access,
+            "food_order_app.vptutq_events.domain":domain})
+        app="1234567890123456";other="1234567890123457"
+        self.user.zalo_id=other
+        self.request.path="/trang-chu";self.request.args=MultiDict({"zalo_id":app})
+        with patch.dict(sys.modules,{"food_order_app.dashboard_deeplink":links}),patch.object(food_order_app,"dashboard_deeplink",links,create=True):
+            r=self.auth.deep_entry("home")
+            state=parse_qs(urlsplit(r.location).query)["state"][0]
+            nonce=self.cookies.set_cookie.call_args.args[1]
+            self.request.path="/api/method/food_order_app.api.zalo_callback"
+            self.request.args=MultiDict({"state":state,"code":CODE});self.request.cookies=MultiDict({self.auth.OAUTH_COOKIE:nonce})
+            self.frappe.db.get_value.return_value="map-a"
+            with patch.object(self.auth,"_verified_zalo_profile",return_value=other):
+                r=self.auth.callback(CODE,state)
+            self.assertEqual(r.location,"/trang-chu?access=retry")
+            self.vote._new_vote_session.assert_not_called()
     def test_start_no_unknown_query_noncanonical_nonhttps_or_no_provider(self):
         for bad in (MultiDict({"session":"bad"}),MultiDict({"next":"//external.example"})):
             self.request.args=bad
@@ -237,8 +331,57 @@ class DashboardTests(TestCase):
         self.frappe.db.commit.assert_called_once()
         self.assertEqual([c.args[0] for c in self.cookies.set_cookie.call_args_list],
                          [self.auth.TOKEN_COOKIE,self.auth.CSRF_COOKIE])
+        expected_utc=(self.row.vote_expires_at-timedelta(hours=7)).replace(tzinfo=timezone.utc)
+        for i,c in enumerate(self.cookies.set_cookie.call_args_list):
+            self.assertEqual(c.kwargs["expires"],expected_utc)
+            self.assertEqual(c.kwargs["max_age"],3600)
+            self.assertTrue(c.kwargs["secure"])
+            self.assertEqual(c.kwargs["samesite"],"Lax")
+            self.assertEqual(c.kwargs["httponly"],i==0)
+            self.assertNotIn("domain",c.kwargs)
         self.assertFalse(self.auth._issue_dashboard(self.request,"different-user"))
         self.assertEqual(self.vote._new_vote_session.call_count,1)
+    def test_logout_exact_current_browser_grants_only_and_switch_reauth(self):
+        self.signed()
+        self.request.method="POST"
+        self.request.path="/api/method/food_order_app.dashboard.logout"
+        self.request.headers={"Origin":ORIGIN,"Sec-Fetch-Site":"same-origin"}
+        self.request.form=MultiDict({"dashboard_csrf":CSRF,"csrf_token":"framework-csrf"})
+        own_token="V"*43;foreign_token="P"*43
+        self.request.cookies.add(self.vote.TOKEN_COOKIE,own_token)
+        self.request.cookies.add("lunch_payment_token",foreign_token)
+        own=NS(name="own-leaf",zalo_user="map-a",provider="Zalo OAuth callback",vote_expires_at=NOW+timedelta(hours=1))
+        foreign=NS(name="foreign-leaf",zalo_user="map-b",provider="Zalo payment OAuth callback",vote_expires_at=NOW+timedelta(hours=1))
+        self.vote._current_session_row.side_effect=lambda payment=False,**kw:foreign if payment else own
+        response=self.dashboard.logout()
+        self.assertEqual((response.status_code,response.location),(303,"/trang-chu"))
+        updates=[c.args for c in self.frappe.db.sql.call_args_list if "UPDATE" in c.args[0] and "SET status='Revoked'" in c.args[0]]
+        self.assertEqual([a[1] for a in updates],[
+            ("dashboard","map-a",sha(TOKEN),self.auth.PROVIDER),
+            ("own-leaf","map-a",sha(own_token),"Zalo OAuth callback")])
+        self.frappe.db.commit.assert_called_once()
+        self.assertIn("lunch_payment_token",self.cookies.delete_cookie.call_args.args[0])
+        self.assertIn(self.auth.OAUTH_COOKIE,self.cookies.delete_cookie.call_args.args[0])
+        # Browser deletion then explicit login can choose another Zalo account.
+        self.request.cookies=MultiDict();self.request.method="GET";self.request.form=MultiDict()
+        self.request.path="/api/method/food_order_app.dashboard.start_dashboard";self.request.headers={}
+        self.assertEqual(self.auth.start().status_code,302)
+    def test_logout_rejects_forged_origin_csrf_args_duplicate_and_raw_identity(self):
+        self.signed();self.request.method="POST";self.request.path="/api/method/food_order_app.dashboard.logout"
+        self.request.headers={"Origin":ORIGIN,"Sec-Fetch-Site":"same-origin"}
+        base={"dashboard_csrf":CSRF,"csrf_token":"framework-csrf"}
+        for form in ({"dashboard_csrf":"X"*43,"csrf_token":"framework-csrf"},
+                     {**base,"zalo_id":"foreign"},{**base,"next":"//evil.example"},{"dashboard_csrf":CSRF}):
+            self.request.form=MultiDict(form)
+            with self.assertRaises(PermissionError):self.dashboard.logout()
+        self.request.form=MultiDict(base);self.request.form.add("dashboard_csrf",CSRF)
+        with self.assertRaises(PermissionError):self.dashboard.logout()
+        self.request.form=MultiDict(base);self.request.args=MultiDict({"owner":"foreign"})
+        with self.assertRaises(PermissionError):self.dashboard.logout()
+        self.request.args=MultiDict();self.request.headers={"Origin":"https://evil.example"}
+        with self.assertRaises(PermissionError):self.dashboard.logout()
+        self.frappe.db.commit.assert_not_called()
+        self.assertFalse(any("SET status='Revoked'" in c.args[0] for c in self.frappe.db.sql.call_args_list))
     def test_current_provider_expiry_and_status_and_missing_map(self):
         self.signed()
         self.assertEqual(self.auth.current().user.name,"map-a")
@@ -302,7 +445,9 @@ class DashboardTests(TestCase):
         for role,active,oa,expected in (("User",1,0,(True,True,False,False,False,True)),
               ("Quản trị bếp",1,0,(True,True,True,False,True,True)),
               ("Admin",1,0,(True,True,True,True,True,True)),
-              ("Admin",0,1,(False,False,False,False,False,True)),
+              ("Admin",0,1,(False,False,True,True,False,True)),
+              ("Quản trị bếp",0,1,(False,False,True,False,False,True)),
+              ("Admin",0,0,(False,False,False,False,False,False)),
               ("User",0,0,(False,False,False,False,False,False)),
               (None,1,0,(True,True,False,False,False,True)),
               ("",1,0,(True,True,False,False,False,True)),
@@ -356,7 +501,8 @@ class DashboardTests(TestCase):
         self.signed()
         actual_session={"name":"S-current","title":"Cơm trưa","date":str(NOW.date()),"status":"Đang mở"}
         for role,active,oa,manager in (("User",1,1,False),("Admin",1,1,True),
-                ("Quản trị bếp",1,1,True),("User",0,1,False),("User",0,0,False),("Unknown",1,1,False)):
+                ("Quản trị bếp",1,1,True),("User",0,1,False),("User",0,0,False),
+                ("Admin",0,1,True),("Quản trị bếp",0,1,True),("Unknown",1,1,False)):
             with self.subTest(role=role,active=active,oa=oa):
                 self.user.roles=role;self.user.is_active=active;self.user.oa_follower=oa
                 eligible=bool(active and role in ("User","Admin","Quản trị bếp"))
@@ -426,7 +572,9 @@ class DashboardTests(TestCase):
             self.assertEqual(self.dashboard._destination(self.principal,{"target":"agency"})[2],"/com-hoi-nghi?view=agency")
             self.user.is_active=0;self.user.oa_follower=1
             self.assertEqual(self.dashboard._destination(self.principal,{"target":"conference","conference_id":"C1"})[2],"/xac-nhan-com-hoi-nghi?conference=C1")
-            for body in ({"target":"daily","session_id":"S1"},{"target":"payment"},{"target":"manage"}):
+            self.assertEqual(self.dashboard._destination(self.principal,{"target":"manage"})[2],"/com-hoi-nghi")
+            self.assertEqual(self.dashboard._destination(self.principal,{"target":"create"})[2],"/com-hoi-nghi?view=create")
+            for body in ({"target":"daily","session_id":"S1"},{"target":"payment"},{"target":"statistics","session_id":"S1"}):
                 with self.assertRaises(PermissionError):self.dashboard._destination(self.principal,body)
     def test_actual_form_rejects_duplicate_or_extra_or_wrong_method_route(self):
         self.form("daily",session_id="S1")
@@ -507,11 +655,25 @@ class LegacyScopeTests(TestCase):
         ctx=functions("lunch_extensions/vote_auth.py",{"_new_vote_session"}, {
             "frappe":frappe,"_lock_session_owner":lock,"_random_value":lambda:"a"*43,"_digest":sha,
             "now_datetime":lambda:NOW,"add_to_date":lambda now,seconds:now+timedelta(seconds=seconds),
-            "DOCTYPE":"Vote Auth Session","VOTE_TTL_SECONDS":28800})
+            "DOCTYPE":"Vote Auth Session","VOTE_TTL_SECONDS":28800,"DASHBOARD_TTL_SECONDS":604800})
         ctx["_new_vote_session"]("S1","self",provider="Zalo OAuth callback",verified_external_id="v",expires_at=NOW+timedelta(minutes=6))
         self.assertEqual(frappe.get_doc.call_args.args[0]["vote_expires_at"],NOW+timedelta(minutes=6))
         with self.assertRaises(PermissionError):ctx["_new_vote_session"]("S1","self",provider="Zalo OAuth callback",verified_external_id="v",expires_at=NOW)
         self.assertEqual(frappe.get_doc.call_count,1)
+        for provider,conference,session,hours in (
+                ("Zalo Dashboard OAuth callback",True,None,168),
+                ("Zalo OAuth callback",True,None,8),
+                ("Zalo OAuth callback",False,"S1",8),
+                ("Zalo payment OAuth callback",True,None,8)):
+            ctx["_new_vote_session"](session,"self",provider=provider,conference=conference,verified_external_id="v")
+            self.assertEqual(frappe.get_doc.call_args.args[0]["vote_expires_at"],NOW+timedelta(hours=hours))
+        # A private acceptance grant/caller's explicit cap never extends.
+        cap=NOW+timedelta(hours=5)
+        ctx["_new_vote_session"](None,"self",provider="Zalo Dashboard OAuth callback",conference=True,
+                                 verified_external_id="v",expires_at=cap)
+        self.assertEqual(frappe.get_doc.call_args.args[0]["vote_expires_at"],cap)
+        with self.assertRaises(PermissionError):
+            ctx["_new_vote_session"]("S1","self",provider="Zalo Dashboard OAuth callback",verified_external_id="v")
         lockctx=functions("lunch_extensions/vote_auth.py",{"_lock_session_owner"},{"frappe":NS(db=NS(sql=lambda *x:[("actor",)]),throw=deny,PermissionError=PermissionError)})
         for ext in (None,"wrong"):
             with self.assertRaises(PermissionError):lockctx["_lock_session_owner"]("map","Zalo Dashboard OAuth callback",ext)

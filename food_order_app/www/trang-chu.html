@@ -5,10 +5,7 @@
 
 {% macro icon(kind) -%}
   {% set paths = {
-    'daily': 'M4 5v5a3 3 0 0 0 6 0V5M7 5v15M17 5c-2 2-3 5-3 8h4m0-8v15',
-    'payment': 'M4 6h14a2 2 0 0 1 2 2v2m-2 0H8a3 3 0 0 0 0 6h12V8M4 6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-2m-5-3h1',
     'guest': 'M4 4h16v16H4zM4 9h16M8 2v4m8-4v4m-7 9 2 2 4-4',
-    'statistics': 'M4 4v16h16M8 16v-4m4 4V8m4 8v-6',
     'manage': 'M4 4h16v16H4zM4 9h16M8 2v4m8-4v4m-8 10h8',
     'create': 'M4 4h16v16H4zM4 9h16M8 2v4m8-4v4m-4 5v7m-3.5-3.5h7',
     'agency': 'M3 20h18M5 20V7h5v13m0 0V4h9v16m-6-12h3m-3 4h3m-3 4h3',
@@ -20,17 +17,10 @@
   </span>
 {%- endmacro %}
 
-{% macro card_content(kind, label, description, session=None, clickable=True) -%}
-  <span class="vpt-home-card-head" aria-hidden="true">{{ icon(kind) }}{% if clickable %}<span class="vpt-home-card-arrow">›</span>{% endif %}</span>
+{% macro card_content(kind, label, description) -%}
+  <span class="vpt-home-card-head" aria-hidden="true">{{ icon(kind) }}<span class="vpt-home-card-arrow">›</span></span>
   <span class="vpt-home-card-title">{{ label | e }}</span>
   <span class="vpt-home-card-desc">{{ description | e }}</span>
-  {% if session %}
-    <span class="vpt-home-session">
-      {% if session.title %}{{ session.title | e }}{% endif %}
-      {% if session.date_label %}{% if session.title %} · {% endif %}{{ session.date_label | e }}{% endif %}
-      {% if session.status %}{% if session.title or session.date_label %} · {% endif %}{{ session.status | e }}{% endif %}
-    </span>
-  {% endif %}
 {%- endmacro %}
 
 {% macro authorization_fields() -%}
@@ -38,24 +28,23 @@
   <input type="hidden" name="dashboard_csrf" value="{{ dashboard.dashboard_csrf | e }}">
 {%- endmacro %}
 
-{% macro nav_card(kind, label, description, session=None) -%}
+{% macro nav_card(kind, label, description) -%}
   <li data-home-card>
     <form method="post" action="/api/method/food_order_app.dashboard.enter">
       {{ authorization_fields() }}
-      {% if session %}<input type="hidden" name="session_id" value="{{ session.name | e }}">{% endif %}
       <button type="submit" name="target" value="{{ kind | e }}" class="vpt-home-card">
-        {{ card_content(kind, label, description, session) }}
+        {{ card_content(kind, label, description) }}
       </button>
     </form>
   </li>
 {%- endmacro %}
 
 {% block content %}
-<link rel="stylesheet" href="/assets/food_order_app/css/conference.css?v=4">
+<link rel="stylesheet" href="/assets/food_order_app/css/conference.css?v=5">
 <meta name="referrer" content="{{ 'same-origin' if native_handoff_document else 'no-referrer' }}">
 <div class="vpt-shell vpt-home"{% if dashboard.authenticated %} id="vpt-home-private"{% endif %}>
   {% include "templates/includes/vptutq_header.html" %}
-  <link rel="stylesheet" href="/assets/food_order_app/css/vptutq_home.css?v=2">
+  <link rel="stylesheet" href="/assets/food_order_app/css/vptutq_home.css?v=4">
 
   <main class="vpt-wrap vpt-main vpt-home-main">
     {% if not dashboard.authenticated %}
@@ -69,12 +58,20 @@
         {% endif %}
       </section>
     {% else %}
-      {% set has_actions = dashboard.can_daily or dashboard.can_payment or dashboard.can_stats or dashboard.can_invites or dashboard.can_manage or dashboard.invites %}
+      {% set has_actions = dashboard.can_invites or dashboard.can_manage or dashboard.can_office %}
       <div class="vpt-home-head">
         <div>
           <h1>Trang chủ</h1>
 
-          <span class="vpt-home-role">{{ dashboard.role | e }}</span>
+          <div class="vpt-home-account">
+            <span class="vpt-home-role">{{ dashboard.role | e }}</span>
+            {% if dashboard.dashboard_csrf and dashboard.csrf_token %}
+            <form class="vpt-home-logout" method="post" action="/api/method/food_order_app.dashboard.logout">
+              {{ authorization_fields() }}
+              <button class="vpt-link-button" type="submit">Đăng xuất</button>
+            </form>
+            {% endif %}
+          </div>
         </div>
         {% if has_actions %}
         <div class="vpt-home-search" id="vpt-home-search-box" hidden>
@@ -88,56 +85,21 @@
       </div>
       {% if dashboard.notice %}<p class="vpt-home-empty" role="status">{{ dashboard.notice | e }}</p>{% endif %}
 
-      {% if dashboard.can_daily or dashboard.can_payment or dashboard.can_stats %}
-        <section class="vpt-home-section" data-home-group aria-labelledby="vpt-home-daily-title">
-          <h2 class="vpt-home-section-title" id="vpt-home-daily-title">Suất ăn hằng ngày và ví</h2>
-          <ul class="vpt-home-grid personal">
-            {% if dashboard.can_daily %}
-              {% if dashboard.session %}
-                {% if dashboard.can_stats %}
-                  {{ nav_card('daily', 'Đặt cơm hằng ngày', 'Đăng ký, thay đổi, tra cứu và quản lý yêu cầu đặt cơm.', dashboard.session) }}
-                {% else %}
-                  {{ nav_card('daily', 'Đặt cơm hằng ngày', 'Đăng ký suất ăn, thay đổi và xem lịch sử của mình.', dashboard.session) }}
-                {% endif %}
-              {% else %}
-                <li data-home-card><div class="vpt-home-card vpt-home-card-static">{{ card_content('daily', 'Đặt cơm hằng ngày', 'Chưa có lịch đặt cơm.', clickable=False) }}</div></li>
-              {% endif %}
-            {% endif %}
-            {% if dashboard.can_payment %}
-              {% if dashboard.finance_available %}
-                {% if dashboard.can_office %}
-                  {{ nav_card('payment', 'Nạp tiền và giao dịch', 'Nạp tiền, tra cứu lịch sử và duyệt yêu cầu nạp tiền.') }}
-                {% else %}
-                  {{ nav_card('payment', 'Nạp tiền và giao dịch', 'Nạp tiền và tra cứu lịch sử giao dịch của mình.') }}
-                {% endif %}
-              {% else %}
-                {{ nav_card('payment', 'Nạp tiền và giao dịch', 'Tra cứu lịch sử. Hiện chức năng nạp tiền đang tạm dừng.') }}
-              {% endif %}
-            {% endif %}
-            {% if dashboard.can_stats %}
-              {% if dashboard.session %}
-                {{ nav_card('statistics', 'Thống kê suất ăn hằng ngày', 'Xem báo cáo tổng hợp theo tháng và điều chỉnh sau hạn.', dashboard.session) }}
-              {% else %}
-                <li data-home-card><div class="vpt-home-card vpt-home-card-static">{{ card_content('statistics', 'Thống kê suất ăn hằng ngày', 'Chưa có phiên ăn để xem thống kê.', clickable=False) }}</div></li>
-              {% endif %}
+      <p id="vpt-home-no-result" class="vpt-home-no-result" role="status" hidden>Không tìm thấy chức năng phù hợp.</p>
+
+      {% if dashboard.can_invites or dashboard.can_office %}
+        <section class="vpt-home-section" data-home-group aria-labelledby="vpt-home-events-title">
+          <h2 class="vpt-home-section-title" id="vpt-home-events-title">Sự kiện và giấy mời</h2>
+          <ul class="vpt-home-grid">
+            <li data-home-card><a class="vpt-home-card" href="/su-kien">{{ card_content('manage', 'Quản lý sự kiện' if dashboard.can_office else 'Giấy mời của tôi', 'Tạo, quản lý giấy mời và liên kết cơm hội nghị.' if dashboard.can_office else 'Xem giấy mời và phản hồi tham dự của mình.') }}</a></li>
+            {% if dashboard.can_office %}
+              <li data-home-card><a class="vpt-home-card" href="/khach-moi">{{ card_content('guest', 'Khách mời', 'Tra cứu và cập nhật thông tin khách mời quan tâm OA.') }}</a></li>
+              <li data-home-card><a class="vpt-home-card" href="/nhom-khach-moi">{{ card_content('agency', 'Nhóm khách mời', 'Quản lý nhóm riêng và nhóm dùng chung.') }}</a></li>
             {% endif %}
           </ul>
         </section>
       {% endif %}
 
-      {% if dashboard.can_invites %}
-        <section class="vpt-home-section" data-home-group aria-labelledby="vpt-home-personal-title">
-          <h2 class="vpt-home-section-title" id="vpt-home-personal-title">Cơm hội nghị của tôi</h2>
-          <ul class="vpt-home-grid personal">
-            <li data-home-card>
-              <a class="vpt-home-card" id="vpt-home-own-link" href="#vpt-home-invitations">{{ card_content('guest', 'Lời mời cơm hội nghị', 'Xem lời mời, đăng ký bữa ăn và kết quả.') }}</a>
-            </li>
-            <li data-home-card>
-              <a class="vpt-home-card" href="/lich-su-ca-nhan">{{ card_content('daily_reports', 'Lịch sử cá nhân', 'Xem giấy mời sự kiện và các bữa cơm hội nghị của mình.') }}</a>
-            </li>
-          </ul>
-        </section>
-      {% endif %}
       {% if dashboard.can_manage %}
         <section class="vpt-home-section" data-home-group aria-labelledby="vpt-home-management-title">
           <h2 class="vpt-home-section-title" id="vpt-home-management-title">Quản lý cơm hội nghị</h2>
@@ -154,21 +116,20 @@
           </ul>
         </section>
       {% endif %}
-      {% if dashboard.can_invites or dashboard.can_office %}
-        <section class="vpt-home-section" data-home-group aria-labelledby="vpt-home-events-title">
-          <h2 class="vpt-home-section-title" id="vpt-home-events-title">Sự kiện và giấy mời</h2>
-          <ul class="vpt-home-grid">
-            <li data-home-card><a class="vpt-home-card" href="/su-kien">{{ card_content('manage', 'Quản lý sự kiện' if dashboard.can_office else 'Giấy mời của tôi', 'Tạo, quản lý giấy mời và liên kết cơm hội nghị.' if dashboard.can_office else 'Xem giấy mời và phản hồi tham dự của mình.') }}</a></li>
-            {% if dashboard.can_office %}
-              <li data-home-card><a class="vpt-home-card" href="/khach-moi">{{ card_content('guest', 'Khách mời', 'Tra cứu và cập nhật thông tin khách mời quan tâm OA.') }}</a></li>
-              <li data-home-card><a class="vpt-home-card" href="/nhom-khach-moi">{{ card_content('agency', 'Nhóm khách mời', 'Quản lý nhóm riêng và nhóm dùng chung.') }}</a></li>
-            {% endif %}
+      {% if dashboard.can_invites %}
+        <section class="vpt-home-section" data-home-group aria-labelledby="vpt-home-personal-title">
+          <h2 class="vpt-home-section-title" id="vpt-home-personal-title">Cơm hội nghị của tôi</h2>
+          <ul class="vpt-home-grid personal">
+            <li data-home-card>
+              <a class="vpt-home-card" id="vpt-home-own-link" href="#vpt-home-invitations">{{ card_content('guest', 'Lời mời cơm hội nghị', 'Xem lời mời, đăng ký bữa ăn và kết quả.') }}</a>
+            </li>
+            <li data-home-card>
+              <a class="vpt-home-card" href="/lich-su-ca-nhan">{{ card_content('daily_reports', 'Lịch sử cá nhân', 'Xem giấy mời sự kiện và các bữa cơm hội nghị của mình.') }}</a>
+            </li>
           </ul>
         </section>
       {% endif %}
-
-      <p id="vpt-home-no-result" class="vpt-home-no-result" role="status" hidden>Không tìm thấy chức năng phù hợp.</p>
-      {% if has_actions or not dashboard.notice %}
+      {% if dashboard.can_invites %}
       <section class="vpt-home-section" id="vpt-home-invitations" aria-labelledby="vpt-home-invitations-title" data-vpt-timeline-clock="{{ dashboard.timeline_now | default('') | e }}">
         <h2 class="vpt-home-section-title" id="vpt-home-invitations-title">Lời mời gần đây</h2>
         {% if dashboard.can_invites %}

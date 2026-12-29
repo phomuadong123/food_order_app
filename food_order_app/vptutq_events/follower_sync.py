@@ -14,6 +14,7 @@ from frappe.utils import now_datetime, get_system_timezone
 
 from .domain import Invalid, text
 from . import follower_provider as remote
+from . import follower_membership as membership
 
 OBS="VPTUTQ OA Follower"
 RUN="VPTUTQ OA Sync Run"
@@ -72,8 +73,9 @@ def _desk_manager(user):
 
 
 def _business_admin(name):
-    p=frappe.db.get_value(MAP,name,("name","roles","is_active"),as_dict=True) if name else None
-    return bool(p and p.name==name and p.is_active and (p.roles or "").strip()=="Admin")
+    from food_order_app.conference import access
+    p=access.profile(name) if name else None
+    return bool(p and p.name==name and access.role(p)=="Admin")
 
 
 def _summary(row):
@@ -234,7 +236,54 @@ def _append(scope,detail,lock):
     return state
 
 
+def _scan_government(provider,scope,lock,run,counts):
+    # V2 getprofile can also describe OA/App admins. Complete and validate
+    # the bounded current follower list before calling *any* profile or
+    # committing an observation; no partial list may bootstrap membership.
+    provider.verify_account()
+    offset=0;collected=[];seen=set();expected_total=None
+    while True:
+        _owns(lock)
+        uids,total=provider.page(offset)
+        counts["page_count"]+=1
+        counts["request_count"]=provider.calls
+        if (expected_total is not None and total!=expected_total
+                or len(uids)!=len(set(uids)) or seen.intersection(uids)):
+            raise remote.Hold("unstable_listing")
+        expected_total=total
+        if total>remote.LIMIT:raise remote.Hold("provider_window_cap")
+        collected.extend(uids);seen.update(uids)
+        counts["seen_count"]=len(seen)
+        end=offset+len(uids)
+        _set_status(run,counts,"Running")
+        if end>=total:
+            if len(seen)!=total:raise remote.Hold("unstable_listing")
+            break
+        if not uids or len(uids)!=remote.COUNT:raise remote.Hold("unstable_listing")
+        if end>=remote.LIMIT or end>remote.MAX_OFFSET:raise remote.Hold("provider_window_cap")
+        offset=end
+    # List order is preserved. The native append path and committed per-row
+    # progress are the same as V3; no map is edited, revoked or deleted.
+    for uid in collected:
+        _owns(lock)
+        if _already_seen(scope,uid):
+            counts["existing_count"]+=1
+            continue
+        detail=provider.detail(uid)
+        if detail is None:
+            counts["skipped_count"]+=1
+            continue
+        kind=_append(scope,detail,lock)
+        counts[{"Existing":"existing_count","Historical":"existing_count","Linked":"added_count","Pending":"pending_count"}[kind]]+=1
+        counts["request_count"]=provider.calls
+        _set_status(run,counts,"Running")
+    counts["request_count"]=provider.calls
+    _set_status(run,counts,"Running")
+
+
 def _scan(provider,scope,lock,run,counts):
+    if getattr(getattr(provider,"settings",None),"transport",None)==remote.GOV_TRANSPORT:
+        return _scan_government(provider,scope,lock,run,counts)
     provider.verify_account()
     offset=0;seen=set();page_signatures=set();expected_total=None
     while True:
@@ -273,6 +322,27 @@ def _scan(provider,scope,lock,run,counts):
         offset=end
 
 
+def _recheck_membership(provider,scope,lock,run,counts):
+    # Same account-proven provider, quota/time/rate caps; no extra list scan,
+    # retries or inferred unfollows from missing IDs.
+    if not membership.secure() or membership.account_scope()!=scope:return
+    government=getattr(getattr(provider,"settings",None),"transport",None)==remote.GOV_TRANSPORT
+    remaining=max(0,remote.MAX_REQUESTS-provider.calls)
+    rows=(membership.candidates(scope,min(remaining+1,251),positive_uids=provider.positive_uids()) if government
+          else membership.candidates(scope,min(remaining+1,251)))
+    for observation in rows[:remaining]:
+        _owns(lock)
+        detail=provider.membership(observation.oa_uid)
+        if government and detail is None:continue
+        # For listed V2 references, existing append_proof records only
+        # Following or Unverified when the current App link is missing/moved.
+        # It stores the original observation ID, never a mismatched App value.
+        if not membership.append_proof(scope,run,observation,detail):raise remote.Hold("local_data_conflict")
+        counts["request_count"]=provider.calls
+        _set_status(run,counts,"Running")
+    if len(rows)>remaining:raise remote.Hold("scan_budget")
+
+
 def run_sync(run):
     """Queue-only execution; persisted actor checked again before provider access."""
     if getattr(frappe.local,"request",None) is not None:return
@@ -308,6 +378,7 @@ def run_sync(run):
         if other:raise remote.Hold("account_scope_changed")
         provider=remote.Provider(settings)
         _scan(provider,settings.scope,lock,run,counts)
+        _recheck_membership(provider,settings.scope,lock,run,counts)
         _set_status(run,counts,"Completed",finish=True)
     except remote.Hold as exc:
         frappe.db.rollback()

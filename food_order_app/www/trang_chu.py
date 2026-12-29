@@ -1,6 +1,8 @@
 """Website dashboard presentation; permission and handoff stay on the server."""
 
+import frappe
 from frappe.utils import get_datetime, getdate
+from food_order_app import dashboard_auth
 
 from food_order_app.branding import brand
 from food_order_app.conference import access
@@ -21,6 +23,15 @@ def _date_label(value, *, clock=False):
 def get_context(context):
     context.no_cache = 1
     access.no_store()
+    request=getattr(frappe.local,"request",None)
+    if request and "zalo_id" in request.args:
+        current=dashboard_auth.current()
+        if (dashboard_auth.login_available()
+                or current and current.row.provider==dashboard_auth.PROVIDER
+                and dashboard_auth.csrf_value(current,request)):
+            response=dashboard_auth.deep_entry("home")
+            frappe.flags.redirect_location=response.location
+            raise frappe.Redirect(response.status_code)
     context.brand = brand()
     context.title = "Trang chủ | Hệ thống quản lý Bếp ăn"
     context.show_conference_person = False
@@ -48,10 +59,12 @@ def get_context(context):
             context.person = model.get("person")
     context.dashboard = model
     # Match the actual native POST forms in this authenticated home model.
-    # Login/guidance-only pages keep the stricter default referrer policy.
+    # The logout form is available even when a verified account has no business menu.
+    # Truly form-free/login pages keep the stricter default referrer policy.
+    logout_form = bool(model.get("dashboard_csrf") and model.get("csrf_token"))
     context.native_handoff_document = bool(
-        model.get("authenticated") and (model.get("can_manage") or model.get("invites")
-            or (model.get("can_daily") and model.get("session")) or model.get("can_payment"))
+        model.get("authenticated") and (logout_form or model.get("can_manage")
+            or (model.get("can_invites") and model.get("invites")))
         and access.mark_native_handoff_document()
     )
     return context

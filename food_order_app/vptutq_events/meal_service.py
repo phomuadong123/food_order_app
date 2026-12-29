@@ -14,6 +14,7 @@ from . import notice_audit as notice_logs
 from . import event_service as events
 from . import identity
 from . import linked_scope
+from . import follower_membership
 
 MEAL_NOTICE="VPTUTQ Meal Notice"
 
@@ -105,10 +106,11 @@ def create_meals():
     for start in range(0,len(selected),250):
         chunk=selected[start:start+250]
         marks=", ".join(["%s"]*len(chunk))
+        follower,params=follower_membership.predicate()
         eligible=frappe.db.sql(f"""
-            SELECT name FROM `tabZalo User Map` WHERE name IN ({marks})
-            AND COALESCE(zalo_id,'')<>'' AND (is_active=1 OR oa_follower=1)
-        """,tuple(chunk),as_dict=True)
+            SELECT u.name FROM `tabZalo User Map` u WHERE u.name IN ({marks})
+            AND COALESCE(u.zalo_id,'')<>'' AND (u.is_active=1 OR ({follower}))
+        """,(*chunk,*params),as_dict=True)
         if {row.name for row in eligible}!=set(chunk):
             a.fail("Có khách mời không còn đủ điều kiện nhận đăng ký cơm.")
     actor=f"Zalo: {identity.name_of(user)} ({user.name})"

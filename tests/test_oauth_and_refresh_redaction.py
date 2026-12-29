@@ -11,13 +11,14 @@ from test_vptutq_release import functions
 
 class OauthAndRefreshRedactionTests(unittest.TestCase):
     def setUp(self):
-        self.frappe = NS(session=NS(user="Guest"), local=NS(response={}), db=Mock(),
+        self.frappe = NS(session=NS(user="Guest"), local=NS(response={}), db=Mock(),conf={},
                          clear_messages=Mock(), log_error=Mock())
         self.logger = Mock()
         self.strict = True
         self.origin = "https://stage.example.test"
         self.begin = Mock(return_value="SYNTHETIC_SIGNED_STATE")
         self.origin_ok = True
+        self.resume=Mock(return_value=False) # no native browser session in this OAuth entry fixture
         self.requests = NS(post=Mock())
         self.api = functions("api.py", {"start_vote", "payment_request", "refresh_zalo_tokens", "zalo_log"}, {
             "frappe": self.frappe, "logger": self.logger, "json": json,
@@ -31,12 +32,15 @@ class OauthAndRefreshRedactionTests(unittest.TestCase):
         self.frappe.db.sql.return_value = [self.config]
 
     def oauth(self, name, **kwargs):
+        verified=NS(resume_entry=self.resume)
         modules = {
+            "food_order_app.verified_web":verified,
             "food_order_app.conference.demo": NS(demo_site=lambda: False, demo_vote=Mock()),
             "food_order_app.lunch_extensions.vote_auth": NS(begin_vote_oauth=self.begin,
                 is_vote_oauth_origin=lambda _origin: self.origin_ok),
         }
-        with patch.dict(sys.modules, modules):
+        import food_order_app
+        with patch.dict(sys.modules, modules),patch.object(food_order_app,"verified_web",verified,create=True):
             return self.api[name](**kwargs)
 
     def assert_logs_redacted(self):
@@ -64,6 +68,7 @@ class OauthAndRefreshRedactionTests(unittest.TestCase):
                 self.setUp()
                 self.assertIsNone(self.oauth(method, session="synthetic-meal"))
                 self.begin.assert_called_once_with(state)
+                self.resume.assert_called_once_with("daily","synthetic-meal") if method=="start_vote" else self.resume.assert_called_once_with("payment")
                 self.assertEqual(self.frappe.local.response["type"], "redirect")
                 self.assertIn("state=SYNTHETIC_SIGNED_STATE", self.frappe.local.response["location"])
                 self.assertIn("oauth.zaloapp.com", self.frappe.local.response["location"])
@@ -96,6 +101,12 @@ class OauthAndRefreshRedactionTests(unittest.TestCase):
         self.assert_logs_redacted()
         self.assertIn("ZALO REFRESH SUCCESS", repr(self.frappe.log_error.mock_calls))
         self.assertIn("200", repr(self.frappe.log_error.mock_calls))
+
+    def test_secure_oa_never_uses_legacy_plaintext_refresh(self):
+        self.frappe.conf["vptutq_oa_secure_enabled"]=True
+        self.assertIsNone(self.api["refresh_zalo_tokens"]())
+        self.frappe.db.sql.assert_not_called();self.frappe.db.commit.assert_not_called();self.requests.post.assert_not_called()
+        self.assert_logs_redacted()
 
     def test_refresh_provider_failure_json_parse_and_transport_fail_never_log_payload_or_write(self):
         for problem in ("provider-error", "bad-json", "transport-error", "no-config"):

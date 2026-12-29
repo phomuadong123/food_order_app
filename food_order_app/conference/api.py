@@ -415,8 +415,15 @@ def zalo_users():
     access.check_management("office")
     from food_order_app.conference.demo import allowed_presentation_guest, visible_guest
 
-    users = frappe.get_all(access.MAP, fields=access.PROFILE, or_filters={"is_active": 1, "oa_follower": 1},
-                           order_by="real_name, full_name, name")
+    from food_order_app.vptutq_events import follower_membership as membership
+    if membership.secure():
+        follower,params=membership.predicate()
+        fields=", ".join("u."+name for name in access.PROFILE)
+        users=frappe.db.sql(f'''SELECT {fields} FROM `tabZalo User Map` u
+            WHERE u.is_active=1 OR ({follower}) ORDER BY u.real_name,u.full_name,u.name''',params,as_dict=True)
+    else:
+        users = frappe.get_all(access.MAP, fields=access.PROFILE, or_filters={"is_active": 1, "oa_follower": 1},
+                               order_by="real_name, full_name, name")
     return [dict(name=user.name, full_name=access.name_of(user), position=user.official_name,
                  agency_name=user.department) for user in users if access.eligible(user) and visible_guest(user)
             and (not frappe.flags.vptutq_presentation or allowed_presentation_guest(user))]

@@ -21,6 +21,7 @@ ORIGIN = ""
 ACTIVE_FIXTURE = None
 HOME = "/trang-chu"
 ENTER = "/api/method/food_order_app.dashboard.enter"
+LOGOUT = "/api/method/food_order_app.dashboard.logout"
 START = "/api/method/food_order_app.dashboard.start_dashboard"
 BRAND = {
     "unit": "Văn phòng Tỉnh uỷ tỉnh Tuyên Quang", "logo": "", "title": "Hệ thống quản lý Bếp ăn",
@@ -31,11 +32,11 @@ BASE_TEMPLATE = """<!doctype html><html lang="vi"><head><meta charset="utf-8">
 <title>{{ title }}</title></head><body>{% block navbar %}{% endblock %}
 {% block content %}{% endblock %}{% block footer %}{% endblock %}</body></html>"""
 MODELS = {
-    "User": (dict(can_daily=True, can_payment=True), {"daily", "payment", "conference"}),
+    "User": (dict(can_daily=True, can_payment=True), {"conference"}),
     "Kitchen": (dict(can_daily=True, can_payment=True, can_manage=True, can_stats=True),
-                {"daily", "payment", "statistics", "manage", "service", "daily_reports", "conference"}),
+                {"manage", "service", "conference"}),
     "Admin": (dict(can_daily=True, can_payment=True, can_manage=True, can_stats=True, can_office=True),
-              {"daily", "payment", "statistics", "manage", "create", "service", "daily_reports", "agency", "conference"}),
+              {"manage", "create", "service", "agency", "conference"}),
     "OA": ({}, {"conference"}),
 }
 ROLE = {"User": "Người dùng", "Kitchen": "Quản trị bếp", "Admin": "Quản trị", "OA": "Đại biểu"}
@@ -88,6 +89,7 @@ def renderer():
     template = env.get_template("www/trang-chu.html")
     return lambda item: template.render(
         brand=BRAND, dashboard=item, title="Trang chủ",
+        native_handoff_document=bool(item["authenticated"] and ((item.get("dashboard_csrf") and item.get("csrf_token")) or item.get("can_manage") or (item.get("can_invites") and item.get("invites")))),
         show_conference_person=item["authenticated"] and (not item["notice"] or any(item.get(k) for k in ("can_daily", "can_payment", "can_manage", "can_stats", "invites"))),
         person=item["person"] if item["authenticated"] and (not item["notice"] or any(item.get(k) for k in ("can_daily", "can_payment", "can_manage", "can_stats", "invites"))) else None,
     )
@@ -97,13 +99,13 @@ class FixtureHandler(BaseHTTPRequestHandler):
     def log_message(self, *_):
         pass
 
-    def _send(self, status=200, body="", content_type="text/html; charset=utf-8", location=None):
+    def _send(self, status=200, body="", content_type="text/html; charset=utf-8", location=None, referrer=None):
         payload = body.encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(payload)))
         for key, value in SEC_HEADERS.items():
-            self.send_header(key, value)
+            self.send_header(key, referrer if key=="Referrer-Policy" and referrer else value)
         if location:
             self.send_header("Location", location)
         self.end_headers()
@@ -117,7 +119,9 @@ class FixtureHandler(BaseHTTPRequestHandler):
             return self._send(body=path.read_text(encoding="utf-8"),
                               content_type="text/css" if path.suffix == ".css" else "application/javascript")
         if url.path == HOME:
-            return self._send(body=render(state["model"]))
+            item=state["model"]
+            forms=bool(item["authenticated"] and ((item.get("dashboard_csrf") and item.get("csrf_token")) or item.get("can_manage") or (item.get("can_invites") and item.get("invites"))))
+            return self._send(body=render(item),referrer="same-origin" if forms else "no-referrer")
         if self.path in TARGETS.values():
             return self._send(body="<main id='mock-target'>Synthetic browser destination</main>")
         if url.path == START:
@@ -128,11 +132,17 @@ class FixtureHandler(BaseHTTPRequestHandler):
         self._send(status=404)
 
     def do_POST(self):
-        _, _, posted, unexpected = ACTIVE_FIXTURE
-        if self.path != ENTER:
+        state, _, posted, unexpected = ACTIVE_FIXTURE
+        if self.path not in (ENTER,LOGOUT):
             unexpected.append((self.command, self.path))
             return self._send(status=404)
         data = parse_qs(self.rfile.read(int(self.headers["Content-Length"])).decode("utf-8"), keep_blank_values=True)
+        if self.path==LOGOUT:
+            assert self.headers.get("Origin")==ORIGIN
+            assert data=={"csrf_token":["synthetic-framework-csrf"],"dashboard_csrf":["synthetic-dashboard-csrf"]}
+            assert state["model"]["authenticated"]
+            state["model"]=model("Guest");posted.append("logout")
+            return self._send(status=303, location=HOME)
         target = data.get("target", [""])[0]
         required = {"target", "csrf_token", "dashboard_csrf"}
         if target in {"daily", "statistics"}:
@@ -244,6 +254,27 @@ def navigation_checks(browser, render):
     return checks
 
 
+def logout_checks(browser,render):
+    checks=0
+    for enabled in (False,True):
+        for role in ("Admin","OA"):
+            context=browser.new_context(java_script_enabled=enabled,viewport={"width":320,"height":640})
+            item=model(role,invited=False)
+            if role=="OA":item.update(can_invites=False,notice="Chưa được cấp quyền",role="Chưa được cấp quyền")
+            state={"model":item};posted,unexpected=bindings(context,state,render)
+            page=context.new_page();page.goto(ORIGIN+HOME)
+            button=page.get_by_role("button",name="Đăng xuất");assert button.is_visible()
+            button.focus();page.keyboard.press("Enter")
+            page.get_by_role("link",name="Đăng nhập bằng Zalo").wait_for()
+            assert page.url==ORIGIN+HOME and len(context.pages)==1 and posted==["logout"] and not unexpected
+            assert not page.locator("#vpt-home-private").count() and not page.locator('input[name="dashboard_csrf"]').count()
+            if enabled:
+                page.go_back(wait_until="domcontentloaded");page.get_by_role("link",name="Đăng nhập bằng Zalo").wait_for()
+                assert not page.locator("#vpt-home-private").count() and posted==["logout"]
+            checks+=1;context.close()
+    return checks
+
+
 def empty_and_security_display_checks(browser, render):
     checks = 0
     variants = [
@@ -252,13 +283,13 @@ def empty_and_security_display_checks(browser, render):
         ({**model("Guest"), "notice": "Không thể đăng nhập. Vui lòng thử lại."}, set(), True, False),
         (model("OA", invited=False), set(), False, True),
         ({**model("OA", invited=False), "role": "Chưa được cấp quyền",
-          "notice": "Tài khoản chưa được cấp quyền nghiệp vụ. Vui lòng liên hệ bộ phận phụ trách."},
+          "notice": "Tài khoản chưa được cấp quyền nghiệp vụ. Vui lòng liên hệ bộ phận phụ trách.","can_invites":False},
          set(), False, True),
-        (model("User", invited=False, session=False, finance=False), {"payment"}, False, True),
+        (model("User", invited=False, session=False, finance=False), set(), False, True),
         # Backend intentionally returns no published session for latest Draft:
         # preserve other capabilities, never offer daily/statistics navigation.
-        (model("Admin", session=False), {"payment", "manage", "create", "service", "daily_reports", "agency", "conference"}, False, True),
-        (model("Admin", extension=False), {"daily", "payment", "manage", "create", "service", "daily_reports", "agency", "conference"}, False, True),
+        (model("Admin", session=False), {"manage", "create", "service", "agency", "conference"}, False, True),
+        (model("Admin", extension=False), {"manage", "create", "service", "agency", "conference"}, False, True),
     ]
     for item, targets, login, authenticated in variants:
         context = browser.new_context(viewport={"width": 320, "height": 480})
@@ -281,13 +312,8 @@ def empty_and_security_display_checks(browser, render):
                 assert not page.locator("#vpt-home-search").count()
             else:
                 assert page.get_by_text("Bạn chưa có lời mời hội nghị.").is_visible()
-            assert not page.locator("#vpt-home-own-link").count()
-        if authenticated and item["can_daily"] and not item["session"]:
-            assert page.get_by_text("Chưa có lịch đặt cơm.").is_visible()
-            assert not page.locator('button[name="target"][value="daily"]').count()
-            if item["can_stats"]:
-                assert page.get_by_text("Chưa có phiên ăn để xem thống kê.").is_visible()
-                assert not page.locator('button[name="target"][value="statistics"]').count()
+            assert bool(page.locator("#vpt-home-own-link").count())==bool(item.get("can_invites"))
+        assert not page.locator('button[name="target"][value="daily"],button[name="target"][value="payment"],button[name="target"][value="statistics"]').count()
         assert not posted and not unexpected
         checks += 1
         context.close()
@@ -324,14 +350,14 @@ def empty_and_security_display_checks(browser, render):
     _, unexpected = bindings(context, state, render)
     page = context.new_page()
     page.goto(ORIGIN + HOME)
-    assert page.get_by_text("Tạo hội nghị", exact=True).is_visible()
+    assert page.get_by_text("Tạo phiên đăng ký cơm", exact=True).is_visible()
     state["model"] = model("User")
     page.evaluate("window.dispatchEvent(new PageTransitionEvent('pagehide', {persisted:true}))")
     assert page.locator("#vpt-home-private").is_hidden()
     page.evaluate("window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted:true}))")
     page.wait_for_selector("#vpt-home-private:not([hidden])")
     assert page.locator(".vpt-home-role").inner_text() == "Người dùng"
-    assert not page.get_by_text("Tạo hội nghị", exact=True).count()
+    assert not page.get_by_text("Tạo phiên đăng ký cơm", exact=True).count()
     assert not unexpected
     checks += 1
     context.close()
@@ -357,11 +383,12 @@ def main():
                 layout = layout_checks(browser, render, args.screenshots)
                 navigation = navigation_checks(browser, render)
                 security = empty_and_security_display_checks(browser, render)
+                logout = logout_checks(browser, render)
                 browser.close()
         finally:
             server.shutdown()
             thread.join()
-    print(f"Dashboard actual-template mocked backend: {layout} role/viewport + {navigation} native POST/303/Back + {security} empty/escape/restore checks PASS.")
+    print(f"Dashboard actual-template mocked backend: {layout} role/viewport + {navigation} native POST/303/Back + {security} empty/escape/restore + {logout} logout POST/303/Back checks PASS.")
     print("No actual Frappe routing, auth, OAuth, database or business verdict; mocked transport only.")
 
 

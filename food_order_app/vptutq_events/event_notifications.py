@@ -4,7 +4,8 @@ A Phase 2 site does not obtain or enable a real OA transport automatically.
 The adapter and lateness policy require independent integration approval.
 """
 import json
-from datetime import timedelta
+from datetime import datetime, timedelta
+from urllib.parse import urlencode,urlsplit
 from hashlib import sha256
 
 import frappe
@@ -79,7 +80,7 @@ def _event_steps(row,now,event):
     can_respond=d.can_respond(events._deadline(event),end,now)
     if row.purpose=="Invitation":
         return (Step("summary",{"text":summary}),Step("invitation_file",file_digest=event.attachment_digest or ""),
-                Step("confirmation",_confirmation(event.event_code))),d.effective_cutoff(events._deadline(event),end)
+                Step("confirmation",_invitation_confirmation(row,event))),d.effective_cutoff(events._deadline(event),end)
     if row.purpose=="Reminder":
         message={"text":"Nhắc lịch sự kiện\n"+summary}
         if can_respond:
@@ -97,6 +98,43 @@ def _confirmation(code):
     # Keep exact verifiable response grammar; no paid/undocumented template.
     if secure_oa.required(getattr(frappe,"conf",{})):return {"text":command_text(code).replace("N\u1ebfu n\u00fat kh\u00f4ng hi\u1ec3n th\u1ecb, tr\u1ea3 l\u1eddi ", "Tr\u1ea3 l\u1eddi ")}
     return confirm_message(code)
+
+
+def _invitation_confirmation(row,event):
+    """One existing secure invite text step; never alter old retry fingerprints.
+
+    Deployment pins a site-local cutover once, before new notices are created.
+    No link for legacy/mock, invalid config, or older immutable notice rows.
+    """
+    message=_confirmation(event.event_code)
+    c=frappe.conf
+    if (c.get("vptutq_oa_secure_enabled") is not True or row.kind!="Guest"
+            or row.purpose!="Invitation" or not row.invitation or row.event!=event.name):
+        return message
+    raw=c.get("vptutq_event_web_link_from")
+    try:
+        if not isinstance(raw,str):return message
+        cutover=datetime.strptime(raw,"%Y-%m-%d %H:%M:%S")
+        if cutover.strftime("%Y-%m-%d %H:%M:%S")!=raw:return message
+        created=get_datetime(row.creation) if row.creation else None
+        if not created or created.tzinfo is not None or created<cutover:return message
+        event_id=d.identifier(event.name)
+        origin=production_origin()
+        site=str(getattr(frappe.local,"site","") or "")
+        p=urlsplit(origin or "")
+        host=p.hostname
+        if (not host or origin!="https://"+host or site!=host or "." not in host
+                or host.endswith((".localhost",".local",".test",".example",".invalid",".internal"))
+                or c.get("vptutq_oa_site")!=site or c.get("vptutq_oa_origin")!=origin):
+            return message
+    except (ValueError,TypeError,AttributeError,d.Invalid):
+        return message
+    # Keep exact response grammar and one existing text step. A new URL has
+    # no UID/capability; the web entry independently verifies the actual actor.
+    from .production_oa import MAX_OA_TEXT
+    text=message["text"]+"\nXem và phản hồi sự kiện: "+origin+"/su-kien?"+urlencode({"event":event_id})
+    _require(len(text)<=MAX_OA_TEXT,"provider_text_limit")
+    return {"text":text}
 
 
 def _event_plan(row,now,profile,event):
@@ -218,7 +256,7 @@ class FrappeNoticeStore:
         doctype,name=ref
         if doctype not in TABLES:
             raise ValueError("invalid notice type")
-        extra=("event","invitation","kind","purpose","milestone") if doctype==a.NOTICE else ("event_meal","invitation")
+        extra=("event","invitation","kind","purpose","milestone","creation") if doctype==a.NOTICE else ("event_meal","invitation")
         return frappe.db.get_value(doctype,name,FIELDS+extra,as_dict=True,for_update=True)
 
     def _lock_context(self,ref):

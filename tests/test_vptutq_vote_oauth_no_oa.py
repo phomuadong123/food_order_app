@@ -13,6 +13,7 @@ ORIGIN = "https://vptutq.example.org"
 ID = "synthetic-profile"
 SESSION = "synthetic-session"
 PREFIX = "lunch-vote."
+CONFERENCE = "/xac-nhan-com-hoi-nghi?conference=synthetic-conference"
 
 
 class VoteOAuthWithoutOA(unittest.TestCase):
@@ -24,6 +25,9 @@ class VoteOAuthWithoutOA(unittest.TestCase):
         self.auth = NS(OAUTH_STATE_PREFIX=PREFIX, consume_vote_oauth=Mock(return_value=SESSION),
                        establish_from_legacy_callback=Mock())
         self.access = NS(profile=Mock(return_value="eligible"), eligible=Mock(return_value=True), redirect=lambda s:s)
+        # Exact canonical target/object decision is owned by access.can_open_target;
+        # mock its positive/negative decision here, and assert the callback delegates.
+        self.access.can_open_target=Mock(side_effect=lambda user,path:user=="eligible" and path==CONFERENCE)
         self.dashboard = NS(callback=Mock(return_value="dashboard"))
         self.modules = {"food_order_app.lunch_extensions.vote_auth":self.auth,
                         "food_order_app.conference.access":self.access,
@@ -77,18 +81,27 @@ class VoteOAuthWithoutOA(unittest.TestCase):
         self.auth.consume_vote_oauth.return_value="payment_request"
         self.assertEqual(self.call(),"/payment")
         self.auth.establish_from_legacy_callback.assert_called_with(None,"map",payment=True,verified_external_id=ID)
-        self.auth.consume_vote_oauth.return_value="conference:/conference-meal"
-        self.assertEqual(self.call(PREFIX+"conference:bound"),"/conference-meal")
+        self.auth.consume_vote_oauth.return_value="conference:"+CONFERENCE
+        self.assertEqual(self.call(PREFIX+"conference:bound"),CONFERENCE)
+        self.access.can_open_target.assert_called_once_with("eligible",CONFERENCE)
         self.auth.establish_from_legacy_callback.assert_called_with(None,"map",conference=True,verified_external_id=ID)
         self.db.sql.assert_not_called()
         self.frappe.get_doc.assert_not_called()
 
     def test_unmapped_conference_profile_denied_no_automatic_activation(self):
-        self.auth.consume_vote_oauth.return_value="conference:/conference-meal"
+        self.auth.consume_vote_oauth.return_value="conference:"+CONFERENCE
         self.db.exists.return_value=None
         self.access.profile.return_value=None
         self.access.eligible.return_value=False
         self.assertEqual(self.call(PREFIX+"conference:bound"),{"error":"conference_identity_unavailable"})
+        self.access.can_open_target.assert_called_once_with(None,CONFERENCE)
+        self.auth.establish_from_legacy_callback.assert_not_called()
+        self.frappe.get_doc.assert_not_called();self.db.commit.assert_not_called()
+
+    def test_verified_profile_with_denied_conference_target_never_issues_session(self):
+        self.auth.consume_vote_oauth.return_value="conference:/xac-nhan-com-hoi-nghi?conference=foreign"
+        self.assertEqual(self.call(PREFIX+"conference:bound"),{"error":"conference_identity_unavailable"})
+        self.access.can_open_target.assert_called_once_with("eligible","/xac-nhan-com-hoi-nghi?conference=foreign")
         self.auth.establish_from_legacy_callback.assert_not_called()
         self.frappe.get_doc.assert_not_called();self.db.commit.assert_not_called()
 

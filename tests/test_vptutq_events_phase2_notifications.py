@@ -206,8 +206,9 @@ class FollowerContractTests(unittest.TestCase):
         f=types.ModuleType("frappe");f.whitelist=lambda **kw:lambda fn:fn
         utils=types.ModuleType("frappe.utils");utils.now_datetime=lambda:None;utils.get_system_timezone=lambda:"Asia/Ho_Chi_Minh"
         provider=types.ModuleType("food_order_app.vptutq_events.follower_provider")
+        membership=types.ModuleType("food_order_app.vptutq_events.follower_membership")
         import food_order_app.vptutq_events as pkg
-        with mock.patch.dict(sys.modules,{"frappe":f,"frappe.utils":utils,provider.__name__:provider}),mock.patch.object(pkg,"follower_provider",provider,create=True):
+        with mock.patch.dict(sys.modules,{"frappe":f,"frappe.utils":utils,provider.__name__:provider,membership.__name__:membership}),mock.patch.object(pkg,"follower_provider",provider,create=True),mock.patch.object(pkg,"follower_membership",membership,create=True):
             spec=importlib.util.spec_from_file_location("food_order_app.vptutq_events._test_sync",path)
             module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
         return module

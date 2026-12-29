@@ -64,6 +64,10 @@ def start_vote(session = None):
             is_vote_oauth_origin,
         )
 
+        from food_order_app import verified_web
+        if verified_web.resume_entry("daily",session):
+            from food_order_app.conference import access
+            return access.redirect("/vote?"+urlencode({"session":session}))
         oauth_state = session
         origin = production_origin()
         if not origin or not REDIRECT_URI.startswith("/") or REDIRECT_URI.startswith("//"):
@@ -114,6 +118,10 @@ def payment_request(session = None):
         from urllib.parse import quote_plus
         from food_order_app.lunch_extensions.vote_auth import begin_vote_oauth, is_vote_oauth_origin
 
+        from food_order_app import verified_web
+        if verified_web.resume_entry("payment"):
+            from food_order_app.conference import access
+            return access.redirect("/payment")
         oauth_state = "payment_request"
         origin = production_origin()
         if not origin or not REDIRECT_URI.startswith("/") or REDIRECT_URI.startswith("//"):
@@ -215,20 +223,29 @@ def start_conference_vote(conference=None, view=None):
     from food_order_app.conference.demo import demo_site
     from food_order_app.lunch_extensions.vote_auth import begin_vote_oauth, is_vote_oauth_origin
 
-    if conference and not frappe.db.exists("Meal Conference", conference):
-        frappe.throw("Không tìm thấy hội nghị.")
     destination = access.target(conference, view)
-    if access.principal():
-        return access.redirect(destination)
     if demo_site():
+        if conference and not frappe.db.exists("Meal Conference",conference):
+            frappe.throw("Không tìm thấy hội nghị.")
         return access.redirect(destination)
     if not strict_web_enabled():
+        if access.principal():return access.redirect(destination)
         frappe.throw("Chưa cấu hình xác thực Vote bảo mật cho hội nghị.", frappe.PermissionError)
     origin = production_origin()
-    if not (origin and ZALO_APP_ID and REDIRECT_URI and REDIRECT_URI.startswith("/") and not REDIRECT_URI.startswith("//")):
+    if not origin:
         frappe.throw("Chưa cấu hình xác thực Zalo cho hội nghị.")
     if not is_vote_oauth_origin(origin):
         return access.redirect(f"{origin}{access.auth_path(conference, view)}")
+    request=getattr(frappe.local,"request",None)
+    if not access.valid_conference_entry(request,conference,view,bootstrap=True):
+        frappe.throw("Đường dẫn hội nghị không hợp lệ.",frappe.PermissionError)
+    user=access.principal()
+    if user and access.current_conference_entry(user):
+        if not access.can_open_target(user,destination):
+            frappe.throw("Bạn không có quyền thực hiện thao tác này.",frappe.PermissionError)
+        return access.redirect(destination)
+    if not (ZALO_APP_ID and REDIRECT_URI and REDIRECT_URI.startswith("/") and not REDIRECT_URI.startswith("//")):
+        frappe.throw("Chưa cấu hình xác thực Zalo cho hội nghị.")
     state = begin_vote_oauth("conference:" + destination)
     query = urlencode(dict(app_id=ZALO_APP_ID, redirect_uri=origin + REDIRECT_URI, state=state))
     return access.redirect(f"https://oauth.zaloapp.com/v4/permission?{query}")
@@ -373,10 +390,11 @@ def zalo_callback(code=None, state=None):
             from food_order_app.conference import access
             from food_order_app.conference.demo import demo_site
 
-            if demo_site() or not access.eligible(access.profile(user)):
+            destination=state.removeprefix("conference:")
+            if demo_site() or not access.can_open_target(access.profile(user),destination):
                 return {"error": "conference_identity_unavailable"}
             establish_from_legacy_callback(None, user, conference=True, verified_external_id=zalo_id)
-            return access.redirect(state.removeprefix("conference:"))
+            return access.redirect(destination)
 
         # STEP 4: CREATE USER
         if not user:

@@ -92,6 +92,7 @@ class DashboardBoundaryTests(TestCase):
         self.assertEqual(ast.literal_eval(values["get_website_user_home_page"]),
                          "food_order_app.dashboard_web.guest_dashboard_home")
         self.assertEqual(ast.literal_eval(values["before_request"]), [
+            "food_order_app.public_gateway.guard_request",
             "food_order_app.lunch_extensions.feature_flags.disable_vote_page_cache",
             "food_order_app.dashboard_web.disable_dashboard_page_cache",
             "food_order_app.demo_access.check_request",
@@ -101,10 +102,10 @@ class DashboardBoundaryTests(TestCase):
         no_store = Mock()
         mark = Mock(return_value=True)
         backend = Mock(return_value={"authenticated": True, "person": "Nguyễn An", "role": "Người dùng",
-                                     "session": {"name": "id", "date": date(2026, 12, 24)},
+                                     "session": {"name": "id", "date": date(2026, 12, 24)}, "can_invites":True,
                                      "invites": [{"name": "invite", "deadline": datetime(2026, 12, 25, 10)}]})
         funcs = functions("www/trang_chu.py", {"get_context", "_date_label"},
-                          {"access": NS(no_store=no_store, mark_native_handoff_document=mark), "brand": lambda: {"title": "Bếp ăn"},
+                          {"frappe":NS(local=NS(request=None)),"access": NS(no_store=no_store, mark_native_handoff_document=mark), "brand": lambda: {"title": "Bếp ăn"},
                            "page_context": backend, "getdate": lambda value: value,
                            "get_datetime": lambda value: value})
         context = NS()
@@ -132,21 +133,57 @@ class DashboardBoundaryTests(TestCase):
         self.assertFalse(context.native_handoff_document)
         mark.assert_called_once_with()
 
-    def test_new_daily_and_payment_native_forms_mark_exact_authenticated_home_only(self):
+    def test_raw_hint_home_only_temporary_auto_entry_no_preauth_render(self):
+        class Redirect(Exception):
+            pass
+        request=NS(args={"zalo_id":"1234567890123456"})
+        flags=NS()
+        auth=NS(current=Mock(return_value=None),login_available=Mock(return_value=True),
+                deep_entry=Mock(return_value=NS(location="https://oauth.zaloapp.com/v4/permission?state=synthetic",status_code=302)),
+                PROVIDER="Zalo Dashboard OAuth callback")
+        backend=Mock(return_value={"authenticated":False,"login_available":True})
+        funcs=functions("www/trang_chu.py",{"get_context","_date_label"},
+            {"frappe":NS(local=NS(request=request),flags=flags,Redirect=Redirect),"dashboard_auth":auth,
+             "access":NS(no_store=Mock(),mark_native_handoff_document=Mock()),"brand":lambda:{},
+             "page_context":backend,"getdate":lambda x:x,"get_datetime":lambda x:x})
+        with self.assertRaises(Redirect) as raised:funcs["get_context"](NS())
+        self.assertEqual(raised.exception.args,(302,))
+        self.assertTrue(flags.redirect_location.startswith("https://oauth.zaloapp.com/"))
+        auth.deep_entry.assert_called_once_with("home");backend.assert_not_called()
+        request.args={}
+        funcs["get_context"](NS())
+        self.assertEqual(auth.deep_entry.call_count,1);backend.assert_called_once()
+    def test_logout_only_form_marks_authenticated_but_menu_ineligible_home(self):
         mark=Mock(return_value=True)
         backend=Mock()
         funcs=functions("www/trang_chu.py",{"get_context","_date_label"},
-              {"access":NS(no_store=Mock(),mark_native_handoff_document=mark),"brand":lambda:{"title":"Bếp ăn"},
+              {"frappe":NS(local=NS(request=None)),"access":NS(no_store=Mock(),mark_native_handoff_document=mark),"brand":lambda:{"title":"Bếp ăn"},
                "page_context":backend,"getdate":lambda value:value,"get_datetime":lambda value:value})
-        for authenticated,can_daily,session,can_payment,expected in (
-                (True,True,{"name":"S","date":date(2026,12,27)},False,True),
-                (True,False,None,True,True),(True,True,None,False,False),
-                (True,False,None,False,False),(False,True,{"name":"S"},True,False)):
-            with self.subTest(authenticated=authenticated,daily=can_daily,session=bool(session),payment=can_payment):
+        for authenticated,csrf,framework,expected in ((True,"csrf","framework",True),(True,"","framework",False),
+                (True,"csrf","",False),(False,"csrf","framework",False)):
+            with self.subTest(authenticated=authenticated,expected=expected):
+                mark.reset_mock();backend.return_value={"authenticated":authenticated,"dashboard_csrf":csrf,
+                    "csrf_token":framework,"notice":"Chưa được cấp quyền","can_invites":False,"can_manage":False,"invites":[]}
+                context=NS();funcs["get_context"](context)
+                self.assertIs(context.native_handoff_document,expected)
+                self.assertEqual(mark.call_count,int(expected))
+
+    def test_only_rendered_conference_native_forms_mark_authenticated_home(self):
+        mark=Mock(return_value=True)
+        backend=Mock()
+        funcs=functions("www/trang_chu.py",{"get_context","_date_label"},
+              {"frappe":NS(local=NS(request=None)),"access":NS(no_store=Mock(),mark_native_handoff_document=mark),"brand":lambda:{"title":"Bếp ăn"},
+               "page_context":backend,"getdate":lambda value:value,"get_datetime":lambda value:value})
+        invitation=[{"name":"C"}]
+        for authenticated,can_manage,can_invites,invites,expected in (
+                (True,True,True,[],True),(True,False,True,invitation,True),
+                (True,False,True,[],False),(True,False,False,invitation,False),
+                (False,True,True,invitation,False),(True,False,False,[],False)):
+            with self.subTest(authenticated=authenticated,manage=can_manage,invites=can_invites,rows=bool(invites)):
                 mark.reset_mock()
-                backend.return_value={"authenticated":authenticated,"can_daily":can_daily,"can_payment":can_payment,
-                    "session":session,"person":"Người dùng","invites":[],"can_manage":False}
-                context=NS()
-                funcs["get_context"](context)
+                backend.return_value={"authenticated":authenticated,"can_daily":True,"can_payment":True,
+                    "session":{"name":"S","date":date(2026,12,27)},"person":"Người dùng","invites":invites,
+                    "can_invites":can_invites,"can_manage":can_manage}
+                context=NS();funcs["get_context"](context)
                 self.assertIs(context.native_handoff_document,expected)
                 self.assertEqual(mark.call_count,int(expected))

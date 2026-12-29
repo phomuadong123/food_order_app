@@ -1,6 +1,7 @@
 """Session-backed identity for the opted-in VPTUTQ website."""
 from urllib.parse import parse_qs, urlencode, urlsplit
 import json
+import hmac
 
 import frappe
 from frappe.utils import now_datetime
@@ -39,6 +40,33 @@ def require_profile(scope, session=None, *, methods=("GET",), allow_inactive=Fal
     if not person or not person.zalo_id or (not allow_inactive and not person.is_active):
         _deny()
     return (person, row) if return_row else person
+
+
+def resume_entry(scope,session=None):
+    """Only resume an existing exact scoped verified cookie + CSRF pair.
+    No child grant, raw identity or session extension on a GET.
+    """
+    request=getattr(frappe.local,"request",None)
+    command="start_vote" if scope=="daily" else "payment_request" if scope=="payment" else None
+    if (not command or not request or request.method!="GET" or request.scheme!="https"
+            or request.path!="/api/method/food_order_app.api."+command
+            or request.headers.get("Origin") not in (None,production_origin())
+            or request.headers.get("Sec-Fetch-Mode") not in (None,"navigate")
+            or request.headers.get("Sec-Fetch-Dest") not in (None,"document")
+            or request.headers.get("Sec-Fetch-Site") not in (None,"same-origin","same-site","none","cross-site")
+            or (request.headers.get("Sec-Fetch-Site")=="cross-site"
+                and (request.headers.get("Sec-Fetch-Mode")!="navigate" or request.headers.get("Sec-Fetch-Dest")!="document"))):return False
+    raw=request.args.to_dict(flat=False)
+    if scope=="daily":
+        if raw and raw!={"session":[session]}:return False
+    elif raw:return False
+    try:
+        _,row=require_profile(scope,session,allow_inactive=scope=="payment",return_row=True)
+    except frappe.PermissionError:
+        return False
+    from food_order_app import dashboard_auth
+    csrf=dashboard_auth._cookie(request,"lunch_payment_csrf" if scope=="payment" else vote_auth.CSRF_COOKIE)
+    return bool(csrf and hmac.compare_digest(row.csrf_hash or "",vote_auth._digest(csrf)))
 
 
 def _qa_request_kind():

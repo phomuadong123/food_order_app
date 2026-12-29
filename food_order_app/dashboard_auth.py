@@ -6,11 +6,13 @@ import json
 import re
 import secrets
 from dataclasses import dataclass
+from datetime import timezone
+from pytz import timezone as site_timezone
 from urllib.parse import urlencode
 
 import frappe
 import requests
-from frappe.utils import get_datetime, now_datetime
+from frappe.utils import get_datetime, get_system_timezone, now_datetime
 from werkzeug.utils import redirect
 
 from food_order_app.conference import access
@@ -73,9 +75,20 @@ def _cookie(request, name):
     return values[0] if len(values) == 1 and _opaque(values[0]) else None
 
 
-def _set_cookie(name, value, *, httponly, ttl):
-    frappe.local.cookie_manager.set_cookie(name, value, secure=True, httponly=httponly,
-                                           samesite="Lax", max_age=ttl)
+def _set_cookie(name, value, *, httponly, ttl, expires=None):
+    options = dict(secure=True, httponly=httponly, samesite="Lax", max_age=ttl)
+    if expires is not None:
+        options["expires"] = expires
+    frappe.local.cookie_manager.set_cookie(name, value, **options)
+
+
+def _browser_expiry(row):
+    # Frappe stores its site-local naive DATETIME. HTTP Expires must be UTC,
+    # not the same naive clock interpreted by the browser as GMT.
+    expiry = get_datetime(row.vote_expires_at)
+    if expiry.tzinfo is None:
+        expiry = site_timezone(get_system_timezone()).localize(expiry,is_dst=None)
+    return expiry.astimezone(timezone.utc)
 
 
 def _clear_dashboard():
@@ -132,13 +145,43 @@ def _rate_gate(cache, request, origin):
 
 def start():
     request, origin = _request("GET")
-    config = _config() if request else None
-    if (not request or not config or request.args
+    if (not request or request.args
             or request.path != "/api/method/food_order_app.dashboard.start_dashboard"
             or request.headers.get("Sec-Fetch-Site") not in (None, "same-origin", "none")
             or request.headers.get("Origin") not in (None, origin)):
         _deny()
     access.no_store()
+    # A bookmark/entry link is idempotent for an existing verified browser,
+    # with the same current identity and CSRF pair. No extension or provider
+    # call, and do not depend on Redis when no OAuth is needed.
+    principal = current()
+    if principal and csrf_value(principal, request):
+        return _redirect(HOME)
+    return _begin(request,origin)
+
+
+def deep_entry(page):
+    from food_order_app import dashboard_deeplink as links
+    request,origin=_request("GET")
+    if not request or request.headers.get("Origin") not in (None,origin):
+        _deny()
+    try:
+        entry=links.parse_request(request,page)
+    except (ValueError,TypeError):
+        _deny()
+    access.no_store()
+    principal=current()
+    if principal and csrf_value(principal,request):
+        path=links.destination(principal.user,entry)
+        if not path:_deny()
+        return _redirect(path)
+    return _begin(request,origin,entry)
+
+
+def _begin(request,origin,entry=None):
+    config = _config()
+    if not config:
+        _deny()
     try:
         cache = frappe.cache()
         if not _rate_gate(cache, request, origin):
@@ -150,7 +193,11 @@ def start():
         key = _state_key(cache, origin, state, nonce)
         # A real Redis return is required; do not use local cached wrappers or
         # a non-atomic get/delete fallback if Redis is unavailable.
-        if cache.set(key, b"v1", nx=True, ex=STATE_TTL) is not True:
+        value=b"v1"
+        if entry is not None:
+            from food_order_app import dashboard_deeplink as links
+            value=links.encode(entry)
+        if cache.set(key, value, nx=True, ex=STATE_TTL) is not True:
             return _redirect(HOME + "?access=retry")
     except Exception:
         return _redirect(HOME + "?access=retry")
@@ -179,12 +226,17 @@ def _consume_state(request, origin, state, code):
     try:
         cache = frappe.cache()
         key = _state_key(cache, origin, state, nonce)
-        if cache.execute_command("GETDEL", key) != b"v1":
-            return False
+        value=cache.execute_command("GETDEL", key)
+        if value==b"v1":
+            entry=True
+        else:
+            from food_order_app import dashboard_deeplink as links
+            entry=links.decode(value)
+        if not entry:return False
     except Exception:
         return False
     frappe.local.cookie_manager.delete_cookie(OAUTH_COOKIE)
-    return True
+    return entry
 
 
 def _verified_zalo_profile(config, code):
@@ -318,23 +370,70 @@ def require_post(csrf):
     return principal
 
 
-def _issue_dashboard(request, external_id):
+def _revoke_browser_grant(row, owner, token):
+    # Exact browser bearer digest + row + owner + native provider; never
+    # revoke by supplied raw identity or all other sessions of this account.
+    frappe.db.sql("""
+        UPDATE `tabVote Auth Session` SET status='Revoked'
+        WHERE name=%s AND zalo_user=%s AND token_hash=%s
+          AND provider=%s AND status='Authenticated'
+    """, (row.name, owner, _digest(token), row.provider))
+
+
+def logout(csrf):
+    request, origin = _request("POST")
+    if (not request or request.path != "/api/method/food_order_app.dashboard.logout"
+            or request.headers.get("Origin") != origin
+            or request.headers.get("Sec-Fetch-Site") not in (None,"same-origin")
+            or not _opaque(csrf)):
+        _deny()
+    # Logging out is intentionally not an object/business action: even when
+    # a foreign leaf cookie is present, the independently valid Dashboard
+    # grant can be revoked. The other actor's native grant is never touched.
+    principal = _current_row(request, lock=True)
+    expected = csrf_value(principal, request) if principal else None
+    if not expected or not hmac.compare_digest(expected,csrf):
+        _deny()
+    owner = principal.user.name
+    _revoke_browser_grant(principal.row,owner,_cookie(request,TOKEN_COOKIE))
+    for payment,token_name,csrf_name in _leaf_cookies():
+        token = _cookie(request,token_name)
+        if token:
+            row = vote_auth._current_session_row(payment=payment)
+            if (row and row.zalo_user == owner and row.vote_expires_at
+                    and get_datetime(row.vote_expires_at)>now_datetime()):
+                # The Dashboard map lock is already held. The conditional UPDATE
+                # locks only this actor's exact bearer row, not any foreign map.
+                _revoke_browser_grant(row,owner,token)
+    frappe.db.commit()
+    frappe.local.cookie_manager.delete_cookie([TOKEN_COOKIE,CSRF_COOKIE,OAUTH_COOKIE,
+        vote_auth.TOKEN_COOKIE,vote_auth.CSRF_COOKIE,"lunch_payment_token","lunch_payment_csrf"])
+    return _redirect(HOME)
+
+
+def _issue_dashboard(request, external_id, *, entry=None):
     # Index unique Zalo ID; verify equality again under map lock. No auto-user,
     # role or wallet creation for a dashboard login.
     name = frappe.db.get_value(access.MAP, {"zalo_id": external_id}, "name")
     person = access.profile(name, lock=True) if name else None
     if not person or person.zalo_id != external_id:
         return False
+    path=HOME
+    if entry is not None:
+        from food_order_app import dashboard_deeplink as links
+        path=links.destination(person,entry)
+        if not path:return False
     row, token, csrf = vote_auth._new_vote_session(None, person.name, provider=PROVIDER,
         conference=True, verified_external_id=external_id)
-    frappe.db.commit()
     ttl = _remaining(row)
     if ttl <= 0:
         return False
+    expires = _browser_expiry(row)
+    frappe.db.commit()
     _clear_foreign_leaf(request, person)
-    _set_cookie(TOKEN_COOKIE, token, httponly=True, ttl=ttl)
-    _set_cookie(CSRF_COOKIE, csrf, httponly=False, ttl=ttl)
-    return True
+    _set_cookie(TOKEN_COOKIE, token, httponly=True, ttl=ttl, expires=expires)
+    _set_cookie(CSRF_COOKIE, csrf, httponly=False, ttl=ttl, expires=expires)
+    return path if entry is not None else True
 
 
 def callback(code, state):
@@ -342,14 +441,18 @@ def callback(code, state):
     request, origin = _request("GET")
     access.no_store()
     config = _config() if request else None
-    if not config or request.path != config[2] or not _consume_state(request, origin, state, code):
+    if not config or request.path != config[2]:
         return _redirect(HOME + "?access=retry")
+    entry=_consume_state(request, origin, state, code)
+    if not entry:return _redirect(HOME + "?access=retry")
     try:
         external_id = _verified_zalo_profile(config, code)
-        if not external_id or not _issue_dashboard(request, external_id):
+        issued=(_issue_dashboard(request,external_id,entry=entry) if isinstance(entry,dict)
+                else _issue_dashboard(request,external_id)) if external_id else False
+        if not issued:
             frappe.db.rollback()
             return _redirect(HOME + "?access=retry")
-        return _redirect(HOME)
+        return _redirect(issued if isinstance(issued,str) else HOME)
     except Exception:
         frappe.db.rollback()
         # Redis state has already been consumed. Never log secrets or re-arm it.

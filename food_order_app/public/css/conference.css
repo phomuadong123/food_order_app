@@ -202,3 +202,34 @@ body { background: #f5f7f6; color: #202925; }
 .vpt-toast .vpt-toast-close:hover { background:#f4f3f0; }
 @media (prefers-reduced-motion:no-preference) { .vpt-toast { animation:vpt-toast-enter .16s ease-out; } @keyframes vpt-toast-enter { from { opacity:0; transform:translateY(6px); } to { opacity:1; transform:none; } } }
 @media(max-width:480px) { .vpt-list-pager { justify-content:flex-start; } .vpt-list-summary { width:100%; margin:0; } .vpt-list-navigation { flex:1 1 100%; } .vpt-list-navigation > * { flex:1 1 56px; } .vpt-list-pager :is(button,a,input,select) { min-height:44px; } }
+
+
+/* R75 interaction polish only on the new event and conference web shells.
+   Passive rows/cards, disabled controls, toasts and open-menu controls retain
+   their existing states. Legacy Vote, Payment and Frappe Desk are not targets. */
+.vpt-shell:is(.vpt-events,.vpt-conference) :is(.vpt-main button,.vpt-tabs a,.vpt-tabs button,.vpt-main .vpt-link-button,.vpt-main a.vpt-primary):not(:disabled,[aria-disabled="true"],.vpt-toast-close,.vpt-dismiss,.vpt-menu-items *):focus-visible{
+  outline:2px solid var(--vpt-brand-deep,#a50010);outline-offset:3px;box-shadow:0 0 0 4px #b3182814;
+}
+@media(hover:hover) and (pointer:fine){
+  .vpt-shell:is(.vpt-events,.vpt-conference) :is(.vpt-main button,.vpt-tabs a,.vpt-tabs button,.vpt-main .vpt-link-button,.vpt-main a.vpt-primary):not(:disabled,[aria-disabled="true"],.vpt-toast-close,.vpt-dismiss,.vpt-menu-items *):hover{
+    box-shadow:0 5px 12px #87253419;text-decoration:none;
+  }
+  .vpt-shell:is(.vpt-events,.vpt-conference) :is(.vpt-main button,.vpt-tabs a,.vpt-tabs button,.vpt-main .vpt-link-button):not(:disabled,[aria-disabled="true"],.vpt-toast-close,.vpt-dismiss,.vpt-menu-items *,.vpt-primary,[aria-selected="true"],[aria-current="page"],[data-active]):hover{
+    background:#fff7f4;border-color:#c5777e;color:#8f1220;
+  }
+  .vpt-shell:is(.vpt-events,.vpt-conference) .vpt-main .vpt-primary:not(:disabled,[aria-disabled="true"],.vpt-toast-close,.vpt-dismiss,.vpt-menu-items *):hover{
+    background:var(--vpt-brand-deep,#a50010);border-color:var(--vpt-brand-deep,#a50010);box-shadow:0 6px 14px #87253428;
+  }
+}
+@media(prefers-reduced-motion:no-preference){
+  .vpt-shell:is(.vpt-events,.vpt-conference) :is(.vpt-main button,.vpt-tabs a,.vpt-tabs button,.vpt-main .vpt-link-button,.vpt-main a.vpt-primary):not(:disabled,[aria-disabled="true"],.vpt-toast-close,.vpt-dismiss,.vpt-menu-items *){
+    transition:transform .16s ease-out,box-shadow .16s ease-out,background-color .16s ease-out,border-color .16s ease-out,color .16s ease-out;
+  }
+}
+@media(hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference){
+  .vpt-shell:is(.vpt-events,.vpt-conference) :is(.vpt-main button,.vpt-tabs a,.vpt-tabs button,.vpt-main .vpt-link-button,.vpt-main a.vpt-primary):not(:disabled,[aria-disabled="true"],.vpt-toast-close,.vpt-dismiss,.vpt-menu-items *):hover{transform:translateY(-2px)}
+  .vpt-shell:is(.vpt-events,.vpt-conference) :is(.vpt-main button,.vpt-tabs a,.vpt-tabs button,.vpt-main .vpt-link-button,.vpt-main a.vpt-primary):not(:disabled,[aria-disabled="true"],.vpt-toast-close,.vpt-dismiss,.vpt-menu-items *):active{transform:none}
+}
+@media(prefers-reduced-motion:reduce){
+  .vpt-shell:is(.vpt-events,.vpt-conference) :is(.vpt-main button,.vpt-tabs a,.vpt-tabs button,.vpt-main .vpt-link-button,.vpt-main a.vpt-primary):not(:disabled,[aria-disabled="true"],.vpt-toast-close,.vpt-dismiss,.vpt-menu-items *){transition:none;transform:none}
+}

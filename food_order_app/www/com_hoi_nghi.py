@@ -27,6 +27,14 @@ def get_context(context):
     from food_order_app.conference.demo import DEMO_ACCOUNTS, conference_demo_request
 
     context.local_demo = conference_demo_request()
+    if not user and not context.local_demo and not presentation:
+        request=getattr(frappe.local,"request",None)
+        view=frappe.form_dict.get("view")
+        if access.public_entry_origin(request) and request.path==access.MANAGE_PATH:
+            if not access.valid_conference_entry(request,view=view):
+                frappe.throw("Đường dẫn hội nghị không hợp lệ.",frappe.PermissionError)
+            frappe.flags.redirect_location=context.auth_url
+            raise frappe.Redirect(302)
     if context.local_demo and frappe.session.user in DEMO_ACCOUNTS.values():
         args = urlencode({"page": frappe.form_dict.get("view") or "conferences"})
         context.auth_url = "/api/method/food_order_app.conference.demo.open_conference?" + args

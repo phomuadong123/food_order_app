@@ -1,4 +1,4 @@
-"""Render the exact R6 Home Jinja template; no DB/OAuth/browser/provider.
+"""Render the exact Home Jinja template; no DB/OAuth/browser/provider.
 Actual backend role/referrer/CSRF and browser acceptance are separate.
 """
 from html.parser import HTMLParser
@@ -11,15 +11,18 @@ except ImportError:
 
 ROOT=Path(__file__).resolve().parents[1]/"food_order_app"
 ENTER="/api/method/food_order_app.dashboard.enter"
+LOGOUT="/api/method/food_order_app.dashboard.logout"
 START="/api/method/food_order_app.dashboard.start_dashboard"
 PRIVATE_ROUTES={"/su-kien","/khach-moi","/nhom-khach-moi","/lich-su-ca-nhan","/bao-cao-su-kien"}
 BASE='<!doctype html><html><head><title>{{ title }}</title></head><body>{% block navbar %}{% endblock %}{% block content %}{% endblock %}{% block footer %}{% endblock %}</body></html>'
 BRAND={"unit":"Văn phòng Tỉnh ủy Tuyên Quang","logo":"","title":"Hệ thống quản lý Bếp ăn","copyright_lines":("Hệ thống quản lý Bếp ăn",)}
 class Page(HTMLParser):
     def __init__(self,markup):
-        super().__init__(convert_charrefs=True);self.forms=[];self.get_forms=[];self.current=None;self.links=[];self.text=[];self.meta=[];self.timelines=[];self.clocks=[];self.feed(markup)
+        super().__init__(convert_charrefs=True);self.forms=[];self.get_forms=[];self.current=None;self.links=[];self.text=[];self.meta=[];self.timelines=[];self.clocks=[];self.sections=[];self.authenticated=False;self.feed(markup)
     def handle_starttag(self,tag,attrs):
         attrs=dict(attrs)
+        if attrs.get("id")=="vpt-home-private":self.authenticated=True
+        if tag=="section" and attrs.get("aria-labelledby","").startswith("vpt-home-"):self.sections.append(attrs["aria-labelledby"])
         if "data-vpt-timeline-slot" in attrs:self.timelines.append(attrs)
         if "data-vpt-timeline-clock" in attrs:self.clocks.append(attrs["data-vpt-timeline-clock"])
         if tag=="form":
@@ -47,7 +50,7 @@ def model(role,*,session=True,finance=True,extension=True,invite=True,login=True
 class HomeMenuR6Tests(unittest.TestCase):
     def render(self,d):
         env=Environment(loader=ChoiceLoader([DictLoader({"templates/web.html":BASE}),FileSystemLoader(str(ROOT))]),autoescape=select_autoescape(("html","xml")))
-        handoff=bool(d["authenticated"] and (d["can_manage"] or d["invites"] or d["can_payment"] or (d["session"] and (d["can_daily"] or d["can_stats"]))))
+        handoff=bool(d["authenticated"] and ((d.get("dashboard_csrf") and d.get("csrf_token")) or d["can_manage"] or (d["can_invites"] and d["invites"])))
         return Page(env.get_template("www/trang-chu.html").render(brand=BRAND,dashboard=d,native_handoff_document=handoff,title="Trang chủ",show_conference_person=d["authenticated"],person=d["person"]))
     def check_forms(self,p,expected):
         targets=[]
@@ -55,57 +58,87 @@ class HomeMenuR6Tests(unittest.TestCase):
             self.assertEqual(f["attrs"].get("method"),"get")
             self.assertEqual(f["attrs"].get("action"),"/trang-chu#vpt-home-invitations")
             self.assertTrue(set(f["inputs"])<={"invite_search","invite_page_size","invite_page"})
+        logout_count=0
         for f in p.forms:
-            self.assertEqual(f["attrs"].get("method"),"post");self.assertEqual(f["attrs"].get("action"),ENTER);self.assertIn(f["attrs"].get("target"),(None,"_self"))
+            self.assertEqual(f["attrs"].get("method"),"post");self.assertIn(f["attrs"].get("target"),(None,"_self"))
             self.assertEqual(len(f["buttons"]),1);button=f["buttons"][0]
-            self.assertEqual(button.get("name"),"target");self.assertEqual(button.get("type"),"submit")
-            target=button.get("value");targets.append(target)
+            self.assertEqual(button.get("type"),"submit")
             fields={"csrf_token":"framework-synthetic-R6","dashboard_csrf":"dashboard-synthetic-R6"}
-            if target in ("daily","statistics"):fields["session_id"]="session-synthetic-R6"
-            if target=="conference":fields["conference_id"]="invite-synthetic-R6"
+            if f["attrs"].get("action")==LOGOUT:
+                logout_count+=1
+                self.assertIsNone(button.get("name"));self.assertIsNone(button.get("value"))
+            else:
+                self.assertEqual(f["attrs"].get("action"),ENTER)
+                self.assertEqual(button.get("name"),"target")
+                target=button.get("value");targets.append(target)
+                if target=="conference":fields["conference_id"]="invite-synthetic-R6"
             self.assertEqual(f["inputs"],fields)
+        self.assertEqual(logout_count,int(p.authenticated))
         self.assertEqual(sorted(targets),sorted(expected))
         self.assertNotIn("framework-synthetic-R6",p.words);self.assertNotIn("dashboard-synthetic-R6",p.words)
         self.assertNotIn("session-synthetic-R6",p.words);self.assertNotIn("invite-synthetic-R6",p.words)
         for a in p.links:
             self.assertIn(a.get("target"),(None,"_self"))
             self.assertNotIn("zalo_id=",a.get("href",""))
-        visible_forms=bool(expected)
+        visible_forms=bool(expected) or p.authenticated
         self.assertIn({"name":"referrer","content":"same-origin" if visible_forms else "no-referrer"},p.meta)
-    def test_active_role_cards_exact_and_phase2_retained(self):
+    def check_no_legacy_home(self,p):
+        self.assertFalse({"daily","statistics","payment"}&{b.get("value") for f in p.forms for b in f["buttons"]})
+        for label in ("Suất ăn hằng ngày và ví","Đặt cơm hằng ngày","Nạp tiền và giao dịch","Thống kê suất ăn hằng ngày","Bữa trưa hằng ngày"):
+            self.assertNotIn(label,p.words)
+    def test_active_role_cards_exact_phase2_order(self):
         cases=[
-            ("U",{"daily","payment","conference"},{"/su-kien","/lich-su-ca-nhan"}),
-            ("K",{"daily","payment","statistics","manage","service","conference"},{"/su-kien","/lich-su-ca-nhan","/bao-cao-su-kien"}),
-            ("O",{"daily","payment","statistics","manage","create","agency","service","conference"},PRIVATE_ROUTES),
+            ("U",{"conference"},{"/su-kien","/lich-su-ca-nhan"}),
+            ("K",{"manage","service","conference"},{"/su-kien","/lich-su-ca-nhan","/bao-cao-su-kien"}),
+            ("O",{"manage","create","agency","service","conference"},PRIVATE_ROUTES),
         ]
         for role,forms,links in cases:
             with self.subTest(role=role):
-                p=self.render(model(role));self.check_forms(p,forms)
+                p=self.render(model(role));self.check_forms(p,forms);self.check_no_legacy_home(p)
                 self.assertEqual({a.get("href") for a in p.links}&PRIVATE_ROUTES,links)
-                self.assertIn("Suất ăn hằng ngày và ví",p.words)
-                self.assertIn("Cơm hội nghị của tôi",p.words);self.assertIn("Sự kiện và giấy mời",p.words)
-                self.assertIn("Bữa trưa hằng ngày",p.words)
-                self.assertEqual("duyệt yêu cầu nạp tiền" in p.words,role=="O")
-    def test_missing_session_neutral_and_history_only_payment(self):
-        p=self.render(model("U",session=False,finance=False,invite=False));self.check_forms(p,{"payment"})
-        self.assertIn("Chưa có lịch đặt cơm.",p.words);self.assertIn("Hiện chức năng nạp tiền đang tạm dừng.",p.words)
-        self.assertNotIn("duyệt yêu cầu nạp tiền",p.words)
-        p=self.render(model("O",session=False,finance=False,invite=False));self.check_forms(p,{"payment","manage","create","agency","service"})
-        self.assertIn("Chưa có phiên ăn để xem thống kê.",p.words);self.assertIn("Hiện chức năng nạp tiền đang tạm dừng.",p.words)
-    def test_extension_disabled_no_statistics_form(self):
-        p=self.render(model("K",extension=False));self.check_forms(p,{"daily","payment","manage","service","conference"})
-        self.assertNotIn("Thống kê suất ăn hằng ngày",p.words)
-    def test_follower_unknown_anonymous_have_no_ineligible_function(self):
-        p=self.render(model("G"));self.check_forms(p,{"conference"})
-        self.assertEqual({a.get("href") for a in p.links}&PRIVATE_ROUTES,{"/su-kien","/lich-su-ca-nhan"})
-        self.assertNotIn("Suất ăn hằng ngày và ví",p.words)
+                expected=["vpt-home-events-title"]+(["vpt-home-management-title"] if role in ("K","O") else [])+["vpt-home-personal-title","vpt-home-invitations-title"]
+                self.assertEqual(p.sections,expected)
+    def test_daily_session_and_finance_state_never_changes_home_roles(self):
+        p=self.render(model("U",session=False,finance=False,invite=False));self.check_forms(p,set());self.check_no_legacy_home(p)
+        self.assertEqual(p.sections,["vpt-home-events-title","vpt-home-personal-title","vpt-home-invitations-title"])
+        self.assertIn("Bạn chưa có lời mời hội nghị.",p.words)
+        p=self.render(model("O",session=False,finance=False,invite=False));self.check_forms(p,{"manage","create","agency","service"});self.check_no_legacy_home(p)
+        self.assertEqual(p.sections,["vpt-home-events-title","vpt-home-management-title","vpt-home-personal-title","vpt-home-invitations-title"])
+    def test_extension_disabled_does_not_change_conference_roles(self):
+        p=self.render(model("K",extension=False));self.check_forms(p,{"manage","service","conference"});self.check_no_legacy_home(p)
+    def test_follower_without_daily_approval_has_own_invites_events_and_history(self):
+        for invited in (True,False):
+            p=self.render(model("G",invite=invited));self.check_forms(p,{"conference"} if invited else set());self.check_no_legacy_home(p)
+            self.assertEqual({a.get("href") for a in p.links}&PRIVATE_ROUTES,{"/su-kien","/lich-su-ca-nhan"})
+            self.assertEqual(p.sections,["vpt-home-events-title","vpt-home-personal-title","vpt-home-invitations-title"])
+    def test_explicit_assigned_oa_management_capabilities_ignore_daily_approval(self):
+        for office,role in ((False,"Quản trị bếp"),(True,"Quản trị")):
+            d=model("G");d.update(role=role,can_manage=True,can_office=office)
+            p=self.render(d);expected={"manage","service","conference"}|({"create","agency"} if office else set())
+            self.check_forms(p,expected);self.check_no_legacy_home(p)
+            self.assertEqual(p.sections,["vpt-home-events-title","vpt-home-management-title","vpt-home-personal-title","vpt-home-invitations-title"])
+            self.assertEqual("/khach-moi" in {a.get("href") for a in p.links},office)
+    def test_unverified_and_anonymous_never_show_private_sections(self):
         for role in ("X","ANON"):
             with self.subTest(role=role):
-                p=self.render(model(role,login=False));self.check_forms(p,set())
-                self.assertFalse({a.get("href") for a in p.links}&PRIVATE_ROUTES)
-                self.assertNotIn("Suất ăn hằng ngày và ví",p.words)
+                d=model(role,login=False);d["invites"]=model("G")["invites"] # defense: stray data alone is not permission
+                p=self.render(d);self.check_forms(p,set());self.check_no_legacy_home(p)
+                self.assertFalse({a.get("href") for a in p.links}&PRIVATE_ROUTES);self.assertEqual(p.sections,[])
+                self.assertNotIn("Hội nghị của tôi",p.words)
         p=self.render(model("ANON",login=True));self.check_forms(p,set())
         self.assertIn(START,{a.get("href") for a in p.links})
+    def test_logout_requires_valid_form_tokens_and_never_uses_get_or_raw_identity(self):
+        for key in ("dashboard_csrf","csrf_token"):
+            d=model("X");d[key]=""
+            page=self.render(d)
+            self.assertFalse(page.forms)
+            self.assertIn({"name":"referrer","content":"no-referrer"},page.meta)
+        page=self.render(model("X"))
+        self.check_forms(page,set())
+        self.assertIn("Đăng xuất",page.words)
+        self.assertNotIn(LOGOUT,{a.get("href") for a in page.links})
+        self.assertFalse(page.sections)
+
     def test_home_schedule_is_separate_from_registration_and_only_own_invites(self):
         d=model("G")
         d["timeline_now"]="2026-12-28 07:00:00"
@@ -121,8 +154,8 @@ class HomeMenuR6Tests(unittest.TestCase):
             self.assertEqual(self.render(model(role)).timelines,[])
 
     def test_data_is_escaped_not_a_url_or_menu(self):
-        d=model("U");d["session"]["title"]='<script>malicious()</script>'
-        p=self.render(d);self.check_forms(p,{"daily","payment","conference"})
+        d=model("U");d["invites"][0]["title"]='<script>malicious()</script>'
+        p=self.render(d);self.check_forms(p,{"conference"});self.check_no_legacy_home(p)
         # User-provided title is rendered as literal text; no script tag introduced.
         self.assertIn("<script>malicious()</script>",p.words)
 
