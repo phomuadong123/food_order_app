@@ -134,16 +134,16 @@ body:not(:has(.vpt-vote-layout)) .vote-btn.vote-btn-secondary:not(:disabled):not
 }
 .vpt-session-badge.is-open i { width: 8px; height: 8px; }
 .vpt-session-badge.is-closed { --badge-dot: #9ca3af; color: #4b5563; background: #f3f4f6; border-color: #e5e7eb; }
-.vpt-session-badge.is-upcoming { --badge-dot: #0ea5e9; color: #0369a1; background: #f0f9ff; border-color: #bae6fd; }
+.vpt-session-badge.is-upcoming { --badge-dot: #6b4c0a; color: #6b4c0a; background: #fff6d9; border-color: #ead8a0; }
+.vpt-session-badge.is-upcoming.is-soon { --badge-dot: #8a3908; color: #8a3908; background: #ffedd9; border-color: #edc59d; }
 @media (prefers-reduced-motion: no-preference) {
-    .vpt-session-badge:is(.is-open,.is-upcoming) i::after {
+    .vpt-session-badge.is-open i::after {
         content: ""; position: absolute; inset: 0; border-radius: inherit;
         background: #f87171; opacity: .75; animation: vpt-vote-ping 1s cubic-bezier(0,0,.2,1) 2;
     }
-    .vpt-session-badge.is-upcoming i::after { background: #38bdf8; animation: vpt-vote-pulse 2s ease-in-out 2; }
+    
 }
 @keyframes vpt-vote-ping { 75%, 100% { transform: scale(2); opacity: 0; } }
-@keyframes vpt-vote-pulse { 50% { opacity: .3; } }
 /* Preserve the inherited Vote toolbar: wallet on the left, history and
  * cancellation on the right, with natural wrapping when REQ actions appear. */
 .vpt-vote-content .vote-header-bottom { justify-content: space-between; flex-wrap: wrap; }
@@ -235,7 +235,8 @@ body:not(:has(.vpt-vote-layout)) .vote-btn.vote-btn-secondary:not(:disabled):not
     background: currentColor; border-radius: 50%; }
 .vpt-timeline[data-phase="planned"] .vpt-timeline-badge { color: #6b4c0a; background: #fff6d9; border-color: #ead8a0; }
 .vpt-timeline[data-phase="soon"] .vpt-timeline-badge { color: #8a3908; background: #ffedd9; border-color: #edc59d; }
-.vpt-timeline[data-phase="ongoing"] .vpt-timeline-badge { color: #a51f2e; background: #fdecee; border-color: #f4bbc2; }
+.vpt-timeline[data-phase="ongoing"] .vpt-timeline-badge { color: #b91c1c; background: #fef2f2; border-color: #fecaca; }
+.vpt-timeline[data-phase="ongoing"] .vpt-timeline-dot { background:#dc2626; }
 .vpt-timeline[data-phase="ended"] .vpt-timeline-badge { color: #414b55; background: #edf0f2; border-color: #dce1e5; }
 .vpt-timeline-countdown { color: #6b4c0a; font-size: 12px; line-height: 1.55; max-width: 100%;
     white-space: normal; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; font-weight: 650; }
@@ -249,6 +250,34 @@ body:not(:has(.vpt-vote-layout)) .vote-btn.vote-btn-secondary:not(:disabled):not
 .vpt-schedule-status { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-width: 0; max-width: 100%; }
 @media (prefers-reduced-motion: no-preference) {
     .vpt-timeline[data-phase="ongoing"] .vpt-timeline-dot::after { content: ""; position: absolute; inset: 0;
-        border-radius: 50%; background: currentColor; animation: vpt-timeline-ring 1.8s ease-out 2; }
+        border-radius: 50%; background:#f87171; animation: vpt-timeline-ring 1s cubic-bezier(0,0,.2,1) 2; }
 }
 @keyframes vpt-timeline-ring { from { transform: scale(1); opacity: .75; } to { transform: scale(2.5); opacity: 0; } }
+
+/* Shared authenticated business account bar. Never appears for Guest. */
+.vpt-brand .vpt-brand-account { display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:8px 10px; min-width:0; max-width:100%; margin-inline-start:auto; }
+.vpt-brand .vpt-brand-account .vpt-brand-person { margin:0; width:auto; }
+.vpt-account-menu { position:relative; min-width:0; max-width:100%; }
+.vpt-brand .vpt-account-trigger { display:flex;align-items:center;gap:7px;cursor:pointer;list-style:none;max-width:100%;padding:7px 8px;border-radius:7px;font-size:14px;font-weight:600;line-height:1.45; }
+.vpt-brand .vpt-account-trigger::-webkit-details-marker { display:none; }
+.vpt-brand .vpt-account-trigger #vpt-person { overflow-wrap:anywhere;white-space:normal;min-width:0; }
+.vpt-brand .vpt-account-chevron { display:inline-block; width:8px;height:8px;flex:none; border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg); margin:-4px 1px 0 1px; }
+.vpt-account-menu[open] .vpt-account-chevron { transform:rotate(225deg); margin:4px 1px 0 1px; }
+.vpt-brand .vpt-account-trigger:hover,.vpt-brand .vpt-account-menu[open] .vpt-account-trigger { background:#ffffff21; }
+.vpt-brand .vpt-account-panel { position:absolute;inset-block-start:calc(100% + 6px);inset-inline-end:0;z-index:20;min-width:184px;max-width:calc(100vw - 28px);border:1px solid #e5e0d7;border-radius:9px;background:white;box-shadow:0 9px 26px #29292329;padding:5px; }
+.vpt-brand .vpt-account-panel a { display:block;min-height:40px;padding:11px 12px;border-radius:6px;color:var(--vpt-ink);text-decoration:none;font-weight:600;line-height:1.4; }
+.vpt-brand .vpt-account-panel a:is(:hover,[aria-current="page"]) { background:#fff0ed;color:var(--vpt-brand-deep); }
+.vpt-brand .vpt-brand-account .vpt-account-role { display:inline-flex;align-items:center;border:1px solid #f1d183;border-radius:999px;background:#fff7df;color:#6c3514;font-size:12px;font-weight:700;padding:4px 9px;white-space:nowrap;line-height:1.4; }
+.vpt-brand .vpt-account-logout { margin:0; }
+.vpt-brand .vpt-account-logout button { display:inline-flex;align-items:center;justify-content:center;font:inherit;font-size:13px;font-weight:650;color:#fff;background:transparent;border:1px solid #ffffffa0;border-radius:7px;min-height:36px;padding:5px 9px;white-space:nowrap; }
+.vpt-brand .vpt-account-logout button:hover { color:var(--vpt-brand-deep);background:white;border-color:white; }
+.vpt-brand .vpt-account-trigger:focus-visible,.vpt-brand .vpt-account-logout button:focus-visible { outline:2px solid #fff7df;outline-offset:3px; }
+.vpt-brand .vpt-account-panel a:focus-visible { outline:2px solid var(--vpt-brand-deep);outline-offset:-2px; }
+@media (max-width:720px) {
+    .vpt-brand .vpt-brand-account { justify-content:flex-start; margin-inline-start:0; width:100%; gap:7px 9px; }
+    .vpt-brand .vpt-account-panel { inset-inline-end:auto;inset-inline-start:0; }
+    .vpt-brand .vpt-account-logout button,.vpt-brand .vpt-account-trigger { min-height:40px; }
+}
+@media (prefers-reduced-motion:no-preference) {
+    .vpt-brand .vpt-account-trigger,.vpt-brand .vpt-account-logout button { transition:background-color .15s,color .15s; }
+}

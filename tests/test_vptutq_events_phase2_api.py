@@ -8,7 +8,7 @@ import json
 import sys
 import types
 import unittest
-from datetime import datetime
+from datetime import datetime,timedelta
 from unittest import mock
 
 
@@ -45,6 +45,7 @@ class Phase2ApiTests(unittest.TestCase):
         self.utils = types.ModuleType("frappe.utils")
         self.utils.get_datetime = lambda value: value if isinstance(value,datetime) else datetime.fromisoformat(value)
         self.utils.now_datetime = lambda: datetime(2027,1,1,8)
+        self.utils.add_to_date = lambda value, **kwargs: value + timedelta(**kwargs)
         self.dashboard = types.ModuleType("food_order_app.dashboard_auth")
         self.dashboard.current = mock.Mock()
         self.dashboard.require_post = mock.Mock()
@@ -79,7 +80,7 @@ class Phase2ApiTests(unittest.TestCase):
                 delattr(self.pkg, suffix)
 
     def person(self, name="U1", available=1):
-        return Row(name=name, full_name="Khách", position="Chức vụ", organization="Đơn vị",
+        return Row(name=name, full_name="Khách", mapped_real_name="Khách",mapped_zalo_name="Nickname",position="Chức vụ", organization="Đơn vị",
                    department="Phòng", available=available, metadata_id="M", pending_link=0, zalo_id="PRIVATE-TEST-ONLY")
 
     def request(self, data, csrf="test-value", fields=None, **changes):
@@ -93,7 +94,8 @@ class Phase2ApiTests(unittest.TestCase):
         self.frappe.db.sql.side_effect = [[(3,)],[self.person("A")]]
         result = self.api.directory(search="_%", page=2, page_size=1)
         self.assertEqual(result["items"], [{"id":"A","full_name":"Khách","position":"Chức vụ",
-                                           "organization":"Đơn vị","department":"Phòng","available":True}])
+                                           "organization":"Đơn vị","department":"Phòng","available":True,
+                                            "real_name":"Khách","zalo_name":"Nickname","display_name":"Khách","name_source":"real"}])
         self.assertTrue(result["has_next"])
         query, params = self.frappe.db.sql.call_args.args
         self.assertIn("u.oa_follower=1", query)
@@ -290,6 +292,99 @@ class Phase2ApiTests(unittest.TestCase):
         self.assertEqual({r["milestone"] for r in notices},{"creation","before_1h"})
         self.assertEqual(calls[-1][0],self.api.AUDIT)
 
+    def test_compound_event_meal_preflight_digest_order_and_exact_replay(self):
+        from food_order_app.vptutq_events import domain as d
+        body=self.event_payload()
+        first={"title":"Bữa một","organizer_agency":"AG","meal_period":"Trưa","venue":"Bếp","venue_category":"Kitchen",
+            "meal_starts_on":"2027-01-02T12:00","meal_ends_on":"2027-01-02T13:00","registration_starts_on":None,
+            "deadline":"2027-01-02T11:00","guest_ids":None,"notify_ids":[],"notify_times":[],"open_registration":False}
+        body["meals"]=[first,{**first,"title":"Bữa hai","guest_ids":["U2"]}]
+        file=("invite.pdf",b"synthetic")
+        # Compile the exact production preparation entry points, not a
+        # permissive stub. Native Frappe persistence is still synthetic.
+        import ast
+        from pathlib import Path
+        source=Path(__file__).resolve().parents[1]/"food_order_app"/"vptutq_events"/"meal_service.py"
+        nodes=[n for n in ast.parse(source.read_text(encoding="utf8")).body
+               if isinstance(n,ast.FunctionDef) and n.name in ("request_specs","prepare_specs")]
+        self.assertEqual({n.name for n in nodes},{"request_specs","prepare_specs"})
+        namespace={"a":self.api,"d":d,"frappe":self.frappe}
+        exec(compile(ast.Module(body=nodes,type_ignores=[]),str(source),"exec"),namespace)
+        real_preparer=namespace["prepare_specs"]
+        calls=[]
+        def prepare(*args):
+            calls.append("prepare")
+            return real_preparer(*args)
+        meal=types.SimpleNamespace(
+            request_specs=mock.Mock(side_effect=namespace["request_specs"]),
+            prepare_specs=mock.Mock(side_effect=prepare),
+            _create_meals_for_event=mock.Mock(side_effect=lambda *args,**kw:calls.append("meals") or {"items":[{"conference_id":"C1"},{"conference_id":"C2"}]}))
+        self.frappe.db.get_value.return_value=None
+        self.frappe.db.sql.return_value=[self.person("U1"),self.person("U2")]
+        inserts=[]
+        def insert(kind,values):
+            calls.append(kind);inserts.append((kind,values))
+            return self.doc(**values) if kind==self.api.EVENT else Row(name="I"+str(len(inserts)))
+        with mock.patch.object(self.pkg,"meal_service",meal,create=True), mock.patch.dict(sys.modules,{"food_order_app.vptutq_events.meal_service":meal}), \
+             mock.patch.object(self.event,"create_form",return_value=(self.admin,body,file)), \
+             mock.patch.object(self.api,"insert",side_effect=insert) as save, \
+             mock.patch.object(self.event,"_created",side_effect=lambda *a,**kw:calls.append("readback") or {"id":"E","repeated":kw["repeated"]}), \
+             mock.patch.object(self.event,"_event",return_value=self.doc()), \
+             mock.patch.object(self.event,"_attach",side_effect=lambda *a:calls.append("attach")) as attach:
+            result=self.api.create_event()
+            self.assertEqual(result["meal_count"],2)
+            self.assertEqual(result["meals"],[{"conference_id":"C1"},{"conference_id":"C2"}])
+            self.assertEqual(calls[0],"prepare")
+            self.assertEqual(calls[-3:],["meals","readback","attach"])
+            digest=d.digest([d.event_metadata(body["metadata"]),d.optional_deadline(body["response_deadline"]),
+                ["U1","U2"],["U2"],body["milestones"],self.event._file_digest(file),["linked-event-meals-v1",body["meals"]]])
+            self.assertEqual(inserts[0][1]["payload_digest"],digest)
+            kw=meal._create_meals_for_event.call_args.kwargs
+            self.assertEqual([item["guest_ids"] for item in kw["prepared"]],[("U1","U2"),("U2",)])
+            self.assertEqual([item["deadline"] for item in kw["prepared"]],["2027-01-02 11:00:00"]*2)
+            self.assertIsInstance(meal.prepare_specs.call_args.args[2],list)
+            self.assertEqual(set(kw["expected_guests"]),{"U1","U2"})
+            self.frappe.db.get_value.return_value=Row(name="E",creator_zalo="O1",payload_digest=digest)
+            calls.clear();save.reset_mock();attach.reset_mock();meal.prepare_specs.reset_mock()
+            replay=self.api.create_event()
+            self.assertTrue(replay["repeated"])
+            self.assertEqual(replay["meals"],result["meals"])
+            self.assertEqual(meal._create_meals_for_event.call_args.kwargs,{"replay_only":True})
+            self.assertEqual(calls,["readback","meals"])
+            save.assert_not_called();attach.assert_not_called();meal.prepare_specs.assert_not_called()
+            body["meals"]=[{**first,"title":"Khác"}]
+            with self.assertRaises(Validation):self.api.create_event()
+            save.assert_not_called();attach.assert_not_called()
+
+    def test_compound_invalid_prepared_specs_refuses_before_event_insert(self):
+        body=self.event_payload();body["meals"]=[{"synthetic":"invalid"}]
+        meal=types.SimpleNamespace(request_specs=mock.Mock(),prepare_specs=mock.Mock(side_effect=Validation("invalid meal")),_create_meals_for_event=mock.Mock())
+        self.frappe.db.get_value.return_value=None
+        self.frappe.db.sql.return_value=[self.person("U1"),self.person("U2")]
+        with mock.patch.object(self.pkg,"meal_service",meal,create=True),mock.patch.dict(sys.modules,{"food_order_app.vptutq_events.meal_service":meal}), \
+             mock.patch.object(self.event,"create_form",return_value=(self.admin,body,("invite.pdf",b"synthetic"))), \
+             mock.patch.object(self.api,"insert") as insert,mock.patch.object(self.event,"_attach") as attach:
+            with self.assertRaises(Validation):self.api.create_event()
+            insert.assert_not_called();attach.assert_not_called();meal._create_meals_for_event.assert_not_called()
+
+    def test_attachment_uses_native_private_file_controller_and_stored_bytes(self):
+        doc=self.doc()
+        attached=Row(name="FILE",attached_to_doctype=self.api.EVENT,attached_to_name="E",is_private=1)
+        candidate=types.SimpleNamespace(insert=mock.Mock(return_value=attached))
+        stored=Row(file_size=9,get_content=mock.Mock(return_value=b"synthetic"))
+        self.frappe.get_doc.side_effect=[candidate,stored]
+        self.event._attach(doc,("invite.pdf",b"synthetic"))
+        args=self.frappe.get_doc.call_args_list[0].args[0]
+        self.assertEqual(args,dict(doctype="File",file_name="invite.pdf",content=b"synthetic",
+                                  attached_to_doctype=self.api.EVENT,attached_to_name="E",is_private=1))
+        candidate.insert.assert_called_once_with(ignore_permissions=True)
+        self.assertEqual(doc.invitation_file,"FILE")
+        self.assertEqual(doc.attachment_digest,self.event.sha256(b"synthetic").hexdigest())
+        doc.save.assert_called_once_with(ignore_permissions=True)
+        doc.save.reset_mock();self.frappe.get_doc.side_effect=[candidate,Row(file_size=9,get_content=lambda:b"different")]
+        with self.assertRaises(Validation):self.event._attach(doc,("invite.pdf",b"synthetic"))
+        doc.save.assert_not_called()
+
     def test_event_idempotent_same_payload_and_conflicting_replay(self):
         body=self.event_payload()
         self.request(body)
@@ -300,6 +395,10 @@ class Phase2ApiTests(unittest.TestCase):
         with mock.patch.object(self.event,"_created",return_value={"id":"E","repeated":True}) as result, mock.patch.object(self.api,"insert") as insert:
             self.assertTrue(self.api.create_event()["repeated"])
             result.assert_called_once_with("E",repeated=True)
+            insert.assert_not_called()
+            body["meals"]=[]
+            self.request(body)
+            self.assertTrue(self.api.create_event()["repeated"])
             insert.assert_not_called()
             self.frappe.db.get_value.return_value.payload_digest="different"
             with self.assertRaises(Validation):
@@ -456,6 +555,22 @@ class Phase2ApiTests(unittest.TestCase):
             file.attached_to_name="E2"
             with self.assertRaises(Permission):
                 self.api.download_invitation("E")
+
+    def test_meal_event_filter_uses_same_scoped_count_and_requires_admin(self):
+        self.frappe.db.sql.side_effect=[[(0,)]]
+        result=self.api.list_events(meal_eligible="1")
+        self.assertEqual(result["total_records"],0)
+        query,params=self.frappe.db.sql.call_args.args
+        self.assertIn("e.ends_on>%s",query)
+        self.assertIn("e.creator_zalo=%s OR EXISTS",query)
+        self.assertIn("g.zalo_user=%s AND g.enabled=1",query)
+        self.assertEqual(params[-2:],("O1","O1"))
+        self.frappe.db.sql.reset_mock()
+        for invalid in ("2",True,"yes",[],None):
+            with self.assertRaises(Validation):self.api.list_events(meal_eligible=invalid)
+        self.dashboard.current.return_value=Row(user=Row(name="U1",roles="User",is_active=1,oa_follower=1,zalo_id="z"))
+        with self.assertRaises(Permission):self.api.list_events(meal_eligible=1)
+        self.frappe.db.sql.assert_not_called()
 
     def test_guest_event_listing_forces_own_invites(self):
         self.dashboard.current.return_value=Row(user=Row(name="U1",roles="User",is_active=1,oa_follower=1,zalo_id="z"))

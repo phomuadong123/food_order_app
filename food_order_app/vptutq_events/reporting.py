@@ -16,6 +16,7 @@ from . import api as a
 from . import identity
 from . import report_access as r
 from food_order_app.pagination import page_window
+from food_order_app import person_names
 
 MAX_EXPORT_ROWS = 20000
 MAX_MEAL_ROWS = 2000
@@ -32,11 +33,13 @@ _EVENT_SOURCE = """
     FROM `tabVPTUTQ Event` e
     INNER JOIN `tabVPTUTQ Event Guest` eg ON eg.event=e.name
     LEFT JOIN `tabZalo User Map` u ON u.name=e.creator_zalo
+    LEFT JOIN `tabZalo User Map` guest_current ON guest_current.name=eg.zalo_user AND COALESCE(eg.is_current,1)=1
 """
-_EVENT_COLUMNS = """
+_EVENT_COLUMNS = f"""
     e.name AS event_id,e.event_code,e.title,e.event_type,e.organizer,e.starts_on,e.ends_on,
-    COALESCE(NULLIF(u.real_name,''),NULLIF(u.full_name,''),'Người dùng') AS creator_name,
-    eg.name AS invitation_id,eg.guest_name,eg.position,eg.organization,eg.department,
+    {person_names.sql_display('u')} AS creator_name,{person_names.sql_source('u')} AS creator_name_source,
+    eg.name AS invitation_id,eg.guest_name,eg.guest_name_source,eg.position,eg.organization,eg.department,
+     guest_current.real_name AS map_real_name,guest_current.full_name AS map_zalo_name,
     eg.response_state,eg.substitute_name,eg.substitute_organization,eg.responded_on
 """
 _MEAL_SOURCE = """
@@ -55,10 +58,11 @@ _COMBINED_SOURCE = """
         ON m.parent=c.name AND m.parenttype='Meal Conference' AND m.parentfield='meals'
     LEFT JOIN `tabZalo User Map` u ON u.name=e.creator_zalo
 """
-_MEAL_META_COLUMNS = """
+_MEAL_META_COLUMNS = f"""
     e.name AS event_id,e.event_code,e.title,e.starts_on,e.ends_on,
     CASE WHEN e.name IS NULL THEN NULL ELSE
-        COALESCE(NULLIF(u.real_name,''),NULLIF(u.full_name,''),'Người dùng') END AS creator_name,
+        {person_names.sql_display('u')} END AS creator_name,
+     CASE WHEN e.name IS NULL THEN 'unknown' ELSE {person_names.sql_source('u')} END AS creator_name_source,
     c.name AS conference_id,c.conference_code,c.conference_name,c.status AS conference_status,c.deadline,c.registration_starts_on,
     m.name AS meal_id,m.meal_date,m.meal_period,m.venue,
     l.venue_category,l.meal_starts_on,l.meal_ends_on
@@ -102,9 +106,9 @@ def _event_public(row):
     substitute = row["response_state"] == "Substitute"
     return {"event_id": row["event_id"], "event_code": _text(row["event_code"]),
             "title": _text(row["title"]), "event_type": _text(row["event_type"]),
-            "organizer": _text(row["organizer"]), "creator_name": _text(row["creator_name"]),
+            "organizer": _text(row["organizer"]), "creator_name": _text(row["creator_name"]),"creator_name_source":row.get("creator_name_source") or "unknown",
             "starts_on": _stamp(row["starts_on"]), "ends_on": _stamp(row["ends_on"]),
-            "invitation_id": row["invitation_id"], "guest_name": _text(row["guest_name"]),
+            "invitation_id": row["invitation_id"], "guest_name": _text(row["guest_name"]),**person_names.snapshot(row,{"real_name":row.get("map_real_name"),"full_name":row.get("map_zalo_name")}),
             "position": _text(row["position"]), "organization": _text(row["organization"]),
             "department": _text(row["department"]), "response_state": row["response_state"],
             "substitute_name": _text(row["substitute_name"]) if substitute else "",
@@ -120,8 +124,10 @@ def _event_where(filters, actor):
     if filters["search"]:
         needle = r.d.like_term(filters["search"])
         conditions.append("(e.title LIKE %s ESCAPE '!' OR e.event_code LIKE %s ESCAPE '!' OR "
-                          "e.organizer LIKE %s ESCAPE '!' OR eg.guest_name LIKE %s ESCAPE '!')")
-        params.extend([needle] * 4)
+                          "e.organizer LIKE %s ESCAPE '!' OR eg.guest_name LIKE %s ESCAPE '!' OR "
+                          "EXISTS(SELECT 1 FROM `tabZalo User Map` guest_map WHERE guest_map.name=eg.zalo_user "
+                          "AND (guest_map.real_name LIKE %s ESCAPE '!' OR guest_map.full_name LIKE %s ESCAPE '!')))")
+        params.extend([needle] * 6)
     return r.where_sql(conditions), tuple(params)
 
 
@@ -187,8 +193,12 @@ def _history_event_public(row):
         historical[key] = _snapshot_datetime(metadata.get(key))
     historical["event_code"] = saved.get("event_code") if saved and isinstance(saved.get("event_code"),str) else ""
     historical["creator_name"] = ""
+    historical["creator_name_source"]="unknown"
+    historical["guest_name_source"]=None
+    # Withdrawn history cannot read current identity metadata after removal.
+    historical["map_real_name"]=historical["map_zalo_name"]=None
     if saved:
-        for key in ("guest_name","response_state","substitute_name","substitute_organization","responded_on"):
+        for key in ("guest_name","guest_name_source","response_state","substitute_name","substitute_organization","responded_on"):
             if isinstance(saved.get(key),str):
                 historical[key] = saved[key]
     result = _event_public(historical)
@@ -313,9 +323,10 @@ def _invites(conferences, filters, actor, *, role, include_people=False):
                 INNER JOIN `tabVPTUTQ Meal Assignment` ma ON ma.event_meal=l.name
                 WHERE l.conference=ci.conference AND ma.zalo_user=%s AND ma.enabled=1)"""
             params.append(actor)
-        columns = ",ci.guest_name,ci.position,ci.agency_name,ci.responded_on" if include_people else ""
+        columns = ",ci.guest_name,ci.guest_name_source,ci.position,ci.agency_name,ci.responded_on,guest_current.real_name AS map_real_name,guest_current.full_name AS map_zalo_name" if include_people else ""
+        join = " LEFT JOIN `tabZalo User Map` guest_current ON guest_current.name=ci.zalo_user" if include_people else ""
         rows = frappe.db.sql(f"""SELECT ci.conference,ci.name AS invite_id,ci.answers{columns}
-            FROM `tabConference Invitation` ci WHERE ci.conference IN ({marks}) {condition}
+            FROM `tabConference Invitation` ci{join} WHERE ci.conference IN ({marks}) {condition}
             ORDER BY ci.conference,ci.name LIMIT %s""",
             (*chunk, *params, MAX_MEAL_INVITES - total + 1), as_dict=True)
         total += len(rows)
@@ -402,7 +413,7 @@ def _roster(rows, invites, seals):
                 "title":_text(row.get("title")),"conference_id":row["conference_id"],
                 "conference_code":_text(row.get("conference_code")),"conference_name":_text(row.get("conference_name")),
                 "meal_id":meal_id,"meal_date":_stamp(row.get("meal_date")),"meal_period":_text(row.get("meal_period")),
-                "invitation_id":invite["invite_id"],"guest_name":_text(invite.get("guest_name")),
+                "invitation_id":invite["invite_id"],"guest_name":_text(invite.get("guest_name")),**person_names.snapshot(invite,{"real_name":invite.get("map_real_name"),"full_name":invite.get("map_zalo_name")}),
                 "position":_text(invite.get("position")),"organization":_text(invite.get("agency_name")),
                 "registration_state":r.answer(invite.get("answers"),meal_id),
                 "closed_registration_state":sealed.get(invite["invite_id"]),
@@ -434,7 +445,7 @@ def _meal_report(filters, actor, role, *, export=False):
                               now, invites.get(row["conference_id"], ()),
                               subset=r.roster_filtered(filters))
         if combined:
-            public.update(creator_name=_text(row["creator_name"]), starts_on=_stamp(row["starts_on"]),
+            public.update(creator_name=_text(row["creator_name"]),creator_name_source=row.get("creator_name_source") or "unknown", starts_on=_stamp(row["starts_on"]),
                           ends_on=_stamp(row["ends_on"]), actual_attendance=None,
                           **counts[row["event_id"]])
         result.append(public)
@@ -497,9 +508,9 @@ def filter_options(option, search="", page=1, page_size=25):
     if option == "creator":
         # A former/inactive creator retains the event linkage. Do not require
         # current follow/active flags or discard old events if their map is gone.
-        rows,pager = a.sql_page("""
+        rows,pager = a.sql_page(f"""
             SELECT DISTINCT e.creator_zalo AS id,
-              COALESCE(NULLIF(u.real_name,''),NULLIF(u.full_name,''),'Người tạo (không còn hồ sơ)') AS full_name
+              {person_names.sql_display('u')} AS full_name,{person_names.sql_source('u')} AS name_source
             FROM `tabVPTUTQ Event` e
             LEFT JOIN `tabZalo User Map` u ON u.name=e.creator_zalo
             WHERE COALESCE(e.creator_zalo,'')<>'' AND
@@ -508,28 +519,34 @@ def filter_options(option, search="", page=1, page_size=25):
             ORDER BY full_name,id
         """,([needle]*4),page,size)
     else:
-        # Search all actual invitation snapshots (even an old display name),
-        # choose the newest *matching* snapshot for each stable internal ID.
-        # That makes paginated options distinct and reproducible without
-        # replacing past guest metadata with current OA profile fields.
+        # Keep the newest matching snapshot and raw metadata. Only CURRENT
+        # invitations may join the exact map; withdrawn records remain frozen.
         rows,pager = a.sql_page("""
-            SELECT id,full_name,position,organization,department FROM (
+            SELECT id,full_name,guest_name_source,position,organization,department,
+                 current_real_name,current_zalo_name FROM (
               SELECT eg.zalo_user AS id,
-                 COALESCE(NULLIF(eg.guest_name,''),'Khách mời') AS full_name,
+                 COALESCE(NULLIF(eg.guest_name,''),'Khách mời') AS full_name,eg.guest_name_source,
                  eg.position,eg.organization,eg.department,
+                 u.real_name AS current_real_name,u.full_name AS current_zalo_name,
                  ROW_NUMBER() OVER (PARTITION BY eg.zalo_user
                      ORDER BY e.starts_on DESC,e.name DESC,eg.name DESC) AS row_rank
               FROM `tabVPTUTQ Event Guest` eg
               INNER JOIN `tabVPTUTQ Event` e ON e.name=eg.event
+              LEFT JOIN `tabZalo User Map` u ON u.name=eg.zalo_user AND COALESCE(eg.is_current,1)=1
               WHERE COALESCE(eg.zalo_user,'')<>'' AND
                 (COALESCE(eg.guest_name,'') LIKE %s ESCAPE '!' OR
                  COALESCE(eg.position,'') LIKE %s ESCAPE '!' OR
                  COALESCE(eg.organization,'') LIKE %s ESCAPE '!' OR
-                 COALESCE(eg.department,'') LIKE %s ESCAPE '!')
+                 COALESCE(eg.department,'') LIKE %s ESCAPE '!' OR
+                 COALESCE(u.real_name,'') LIKE %s ESCAPE '!' OR
+                 COALESCE(u.full_name,'') LIKE %s ESCAPE '!')
             ) matched WHERE row_rank=1
             ORDER BY full_name,id
-        """,([needle]*4),page,size)
+        """,([needle]*6),page,size)
     return dict(pager,items=[{"id":row["id"],"full_name":_text(row["full_name"]),
+                          **({"display_name":row["full_name"],"name_source":row.get("name_source") or "unknown"} if option=="creator" else
+                              person_names.snapshot({"guest_name":row["full_name"],"guest_name_source":row.get("guest_name_source")},
+                                  {"real_name":row.get("current_real_name"),"full_name":row.get("current_zalo_name")})),
                           "position":_text(row.get("position")),"organization":_text(row.get("organization")),
                           "department":_text(row.get("department"))} for row in rows])
 
@@ -567,11 +584,11 @@ def meal_guests(conference_id, meal_id, kind="meal", scope="all", creator_id="",
 _EVENT_EXPORT = (
     ("event_code", "Mã sự kiện"), ("title", "Tên sự kiện"), ("event_type", "Loại sự kiện"),
     ("organizer", "Đơn vị tổ chức"), ("creator_name", "Người tạo"), ("starts_on", "Bắt đầu"),
-    ("ends_on", "Kết thúc"), ("guest_name", "Họ và tên khách mời"), ("position", "Chức vụ"),
+    ("ends_on", "Kết thúc"), ("display_name", "Họ và tên khách mời"), ("position", "Chức vụ"),
     ("organization", "Đơn vị"), ("department", "Phòng ban"), ("response_state", "Phản hồi"),
     ("substitute_name", "Người dự thay"), ("substitute_organization", "Đơn vị người dự thay"),
     ("responded_on", "Thời gian phản hồi"), ("actual_attendance", "Điểm danh thực tế"),
-    ("invitation_id", "Mã lời mời"),
+    ("invitation_id", "Mã lời mời"), ("recorded_name_if_different", "Tên ghi nhận khi mời (nếu khác)"),
 )
 _MEAL_EXPORT = (
     ("event_code", "Mã sự kiện"), ("title", "Tên sự kiện"), ("conference_name", "Bữa hội nghị"),
@@ -591,10 +608,10 @@ _COMBINED_EXPORT = _MEAL_EXPORT[:2] + (
 _ROSTER_EXPORT = (
     ("event_code", "Mã sự kiện"), ("title", "Tên sự kiện"), ("conference_name", "Bữa hội nghị"),
     ("conference_code", "Mã hội nghị"), ("meal_date", "Ngày ăn"), ("meal_period", "Bữa"),
-    ("guest_name", "Họ và tên khách mời"), ("position", "Chức vụ"), ("organization", "Đơn vị"),
+    ("display_name", "Họ và tên khách mời"), ("position", "Chức vụ"), ("organization", "Đơn vị"),
     ("registration_state", "Đăng ký ăn"), ("closed_registration_state", "Đăng ký trong danh sách chốt"),
     ("responded_on", "Thời gian phản hồi"), ("service_status", "Trạng thái phục vụ của bữa"),
-    ("actual_served", "Đã phục vụ khách thực tế"), ("invitation_id", "Mã lời mời"),
+    ("actual_served", "Đã phục vụ khách thực tế"), ("invitation_id", "Mã lời mời"),("recorded_name_if_different", "Tên ghi nhận khi mời (nếu khác)"),
 )
 _SUMMARY_EXPORT = (
     ("event_count", "Số sự kiện (không trùng)"), ("event_invited_count", "Sự kiện: số lời mời"),

@@ -336,7 +336,7 @@
                 : ["Mã", "Tên cơ quan", "Tên viết tắt", "Trạng thái"];
             if (!limitedAgency) headers.push("Thao tác");
             results.replaceChildren(paginate(shown, page => table(headers, page.map(row => [
-                ...(kind === "guest" ? [row.guest_code, row.full_name, row.position, agencyNames.get(row.agency),
+                ...(kind === "guest" ? [row.guest_code, personName(row), row.position, agencyNames.get(row.agency),
                     row.phone, row.zalo_verified ? "Đã xác minh" : "Chưa xác minh"]
                     : [row.agency_code, row.agency_name, row.abbreviation]),
                 row.active ? "Đang hoạt động" : "Ngừng sử dụng",
@@ -351,6 +351,14 @@
             el("div", { class: "vpt-filters" }, search, kind === "guest" ? agencyFilter : null, active), results);
     }
 
+    function conferenceCreateChoice(){
+        modal("Tạo phiên đăng ký",[
+            el("p",{},"Bạn muốn tạo cơm hội nghị theo sự kiện có sẵn hay tạo phiên độc lập?"),
+            el("div",{class:"vpt-actions"},
+                el("a",{class:"vpt-link-button vpt-primary",href:"/su-kien?view=meal-select"},"Theo sự kiện có sẵn"),
+                button("Tạo phiên độc lập",async()=>{dialog.close();try{await conferenceForm();}catch(error){status(error.message,true);}}))
+        ]);
+    }
     async function conferenceForm(record = {}) {
         const [agencies, guests] = await Promise.all([
             api("catalog", { kind: "agency" }), record.name ? [] : api("zalo_users"),
@@ -421,7 +429,7 @@
         search.addEventListener("input",()=>reset(true));
         for(const control of [state,start.firstElementChild,end.firstElementChild])control.addEventListener("change",()=>reset());
         content.replaceChildren(heading("Quản lý cơm hội nghị", content.dataset.office === "1"
-            ? button("Tạo phiên đăng ký", () => conferenceForm(), { class: "vpt-primary" }) : null,
+            ? button("Tạo phiên đăng ký", conferenceCreateChoice, { class: "vpt-primary" }) : null,
             excel("Xuất Excel", "conferences")),
         el("div", { class: "vpt-filters vpt-report-filters" },
             el("label", {}, "Tên hội nghị", search), el("label", {}, "Trạng thái", state), start, end), results);
@@ -449,13 +457,17 @@
         return "Không tham gia";
     }
 
+    const personName=p=>p?.display_name||window.VPTUTQUI?.personName?.(p)||"Chưa có họ tên";
+    const actorName=p=>window.VPTUTQUI?.actorName?.(p)||"Không ghi nhận người thực hiện";
+    const eventGuestName=p=>p?.display_name||(p?.guest_name?personName(p):"");
+    const recordedName=p=>p?.recorded_name_if_different?el("small",{},"Tên khi mời: "+p.recorded_name_if_different):null;
     function historyEntries(events, meals) {
         return paginate(events, page => page.length ? el("ol", { class: "vpt-history" }, page.map(event => {
             const added = meals.filter(row => event.before?.[row.name] !== "yes" && event.after?.[row.name] === "yes");
             const removed = meals.filter(row => event.before?.[row.name] === "yes" && event.after?.[row.name] === "no");
             const declined = meals.filter(row => event.before?.[row.name] == null && event.after?.[row.name] === "no");
             const pending = meals.filter(row => event.before?.[row.name] != null && event.after?.[row.name] == null);
-            return el("li", {}, el("strong", {}, event.actor), el("small", {}, datetime(event.creation)),
+            return el("li", {}, el("strong", {}, actorName(event)), el("small", {}, datetime(event.creation)),
                 event.source && event.source !== "Khách tự xác nhận" ? el("p", {}, "Ghi nhận thay qua " + event.source) : null,
                 added.length ? el("p", {}, "Đăng ký " + added.map(mealLabel).join(", ")) : null,
                 removed.length ? el("p", {}, "Bỏ đăng ký " + removed.map(mealLabel).join(", ")) : null,
@@ -471,7 +483,7 @@
             && previous.get(row.name) !== row.quantity);
         const revision = Number(details.revision);
         return el("details", {},
-            el("summary", {}, [details.guest_name, revision > 1 ? "Lần điều chỉnh " + (revision - 1) : ""]
+            el("summary", {}, [personName(details), revision > 1 ? "Lần điều chỉnh " + (revision - 1) : ""]
                 .filter(Boolean).join(" · ") || "Xem điều chỉnh"),
             details.source ? el("p", {}, "Nguồn xác nhận · " + details.source) : null,
             details.note ? el("p", {}, "Lý do · " + details.note) : null,
@@ -483,17 +495,17 @@
     function notificationHistory(messages) {
         const real = messages.some(event => event.details.notification);
         if (!real) return paginate(messages, page => table(["Ng\u01b0\u1eddi nh\u1eadn", "Tr\u1ea1ng th\u00e1i", "Th\u1eddi gian"],
-            page.map(event => [event.details.recipient, display(event.action), datetime(event.creation)])));
+            page.map(event => [event.details.recipient_display_name || "Chưa có họ tên", display(event.action), datetime(event.creation)])));
         return paginate(messages, page => table(["Ng\u01b0\u1eddi nh\u1eadn", "Tr\u1ea1ng th\u00e1i", "Th\u1eddi gian l\u1eadp", "Th\u1eddi gian g\u1eedi", "Chi ti\u1ebft"],
             page.map(event => {
                 const info = event.details.notification;
-                if (!info) return [event.details.recipient, display(event.action), datetime(event.creation), "-", "-"];
+                if (!info) return [event.details.recipient_display_name || "Chưa có họ tên", display(event.action), datetime(event.creation), "-", "-"];
                 const body = el("details", {}, el("summary", {}, "Xem n\u1ed9i dung"),
                     info.reason ? el("p", {}, info.reason) : null,
                     ...String(info.content || "").split("\n").filter(Boolean).map(line => el("p", {}, line)),
                     info.provider_on ? el("p", {}, "OA ghi nh\u1eadn: " + datetime(info.provider_on)) : null,
                     info.checked_on ? el("p", {}, "Ki\u1ec3m tra l\u00fac: " + datetime(info.checked_on)) : null);
-                return [event.details.recipient, info.status, datetime(event.creation), datetime(info.attempted_on), body];
+                return [event.details.recipient_display_name || "Chưa có họ tên", info.status, datetime(event.creation), datetime(info.attempted_on), body];
             })));
     }
 
@@ -504,17 +516,17 @@
         const results = el("div");
         function draw() {
             const rows = events.filter(event => (!action.value || event.action === action.value)
-                && textMatches([event.actor, event.details.guest_name, event.details.note], search.value));
+                && textMatches([actorName(event), eventGuestName(event.details), event.details.note], search.value));
             results.replaceChildren(paginate(rows, page => table(
                 ["Thời gian", "Thao tác", "Người thực hiện", "Chi tiết"], page.map(event => {
                     const details = event.details;
-                    const description = [details.guest_name, details.meal?.meal_date ? mealLabel(details.meal) : "",
+                    const description = [eventGuestName(details), details.meal?.meal_date ? mealLabel(details.meal) : "",
                         details.after?.status || (typeof details.after === "string" ? display(details.after) : ""),
                         details.note].filter(Boolean).join(" · ");
-                    return [datetime(event.creation), event.action, event.actor,
+                    return [datetime(event.creation), event.action, actorName(event),
                         event.action === "Ghi nhận phản hồi" ? el("details", {},
-                            el("summary", {}, details.guest_name || "Xem thay đổi"),
-                            historyEntries([{ ...details, actor: event.actor, creation: event.creation }], details.meals || meals))
+                            el("summary", {}, personName(details)),
+                            historyEntries([{ ...details, actor_name: event.actor_name, actor_name_source: event.actor_name_source, creation: event.creation }], details.meals || meals))
                             : event.action === "Điều chỉnh danh sách đã chốt" ? sealedCorrectionHistory(details)
                             : description];
                 })), 8));
@@ -539,7 +551,7 @@
             const query = search.value.trim().toLocaleLowerCase("vi");
             return guests.filter(row => (!showPicked.checked || picked.has(row.name))
                 && (!filter.value || filter.value === row.agency_name)
-                && [row.full_name, row.position, row.agency_name].join(" ").toLocaleLowerCase("vi").includes(query));
+                && [personName(row),row.real_name,row.zalo_name,row.position,row.agency_name].join(" ").toLocaleLowerCase("vi").includes(query));
         };
         function draw() {
             updateCount();
@@ -552,7 +564,7 @@
                     if (showPicked.checked) draw();
                     else updateCount();
                 });
-                return el("label", {}, box, " " + [row.full_name, row.position, row.agency_name,
+                return el("label", {}, box, " " + [personName(row), row.position, row.agency_name,
                     alreadyInvited ? "Đã có trong danh sách" : ""].filter(Boolean).join(" · "));
             }) : el("p", {}, "Không có người dùng phù hợp.")), 8));
         }
@@ -717,11 +729,11 @@
                 && (!response.value || responseLabel(row, conf.meals) === response.value)
                 && (!meal.value || row.answers[meal.value] === "yes")
                 && (!delivery.value || row.delivery === delivery.value)
-                && [row.guest_name, row.position, row.agency_name].join(" ").toLocaleLowerCase("vi").includes(query));
+                && [personName(row),row.real_name,row.zalo_name,row.position,row.agency_name].join(" ").toLocaleLowerCase("vi").includes(query));
             invites.replaceChildren(paginate(rows, page => table(
                 [...(office && sending ? ["Chọn"] : []), "Khách mời", "Phản hồi", "Bữa đã chọn", "Thông báo", "Cập nhật", ""], page.map(row => {
                 const checkbox = el("input", { type: "checkbox", checked: selected.has(row.name),
-                    "aria-label": "Chọn " + row.guest_name });
+                    "aria-label": "Chọn " + personName(row) });
                 checkbox.addEventListener("change", () => {
                     if (checkbox.checked) selected.add(row.name);
                     else selected.delete(row.name);
@@ -729,20 +741,20 @@
                 });
                 const registered = conf.meals.filter(item => row.answers[item.name] === "yes");
                 return [...(office && sending ? [checkbox] : []),
-                    el("div", { class: "vpt-row-title" }, el("strong", {}, row.guest_name),
-                        el("small", {}, [row.position, row.agency_name].filter(Boolean).join(" · "))),
+                    el("div", { class: "vpt-row-title" }, el("strong", {}, personName(row)),
+                        el("small", {}, [row.position, row.agency_name].filter(Boolean).join(" · ")),recordedName(row)),
                     responseLabel(row, conf.meals), `${registered.length}/${conf.meals.length}`,
                     display(row.delivery), datetime(row.responded_on),
                     menu("Thao tác",
-                        button("Xem chi tiết", () => modal(row.guest_name, [
-                            el("p", {}, conf.conference_name), el("p", {}, responseLabel(row, conf.meals)),
+                        button("Xem chi tiết", () => modal(personName(row), [
+                            recordedName(row),el("p", {}, conf.conference_name), el("p", {}, responseLabel(row, conf.meals)),
                             el("ul", {}, registered.map(item => el("li", {}, mealLabel(item), " · ", item.venue))),
                             office && row.response_note ? el("p", {}, row.response_note) : null,
                         ])),
                         office ? button("Xem trước thông báo", async () => modal("Nội dung thông báo",
                             el("p", { class: "vpt-message" }, await api("preview", { conference: name, invitation: row.name })))) : null,
                         responseCommand ? button(responseCommand, () => modal(responseCommand,
-                            [el("p", {}, el("strong", {}, row.guest_name)), el("p", {}, conf.conference_name),
+                            [el("p", {}, el("strong", {}, personName(row))), el("p", {}, conf.conference_name),
                                 el("p", {}, "Hiện tại · " + (registered.map(mealLabel).join(", ") || responseLabel(row, conf.meals))),
                                 ...answerFields(conf.meals, row.answers),
                                 field(["source", "Nguồn xác nhận", ["Điện thoại", "Văn bản", "Trực tiếp", "Khác"]]),
@@ -753,7 +765,7 @@
                                 status("Đã cập nhật đăng ký.");
                             })) : null,
                         canEditStructure && canInvite && row.delivery === "Chưa gửi" && !row.responded_on ? button("Xóa khỏi danh sách mời",
-                            () => modal("Xóa khỏi danh sách mời", el("p", {}, row.guest_name), async () => {
+                            () => modal("Xóa khỏi danh sách mời", el("p", {}, personName(row)), async () => {
                             await api("remove_guest", { conference: name, invitation: row.name }, true);
                             await refresh();
                             status("Đã xóa khỏi danh sách mời.");
@@ -1046,7 +1058,7 @@
         void (async () => {
             await open(location.hash.slice(1) || view || "conferences");
             if (view === "create" && content.dataset.office === "1") {
-                try { await conferenceForm(); }
+                try { conferenceCreateChoice(); }
                 catch (error) { status(error.message, true); }
             }
         })();

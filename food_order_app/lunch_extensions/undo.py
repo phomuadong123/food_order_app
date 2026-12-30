@@ -5,6 +5,7 @@ import json
 from decimal import Decimal
 
 import frappe
+from food_order_app import person_names
 from frappe.utils import cint, getdate, now
 
 from food_order_app.lunch_extensions.audit import write_audit
@@ -267,8 +268,8 @@ def _preview(plan):
     return {
         "success": True, "version": plan.version,
         "meal_date": str(getdate(plan.meal.date)), "session_name": plan.meal.session_name,
-        "target_name": frappe.db.get_value("Zalo User Map", request.target_zalo_user, "full_name"),
-        "processor_name": frappe.db.get_value("Zalo User Map", request.processed_zalo_user, "full_name"),
+        "target_name": person_names.value(frappe.db.get_value("Zalo User Map",request.target_zalo_user,("real_name","full_name"),as_dict=True)),
+        "processor_name": person_names.actor(frappe.db.get_value("Zalo User Map",request.processed_zalo_user,("real_name","full_name"),as_dict=True))["actor_name"],
         "processed_at": str(request.processed_at),
         "request_type": request.request_type, "source": request.source,
         "original_status": request.status, "quantity": cint(request.quantity),

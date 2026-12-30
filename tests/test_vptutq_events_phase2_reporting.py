@@ -57,7 +57,7 @@ class Database:
             organizer TEXT,starts_on TEXT,ends_on TEXT,creator_zalo TEXT,response_deadline TEXT);
         CREATE TABLE `tabVPTUTQ Event Guest` (name TEXT,event TEXT,zalo_user TEXT,guest_name TEXT,
             position TEXT,organization TEXT,department TEXT,response_state TEXT,substitute_name TEXT,
-            substitute_organization TEXT,responded_on TEXT,is_current INT,guest_visible INT,withdrawn_on TEXT,withdrawn_snapshot TEXT);
+            substitute_organization TEXT,responded_on TEXT,is_current INT,guest_visible INT,withdrawn_on TEXT,withdrawn_snapshot TEXT,guest_name_source TEXT);
         CREATE TABLE `tabMeal Conference` (name TEXT,conference_code TEXT,conference_name TEXT,status TEXT,deadline TEXT,
             registration_starts_on TEXT,closure TEXT,service TEXT);
         CREATE TABLE `tabConference Meal` (name TEXT,parent TEXT,parenttype TEXT,parentfield TEXT,
@@ -65,7 +65,7 @@ class Database:
         CREATE TABLE `tabVPTUTQ Event Meal` (name TEXT,event TEXT,conference TEXT,venue_category TEXT,
             meal_starts_on TEXT,meal_ends_on TEXT);
         CREATE TABLE `tabConference Invitation` (name TEXT,conference TEXT,zalo_user TEXT,answers TEXT,
-            guest_name TEXT,position TEXT,agency_name TEXT,responded_on TEXT);
+            guest_name TEXT,position TEXT,agency_name TEXT,responded_on TEXT,guest_name_source TEXT);
         CREATE TABLE `tabVPTUTQ Meal Assignment` (event_meal TEXT,zalo_user TEXT,enabled INT);
         CREATE TABLE `tabVPTUTQ Event Notice` (event TEXT,invitation TEXT,recipient_zalo TEXT,kind TEXT,
             state TEXT,completed_on TEXT);
@@ -74,6 +74,9 @@ class Database:
         """)
 
     def insert(self, table, values):
+        if table in ("VPTUTQ Event Guest","Conference Invitation"):
+            given=values[3 if table=="VPTUTQ Event Guest" else 4]
+            values=(*values,"real" if isinstance(given,str) and given and given[0] in "=+-@" else None)
         self.connection.execute(f"INSERT INTO `tab{table}` VALUES ({','.join('?' for _ in values)})", values)
 
     def sql(self, statement, params=(), as_dict=False):
@@ -324,7 +327,11 @@ class ReportingTests(unittest.TestCase):
         book=load_workbook(BytesIO(content["filecontent"]))
         self.assertEqual(book["Danh sách"].max_row,21)
         rows=list(book["Danh sách"].values)
-        self.assertEqual({row[7] for row in rows[1:] if row[7][0] in "=+-@"},{"=Tên","+Tên","-Tên","@Tên"})
+        recorded_index=rows[0].index("Tên ghi nhận khi mời (nếu khác)")
+        formulas={row[recorded_index] for row in rows[1:] if row[recorded_index] and row[recorded_index][0] in "=+-@"}
+        formulas|={row[7] for row in rows[1:] if row[7] and row[7][0] in "=+-@"}
+        self.assertEqual(formulas,{"=Tên","+Tên","-Tên","@Tên"})
+        self.assertTrue(all(row[7] for row in rows[1:]))
         self.assertFalse(any(cell.data_type=="f" for row in book["Danh sách"] for cell in row))
         self.assertEqual(dict(book["Tổng hợp"].values)["Sự kiện: số lời mời"],20)
         for kind,count in (("meal",2),("combined",2)):
@@ -339,6 +346,30 @@ class ReportingTests(unittest.TestCase):
             self.assertFalse(any(cell.data_type=="f" for row in book["Khách mời từng bữa"] for cell in row))
             if kind=="combined":
                 self.assertEqual(totals["Sự kiện: số lời mời"],20)
+
+    def test_current_real_name_preserves_closed_and_withdrawn_witnesses(self):
+        db=self.db.connection
+        self.db.insert("Zalo User Map",("G01","Người cập nhật tên","Nick hiện tại",1,"RAW-OA-QA-G01"))
+        db.execute("UPDATE `tabVPTUTQ Event Guest` SET guest_name=?,guest_name_source=NULL WHERE name='E1I01'",("Nick cũ",))
+        db.execute("UPDATE `tabConference Invitation` SET guest_name=?,guest_name_source=NULL WHERE name='C1I01'",("Nick bữa cũ",))
+        closure=db.execute("SELECT closure FROM `tabMeal Conference` WHERE name='C1'").fetchone()[0]
+        self.initial_changes=db.total_changes
+        row=self.report.report(event_id="E1",guest_id="G01")["items"][0]
+        self.assertEqual((row["display_name"],row["recorded_name_if_different"]),("Người cập nhật tên","Tên ghi nhận trước đây: Nick cũ"))
+        meal=self.report.meal_guests("C1","M1",guest_id="G01")["items"][0]
+        self.assertEqual(meal["display_name"],"Người cập nhật tên")
+        self.assertEqual(meal["recorded_name_if_different"],"Tên ghi nhận trước đây: Nick bữa cũ")
+        self.assertEqual(meal["closed_registration_state"],"Registered")
+        self.assertEqual(db.execute("SELECT closure FROM `tabMeal Conference` WHERE name='C1'").fetchone()[0],closure)
+        self.assertEqual(db.execute("SELECT guest_name FROM `tabVPTUTQ Event Guest` WHERE name='E1I01'").fetchone()[0],"Nick cũ")
+        snapshot=self.withdrawal_snapshot("Hội nghị cũ","2026-12-26 00:00:00","Attend","2026-12-26 07:00:00")
+        db.execute("UPDATE `tabVPTUTQ Event Guest` SET is_current=0,withdrawn_on=?,withdrawn_snapshot=? WHERE name='E1I01'",
+                   ("2026-12-26 09:00:00",snapshot))
+        self.initial_changes=db.total_changes
+        self.set_actor("G01","")
+        found=[x for x in self.report.personal_history()["items"] if x["event_id"]=="E1"][0]
+        self.assertTrue(found["withdrawn"])
+        self.assertNotIn("Người cập nhật tên",found["display_name"])
 
     def test_meal_guests_same_filters_stable_scope_and_sealed_state(self):
         data=self.report.meal_guests("C1","M1",page_size=7)
@@ -414,7 +445,7 @@ class ReportingTests(unittest.TestCase):
         # O2 and G01 no longer follow OA, and G20's profile is absent, but their
         # actual event/snapshot history is retained. A current unrelated
         # follower must not appear in report filter choices.
-        self.db.insert("Zalo User Map",("G01","Tên hiện tại","",0,"RAW-OA-G01"))
+        self.db.insert("Zalo User Map",("G01","Tên hiện tại","Tên Zalo hiện tại",0,"RAW-OA-G01"))
         self.db.insert("Zalo User Map",("OUTSIDE","Không liên quan","",1,"RAW-OA-OUTSIDE"))
         self.initial_changes=self.db.connection.total_changes
         creator1=self.report.filter_options("creator",page_size=1)
@@ -428,7 +459,28 @@ class ReportingTests(unittest.TestCase):
         self.assertEqual({x["id"] for x in guests},{f"G{i:02}" for i in range(1,21)})
         old=self.report.filter_options("guest",search="=Tên")["items"]
         self.assertEqual([(x["id"],x["full_name"]) for x in old],[("G01","=Tên")])
+        self.assertEqual(old[0]["display_name"],"Tên hiện tại")
+        self.assertEqual(old[0]["recorded_name"],"=Tên")
+        for needle in ("Tên hiện tại","Tên Zalo hiện tại"):
+            current=self.report.filter_options("guest",search=needle)["items"]
+            self.assertEqual([(x["id"],x["display_name"],x["name_source"]) for x in current],[("G01","Tên hiện tại","real")])
+        # A withdrawn-only identity remains discoverable by the frozen name
+        # but must not read or match the current name.
+        self.db.connection.execute("UPDATE `tabVPTUTQ Event Guest` SET is_current=0 WHERE zalo_user='G01'")
+        self.initial_changes=self.db.connection.total_changes
         self.assertEqual(self.report.filter_options("guest",search="Tên hiện tại")["items"],[])
+        self.assertEqual(self.report.filter_options("guest",search="Tên Zalo hiện tại")["items"],[])
+        historical=self.report.filter_options("guest",search="=Tên")["items"]
+        self.assertEqual([(x["id"],x["display_name"]) for x in historical],[("G01","=Tên")])
+        # Inherited report access treats a legacy NULL flag as current.
+        self.db.connection.execute("UPDATE `tabVPTUTQ Event Guest` SET is_current=NULL WHERE name='E2I1'")
+        self.initial_changes=self.db.connection.total_changes
+        nullable=self.report.filter_options("guest",search="Tên hiện tại")["items"]
+        self.assertEqual([(x["id"],x["display_name"]) for x in nullable],[("G01","Tên hiện tại")])
+        current=self.report.report(event_id="E2",search="Tên hiện tại")
+        self.assertEqual([(x["guest_name"],x["display_name"]) for x in current["items"]],[("Khách","Tên hiện tại")])
+        self.db.connection.execute("UPDATE `tabVPTUTQ Event Guest` SET is_current=1 WHERE zalo_user='G01'")
+        self.initial_changes=self.db.connection.total_changes
         self.assertNotIn("RAW-OA",str(creator1)+str(creator2)+str(guests))
         self.assertEqual(self.report.report(creator_id="O2")["total_rows"],1)
         self.assertEqual(self.report.report(guest_id=old[0]["id"])["total_rows"],2)

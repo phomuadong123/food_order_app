@@ -24,7 +24,7 @@ ENTER = "/api/method/food_order_app.dashboard.enter"
 LOGOUT = "/api/method/food_order_app.dashboard.logout"
 START = "/api/method/food_order_app.dashboard.start_dashboard"
 BRAND = {
-    "unit": "Văn phòng Tỉnh uỷ tỉnh Tuyên Quang", "logo": "", "title": "Hệ thống quản lý Bếp ăn",
+    "unit": "Văn phòng Tỉnh uỷ tỉnh Tuyên Quang", "logo": "", "title": "Hệ thống quản lý hội nghị",
     "copyright_lines": ("Bản quyền thuộc Văn phòng Tỉnh uỷ tỉnh Tuyên Quang", "Cung cấp bởi VNPT Tuyên Quang"),
 }
 BASE_TEMPLATE = """<!doctype html><html lang="vi"><head><meta charset="utf-8">
@@ -195,7 +195,7 @@ def layout_checks(browser, render, screenshots):
             assert page.locator('form button[name="target"]').count() == len(targets)
             visible_text = page.locator("body").inner_text().lower()
             assert not any(marker in visible_text for marker in ("demo", "qa-only", "fixture-session", "synthetic-dashboard-csrf"))
-            assert page.locator(".vpt-home-role").inner_text() == ROLE[role]
+            assert page.locator(".vpt-brand .vpt-account-role").inner_text() == ROLE[role]
             assert page.locator(".vpt-brand-person").inner_text() == "Xin chào, Nguyễn Minh An"
             assert page.locator("[target='_blank']").count() == 0
             metrics = page.evaluate("""() => ({
@@ -246,7 +246,7 @@ def navigation_checks(browser, render):
             assert page.locator("#mock-target").is_visible()
             page.go_back(wait_until="domcontentloaded")
             assert page.url == ORIGIN + HOME, (role, target, page.url)
-            assert page.locator(".vpt-home-role").inner_text() == ROLE[role]
+            assert page.locator(".vpt-brand .vpt-account-role").inner_text() == ROLE[role]
             assert actual_targets(page) == targets
             assert posted == [target] and not unexpected
             checks += 1
@@ -356,7 +356,7 @@ def empty_and_security_display_checks(browser, render):
     assert page.locator("#vpt-home-private").is_hidden()
     page.evaluate("window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted:true}))")
     page.wait_for_selector("#vpt-home-private:not([hidden])")
-    assert page.locator(".vpt-home-role").inner_text() == "Người dùng"
+    assert page.locator(".vpt-brand .vpt-account-role").inner_text() == "Người dùng"
     assert not page.get_by_text("Tạo phiên đăng ký cơm", exact=True).count()
     assert not unexpected
     checks += 1

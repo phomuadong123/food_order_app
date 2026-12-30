@@ -1,4 +1,5 @@
 import frappe
+from food_order_app import person_names
 import os
 import requests
 import traceback
@@ -213,7 +214,7 @@ def _create_report_sheet(wb, start_date, end_date, date_headers, period_query, s
             beginning_balance = sum_in_period + sum_after_end
             end_balance = beginning_balance - total_price + deposit_amount
 
-        row_data = [stt, u.real_name or u.full_name]
+        row_data = [stt, person_names.value(u)]
         from collections import Counter
         day_counts = Counter(u_data['days'])
 
@@ -236,6 +237,8 @@ def _create_report_sheet(wb, start_date, end_date, date_headers, period_query, s
         total_end_balance += end_balance
 
         ws.append(row_data)
+        # Untrusted user-entered names are literal Excel text, never formulas.
+        ws.cell(row=ws.max_row,column=2).data_type="s"
 
         curr_row = ws.max_row
         for col_idx in range(1, len(row_data) + 1):

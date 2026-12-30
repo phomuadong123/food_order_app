@@ -1,3 +1,5 @@
+const displayPersonName = row => row?.display_name || row?.real_name ||
+        (row?.zalo_name ? "Tên Zalo: " + row.zalo_name : row?.full_name ? "Tên ghi nhận trước đây: " + row.full_name : "Chưa có họ tên");
 // Get URL parameters
 let params = new URLSearchParams(window.location.search);
 const verifiedPayment = document.getElementById("food-order-payment-script")?.dataset.verified === "1";
@@ -218,9 +220,9 @@ frappe.ready(function() {
             }
             isAdmin = Boolean(r.message.is_admin);
             if (isAdmin) {
-                paymentElement("lock-modal-title").textContent = "Duyệt các yêu cầu nạp tiền, Quản trị viên: (" + r.message.full_name + ")";
+                paymentElement("lock-modal-title").textContent = "Duyệt các yêu cầu nạp tiền, Quản trị viên: (" + displayPersonName(r.message) + ")";
             } else {
-                paymentElement("lock-modal-title").textContent = "Thực hiện giao dịch thêm tiền vào ví của bạn: " + r.message.full_name + ".";
+                paymentElement("lock-modal-title").textContent = "Thực hiện giao dịch thêm tiền vào ví của bạn: " + displayPersonName(r.message) + ".";
             }
             paymentAccountReady = true;
             // A tab may retain quotes from another login. Read each through
@@ -594,6 +596,7 @@ function renderTable(requests, userInfo) {
                     <th scope="col">Trạng thái</th>
                     <th scope="col">Ghi chú</th>
                     <th scope="col">Thời gian</th>
+                    <th scope="col">Người xử lý</th>
                     ${isAdmin ? '<th scope="col">Hành động</th>' : ''}
                 </tr>
             </thead>
@@ -607,12 +610,13 @@ function renderTable(requests, userInfo) {
         
         html += `
             <tr>
-                <td>${frappe.utils.escape_html(req.full_name || "")}</td>
+                <td>${frappe.utils.escape_html(displayPersonName(req))}</td>
                 <td style="white-space:nowrap;">${frappe.utils.escape_html(paymentHistoryReference(req.reference))}</td>
                 <td style="color: #28a745; font-weight:600">${amount}</td>
                 <td><span class="payment-state" style="background-color: ${statusInfo.color}; color: white; border: none; padding: 5px 10px; border-radius: 3px;">${frappe.utils.escape_html(statusInfo.text || "")}</span></td>
                 <td>${frappe.utils.escape_html(req.notes || "-")}</td>
                 <td>${createDate}</td>
+                <td>${frappe.utils.escape_html(req.approved_at ? req.processor_name || "Không ghi nhận người thực hiện" : "—")}</td>
                 ${isAdmin ? `
                     <td>
                         <button class="btn-approve ${statusInfo.disabled ? 'disabled' : ''}" ${statusInfo.disabled ? 'disabled' : ''} data-payment-row="${requests.indexOf(req)}">
@@ -630,7 +634,7 @@ function renderTable(requests, userInfo) {
         const req = requests[Number(button.dataset.paymentRow)];
         button.addEventListener("click", () => {
             const amount = new Intl.NumberFormat("vi-VN", { style: "currency", currency: "VND" }).format(req.amount);
-            openApprovalModal(req.name, amount, req.user, req.full_name, req.reference);
+            openApprovalModal(req.name, amount, req.user, displayPersonName(req), req.reference);
         });
     });
 }

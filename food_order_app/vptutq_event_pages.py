@@ -50,15 +50,19 @@ def get_page_context(context, page):
     context.page_key = page
     context.event_admin = role == "Admin"
     context.event_kitchen = role == "Quản trị bếp"
-    context.person = user.get("real_name") or user.get("full_name") or "Người dùng"
+    from food_order_app import person_names
+    context.person = person_names.value(user)
     context.show_conference_person = True
     context.event_role_label = "Quản trị" if context.event_admin else "Quản trị bếp" if context.event_kitchen else "Đại biểu"
     context.event_dashboard_csrf = csrf
     context.event_frappe_csrf = frappe.sessions.get_csrf_token()
-    context.native_handoff_document = (
-        page in ("events", "history") and access.mark_native_handoff_document()
-    )
+    context.profile_available=True
+    context.profile_role_label=context.event_role_label
+    context.profile_dashboard_csrf=csrf
+    context.profile_frappe_csrf=context.event_frappe_csrf
+    # Every verified event page now renders the narrow native logout form.
+    context.native_handoff_document=access.mark_native_handoff_document()
     if page == "events" and not context.event_admin:
-        context.title = "Giấy mời của tôi | Hệ thống quản lý Bếp ăn"
+        context.title = "Giấy mời của tôi | " + context.brand["title"]
     else:
-        context.title = PAGE_TITLES[page] + " | Hệ thống quản lý Bếp ăn"
+        context.title = PAGE_TITLES[page] + " | " + context.brand["title"]

@@ -365,8 +365,7 @@ class Followers(unittest.TestCase):
         self.assertNotIn("'food_order_app.vptutq_events.follower_sync.desk_sync'",public)
         self.assertNotIn("'food_order_app.vptutq_events.follower_sync.run_sync'",public)
         shell=(ROOT/"templates/includes/vptutq_events_shell.html").read_text(encoding="utf-8")
-        for asset in ("vptutq_events_base.js","vptutq_events_admin.js"):
-            self.assertIn(asset+"?v=5",shell)
-            self.assertNotIn(asset+"?v=4",shell)
-            self.assertNotIn(asset+"?v=3",shell)
-            self.assertNotIn(asset+"?v=2",shell)
+        for asset,version in (("vptutq_events_base.js",6),("vptutq_events_meals.js",6),("vptutq_events_admin.js",7)):
+            self.assertIn(asset+"?v="+str(version),shell)
+            for earlier in range(2,version):
+                self.assertNotIn(asset+"?v="+str(earlier),shell)

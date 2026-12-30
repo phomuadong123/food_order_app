@@ -1,5 +1,6 @@
 import json
 import frappe
+from food_order_app import person_names
 import os
 import requests
 import traceback
@@ -859,7 +860,7 @@ def get_order_status(session, zalo_id=None):
         if not session or not zalo_id:
             return {"success": False, "message": "Missing parameters"}
 
-        user_info = frappe.db.get_value("Zalo User Map", {"zalo_id": zalo_id}, ["name", "full_name"], as_dict=True)
+        user_info = frappe.db.get_value("Zalo User Map", {"zalo_id": zalo_id}, ["name", "full_name", "real_name"], as_dict=True)
         
         if not user_info:
             return {"success": False, "message": "Người dùng không tồn tại"}
@@ -883,6 +884,7 @@ def get_order_status(session, zalo_id=None):
             "start_date": str(session_data.start_date),
             "end_date": str(session_data.end_date),
             "full_name": user_info.full_name,
+            **person_names.fields(user_info),
             "status": session_data.status
         }
 
@@ -1221,6 +1223,8 @@ def get_session_votes(session):
         if any(row.pop("price_invalid", 0) or row.pop("monthly_invalid_prices", 0) for row in rows):
             logger.error("[GET_SESSION_VOTES] Invalid linked meal ledger")
             return {"success": False, "message": "Không thể đối chiếu giao dịch bữa ăn. Vui lòng thử lại."}
+        for row in rows:
+            row.update(person_names.fields({"real_name":row.get("voter_name"),"full_name":row.get("zalo_name")}))
         return {"success": True, "data": rows}
     except Exception:
         frappe.clear_messages()
@@ -1321,11 +1325,15 @@ def get_my_session_transactions(zalo_id=None, session=None, from_date=None, to_d
         selection_args = args + [page_size, offset]
 
         all_rows = frappe.db.sql(query, tuple(selection_args), as_dict=True)
+        for row in all_rows:
+            row.update(person_names.fields({"real_name":row.get("user_zalo_name"),"full_name":row.get("user_real_name")}))
+            row["display_description"]=person_names.transaction_description(row.get("display_description"))
 
         return {
             "success": True,
             "data": all_rows,
             "voter_name": voter_data.get("full_name") if voter_data else "",
+            **person_names.fields(voter_data),
             "wallet_balance": float(wallet_balance),
             "page": page,
             "page_size": page_size,

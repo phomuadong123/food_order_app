@@ -37,7 +37,9 @@ class AdjustmentPresentationContracts(unittest.TestCase):
         query, args = sql.call_args.args
         normalized = " ".join(query.split())
         self.assertIn("LEFT JOIN `tabZalo User Map` processor_zalo ON processor_zalo.name = request.processed_zalo_user", normalized)
-        self.assertIn("COALESCE( NULLIF(processor_zalo.full_name, ''), NULLIF(processor_zalo.real_name, ''), CASE WHEN request.processed_by != 'Guest' THEN NULLIF(processor.full_name, '') END ) AS processor_name",normalized)
+        self.assertIn("COALESCE(NULLIF(TRIM(processor_zalo.real_name),''),CONCAT('Tên Zalo: ',NULLIF(TRIM(processor_zalo.full_name),''))",normalized)
+        self.assertIn("Không ghi nhận người thực hiện",normalized)
+        self.assertNotIn("ELSE processor.name",normalized)
         self.assertEqual(args,("synthetic-request",))
 
     def test_approved_and_rejected_message_uses_only_server_display_name_and_omits_absent_name(self):
@@ -55,4 +57,5 @@ class AdjustmentPresentationContracts(unittest.TestCase):
             row.processor_name = None
             hidden = render(row, event=f"lunch_adjustment_{status.lower()}", recipient="test", vote_url="/vote")
             self.assertNotIn("Nguyễn Kiểm Thử", hidden)
-            self.assertIn("đã được quản trị " + action, hidden)
+            self.assertIn("Không ghi nhận người thực hiện", hidden)
+            self.assertIn(action,hidden)

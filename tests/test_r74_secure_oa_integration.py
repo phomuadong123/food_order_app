@@ -112,6 +112,8 @@ def source_fn(path,name,ctx):
     tree=ast.parse((ROOT/path).read_text(encoding="utf-8"))
     fn=next(n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name==name)
     fn.decorator_list=[]
+    from food_order_app import person_names
+    ctx.setdefault("person_names",person_names)
     exec(compile(ast.Module(body=[fn],type_ignores=[]),str(path),"exec"),ctx)
     return ctx[name]
 
@@ -245,9 +247,11 @@ class BusinessIntegration(unittest.TestCase):
         f=NS(conf={"vptutq_public_service_guard":True})
         proj=Mock(return_value={"recipient":"safe","notification":{"status":"safe"}})
         fn=source_fn("food_order_app/conference/api.py","_public_event",{
-            "frappe":f,"_data":lambda d,default:d,"_display_actor":lambda a:a,"notifications":NS(public_delivery_details=proj)})
+            "frappe":f,"_data":lambda d,default:dict(d),
+             "_actor_info":lambda a,w:{"actor_name":"Synthetic real actor","actor_name_source":"real"},
+             "notifications":NS(public_delivery_details=proj)})
         event=followers.Row(action="sent",actor="Admin",details={"transport":"zalo","recipient":"old","kind":"tracking","message":"private"})
-        self.assertEqual(fn(event)["details"],{"recipient":"safe","transport":"zalo","kind":"tracking","notification":{"status":"safe"}})
+        self.assertEqual(fn(event)["details"],{"recipient":"safe","recipient_display_name":"Tên ghi nhận trước đây: safe","recipient_name_source":"historical","transport":"zalo","kind":"tracking","notification":{"status":"safe"}})
         for known in ("all","selected","pending","new","tracking"):
             event.details["kind"]=known
             self.assertEqual(fn(event)["details"]["kind"],known)
@@ -255,10 +259,10 @@ class BusinessIntegration(unittest.TestCase):
         self.assertIsNone(fn(event)["details"]["kind"])
         event.details["kind"]="tracking"
         f.conf.clear()
-        self.assertEqual(fn(event)["details"],{"recipient":"old","transport":"zalo","kind":"tracking"})
+        self.assertEqual(fn(event)["details"],{"recipient":"old","transport":"zalo","kind":"tracking","recipient_display_name":"Tên ghi nhận trước đây: old","recipient_name_source":"historical"})
         f.conf["vptutq_public_service_guard"]=True
         event.details["transport"]="mock"
-        self.assertEqual(fn(event)["details"],{"recipient":"old","transport":"mock","kind":"tracking"})
+        self.assertEqual(fn(event)["details"],{"recipient":"old","transport":"mock","kind":"tracking","recipient_display_name":"Tên ghi nhận trước đây: old","recipient_name_source":"historical"})
         self.assertEqual(proj.call_count,7)
         src=(ROOT/"food_order_app/conference/api.py").read_text(encoding="utf-8")
         self.assertIn('linked_scope.require(user, name, "read")',src)

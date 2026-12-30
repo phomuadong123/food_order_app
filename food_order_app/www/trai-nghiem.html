@@ -1,9 +1,9 @@
 {% extends "templates/web.html" %}
-{% set title = 'Hệ thống quản lý Bếp ăn | ' ~ brand.unit %}
+{% set title = brand.title ~ ' | ' ~ brand.unit %}
 {% block navbar %}{% endblock %}
 {% block footer %}{% endblock %}
 {% block content %}
-<link rel="stylesheet" href="/assets/food_order_app/css/conference.css?v=3">
+<link rel="stylesheet" href="/assets/food_order_app/css/conference.css?v=6">
 <link rel="stylesheet" href="/assets/food_order_app/css/vptutq_dashboard.css?v=1">
 <div class="vpt-shell">
   {% include "templates/includes/vptutq_header.html" %}
@@ -11,7 +11,7 @@
     <div class="vpt-dashboard-head">
       <div>
         <p class="vpt-dashboard-kicker">TRANG CHỨC NĂNG</p>
-        <h1>Hệ thống quản lý Bếp ăn</h1>
+        <h1>{{ brand.title | e }}</h1>
       </div>
       <p class="vpt-dashboard-role" id="presentation-role" hidden></p>
     </div>

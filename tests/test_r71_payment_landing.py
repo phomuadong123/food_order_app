@@ -67,7 +67,7 @@ class PaymentLanding(TestCase):
     def render(self, ctx):
         return self.env.get_template("www/payment.html").render(
             vptutq_brand=lambda: NS(unit="Văn phòng Tỉnh uỷ tỉnh Tuyên Quang",
-                title="Hệ thống quản lý bếp ăn", logo="", copyright_lines=[]),
+                title="Hệ thống quản lý hội nghị", logo="", copyright_lines=[]),
             frappe=NS(utils=NS(generate_hash=lambda n: "stub")), **vars(ctx))
 
     def redirect(self):

@@ -9,6 +9,7 @@
   "zalo_user",
   "invitation_key",
   "guest_name",
+  "guest_name_source",
   "position",
   "agency_name",
   "agency",
@@ -53,6 +54,12 @@
    "label": "Họ tên",
    "fieldtype": "Data",
    "reqd": 1
+  },
+  {
+   "fieldname": "guest_name_source",
+   "fieldtype": "Data",
+   "label": "Nguồn họ tên ghi nhận",
+   "read_only": 1
   },
   {
    "fieldname": "position",

@@ -16,16 +16,18 @@ const fake = {
 };
 vm.createContext(fake);
 vm.runInContext(src.slice(start,end)+"\nrender=notificationHistory;",fake);
-const mock={action:"mocked",creation:"t0",details:{recipient:"Guest 1",transport:"mock"}};
+const mock={action:"mocked",creation:"t0",details:{recipient:"old-raw-a",recipient_display_name:"Guest 1",recipient_name_source:"real",transport:"mock"}};
 const legacy=fake.render([mock]);
 assert.equal(legacy.headers.length,3);
 assert.equal(JSON.stringify(legacy.rows),JSON.stringify([["Guest 1","display:mocked","date:t0"]]));
-const real={action:"legacy-sent",creation:"t1",details:{recipient:"Guest 2",transport:"zalo",notification:{
+const real={action:"legacy-sent",creation:"t1",details:{recipient:"old-raw-b",recipient_display_name:"Tên Zalo: Guest 2",recipient_name_source:"zalo",transport:"zalo",notification:{
     status:"Verified exact record",reason:"Account matched",content:"Safe invitation\n[Link hidden]",attempted_on:"t2",provider_on:"t3",checked_on:"t4",verified:true
 }}};
 const mixed=fake.render([mock,real]);
 assert.equal(mixed.headers.length,5);
 assert.equal(mixed.rows[0].length,5);
+assert.equal(mixed.rows[1][0],"Tên Zalo: Guest 2");
+assert(!JSON.stringify(mixed).includes("old-raw-"));
 assert.equal(mixed.rows[1][1],"Verified exact record");
 assert.equal(mixed.rows[1][2],"date:t1");
 assert.equal(mixed.rows[1][3],"date:t2");

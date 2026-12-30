@@ -40,3 +40,7 @@ def get_context(context):
         context.auth_url = "/api/method/food_order_app.conference.demo.open_conference?" + args
         context.qa_signed_in = True
     context.csrf_token = frappe.sessions.get_csrf_token()
+    request=getattr(getattr(frappe,"local",None),"request",None)
+    if user and not presentation and request and getattr(request,"cookies",None) and request.cookies.get("lunch_dashboard_token"):
+        from food_order_app import personal_profile
+        personal_profile.header_context(context,matching=user)

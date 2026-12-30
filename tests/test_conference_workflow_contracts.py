@@ -77,7 +77,7 @@ class ConferenceWorkflowContracts(unittest.TestCase):
         self.api = functions("conference/api.py", {"_state","_require","_check","_data","_meal","_meals","_summary",
                              "response_group","respond","record_response","transition","update_service","_save_answers",
                              "_record_response","_transition","_update_service","_can_adjust_closed",
-                             "_is_due","_snapshot","_finalize_locked","_close_if_due_locked"},
+                             "_is_due","_snapshot","_finalize_locked","_close_if_due_locked","_actor_witness"},
                              {**constants,"access":self.access,"frappe":self.frappe,"_conference":self.read_conf,
                               "linked_scope":self.linked_scope,
                               "INVITABLE":tuple(constants[k] for k in ("DRAFT","SCHEDULED","OPEN")),

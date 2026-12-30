@@ -2,6 +2,8 @@
 (function () {
 	"use strict";
 
+	const displayPersonName = row => row?.display_name || row?.real_name ||
+	        (row?.zalo_name ? "Tên Zalo: " + row.zalo_name : row?.full_name ? "Tên ghi nhận trước đây: " + row.full_name : "Chưa có họ tên");
 	const extensionMethod = "food_order_app.lunch_extensions.requests";
 	const summaryMethod = "food_order_app.lunch_extensions.statistics.get_session_summary";
 	let activeUserActionsController = null;
@@ -1195,7 +1197,7 @@
 			const selected = document.createElement("ul");
 			selected.className = "lunch-extension-confirmation-list";
 			selectedRows.forEach((row) => {
-				const person = row.full_name || row.real_name || "Người dùng";
+				const person = displayPersonName(row);
 				const meal = displayMealDate(row.meal_date) || "Ngày ăn chưa xác định";
 				const sessionName = row.session_name || "";
 				const entry = document.createElement("li");
@@ -1331,7 +1333,7 @@
 				appendDetailTable(requestSection, [
 					{ label: "STT", value: (_row, index) => (Number(result.request_pagination?.page || 1) - 1) * Number(result.request_pagination?.page_size || 10) + index + 1 },
 					{ label: "Ngày ăn", value: (row) => displayMealDate(row.meal_date) || "—" },
-					{ label: "Người dùng", value: (row) => row.full_name || row.real_name || "Không rõ" },
+					{ label: "Người dùng", value: (row) => displayPersonName(row) },
 					{ label: "Phiên", value: (row) => row.session_name || "—" },
 					{ label: "Loại", value: (row) => requestTypeLabel(row.request_type) },
 					{ label: "Số suất", numeric: true, value: (row) => row.quantity || 0 },
@@ -1373,9 +1375,9 @@
 				appendDetailTable(auditSection, [
 					{ label: "STT", value: (_row, index) => (Number(result.audit_pagination?.page || 1) - 1) * Number(result.audit_pagination?.page_size || 10) + index + 1 },
 					{ label: "Thời điểm", value: (row) => displayDateTime(row.occurred_at) || "—" },
-					{ label: "Người dùng liên quan", value: (row) => row.full_name || row.real_name || "—" },
+					{ label: "Người dùng liên quan", value: (row) => displayPersonName(row) },
 					{ label: "Hành động", value: (row) => auditActionLabel(row.action) },
-					{ label: "Người thực hiện", value: (row) => row.actor_name || "—" },
+					{ label: "Người thực hiện", value: (row) => row.actor_name || "Không ghi nhận người thực hiện" },
 					{ label: "Kết quả", render: (row) => statusBadge(row.outcome === "Succeeded" ? "Approved" : row.outcome, auditOutcomeLabel(row.outcome)) },
 					{ label: "Ghi chú", value: (row) => row.reason || row.summary || "—" },
 				], audit);
@@ -1494,9 +1496,8 @@
 					option.className = "lunch-extension-user-search-result";
 					option.dataset.testid = "manager-user-result";
 					option.disabled = !Number(row.is_active);
-					const name = row.full_name || row.real_name || "Không rõ";
+					const name = displayPersonName(row);
 					const secondary = [
-						row.real_name && row.real_name !== name ? row.real_name : "",
 						row.department || "Chưa cập nhật đơn vị",
 						`Ví ${formatMoney(row.wallet_balance)}`,
 					].filter(Boolean).join(" · ");
@@ -1614,7 +1615,7 @@
 		updateEstimate();
 		const search = makeManagerSearch(session, (user) => {
 			selectedUser = user;
-			selected.textContent = [user.full_name || user.real_name || "Không rõ", user.full_name && user.real_name !== user.full_name ? user.real_name : "", user.department, `Ví ${formatMoney(user.wallet_balance)}`].filter(Boolean).join(" · ");
+			selected.textContent = [displayPersonName(user), user.department, `Ví ${formatMoney(user.wallet_balance)}`].filter(Boolean).join(" · ");
 			selectedRow.hidden = false;
 			searchField.hidden = true;
 			clearSelection.hidden = false;
@@ -1661,7 +1662,7 @@
 				reason: reason.value.trim(), idempotency_key: requestKey("manager-supplement"),
 			};
 			openExtensionConfirmation("Xác nhận bổ sung suất ăn", confirmationDetails([
-				["Người được bổ sung", selectedUser.full_name || selectedUser.real_name || "Người dùng đã chọn"],
+				["Người được bổ sung", displayPersonName(selectedUser)],
 				["Ngày ăn", displayMealDate(sessionContext?.meal_date) || "Theo buổi ăn đang chọn"],
 				["Phiên", sessionContext?.session_name || "Phiên đang chọn"],
 				["Trạng thái buổi ăn", sessionStatusLabel(sessionContext?.status)],
@@ -1745,7 +1746,7 @@
 				checkbox.dataset.testid = "manager-order";
 				const details = document.createElement("span");
 				details.className = "lunch-extension-order-choice-details";
-				const name = row.full_name || row.real_name || "Người dùng";
+				const name = displayPersonName(row);
 				details.appendChild(textNode("strong", `${name} · Suất ${(ordersPage - 1) * ordersPageSize + index + 1}`));
 				if (showDish && row.item_name) details.appendChild(textNode("span", row.item_name));
 				const meta = [
@@ -1822,7 +1823,7 @@
 				reason: reason.value.trim(), idempotency_key: requestKey("manager-cancel"),
 			};
 			openExtensionConfirmation("Xác nhận hủy đăng ký", confirmationDetails([
-				["Người bị hủy đăng ký", first.full_name || first.real_name || "Người dùng đã chọn"],
+				["Người bị hủy đăng ký", displayPersonName(first)],
 				["Ngày ăn", displayMealDate(first.meal_date || sessionContext?.meal_date) || "Theo buổi ăn đang chọn"],
 				["Phiên", first.session_name || sessionContext?.session_name || "Phiên đang chọn"],
 				["Trạng thái buổi ăn", sessionStatusLabel(sessionContext?.status)],
@@ -1923,7 +1924,7 @@
 					checkbox.type = "checkbox";
 					checkbox.value = row.name;
 					checkbox.dataset.testid = "pending-request-select";
-					checkbox.setAttribute("aria-label", `Chọn yêu cầu của ${row.full_name || row.real_name || "người dùng"}`);
+					checkbox.setAttribute("aria-label", `Chọn yêu cầu của ${displayPersonName(row)}`);
 					checkbox.addEventListener("change", () => {
 						if (checkbox.checked) selectedNames.add(row.name); else selectedNames.delete(row.name);
 						syncSelection();
@@ -1937,7 +1938,7 @@
 					selectCell.appendChild(selectLabel);
 					const detailCells = [
 						["STT", (Number(pager.page || 1) - 1) * Number(pager.page_size || pageSize) + index + 1],
-						["Người yêu cầu", row.full_name || row.real_name || "Không rõ"],
+						["Người yêu cầu", displayPersonName(row)],
 						["Ngày ăn", displayMealDate(row.meal_date) || "—"],
 						["Phiên", row.session_name || "—"],
 						["Số suất", row.quantity || 0, "is-number"],

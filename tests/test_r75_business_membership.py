@@ -32,6 +32,8 @@ def fn(path,name,ctx):
     t=ast.parse((ROOT/path).read_text(encoding="utf8"))
     node=next(n for n in t.body if isinstance(n,ast.FunctionDef) and n.name==name)
     node.decorator_list=[]
+    from food_order_app import person_names
+    ctx.setdefault("person_names",person_names)
     exec(compile(ast.Module(body=[node],type_ignores=[]),path,"exec"),ctx)
     return ctx[name]
 

@@ -1,5 +1,5 @@
 {% extends "templates/web.html" %}
-{% set title = 'Trang chủ | ' ~ brand.unit %}
+{% set title = 'Trang chủ | ' ~ brand.title %}
 {% block navbar %}{% endblock %}
 {% block footer %}{% endblock %}
 
@@ -40,16 +40,16 @@
 {%- endmacro %}
 
 {% block content %}
-<link rel="stylesheet" href="/assets/food_order_app/css/conference.css?v=5">
+<link rel="stylesheet" href="/assets/food_order_app/css/conference.css?v=6">
 <meta name="referrer" content="{{ 'same-origin' if native_handoff_document else 'no-referrer' }}">
 <div class="vpt-shell vpt-home"{% if dashboard.authenticated %} id="vpt-home-private"{% endif %}>
   {% include "templates/includes/vptutq_header.html" %}
-  <link rel="stylesheet" href="/assets/food_order_app/css/vptutq_home.css?v=4">
+  <link rel="stylesheet" href="/assets/food_order_app/css/vptutq_home.css?v=5">
 
   <main class="vpt-wrap vpt-main vpt-home-main">
     {% if not dashboard.authenticated %}
       <section class="vpt-home-login" aria-labelledby="home-login-title">
-        <h1 id="home-login-title">Hệ thống quản lý Bếp ăn</h1>
+        <h1 id="home-login-title">{{ brand.title | e }}</h1>
         {% if dashboard.login_available %}
           {% if dashboard.notice %}<p role="status">{{ dashboard.notice | e }}</p>{% else %}<p>Đăng nhập bằng Zalo để sử dụng các chức năng được cấp cho tài khoản của bạn.</p>{% endif %}
           <a class="vpt-primary" href="/api/method/food_order_app.dashboard.start_dashboard">Đăng nhập bằng Zalo</a>
@@ -63,15 +63,7 @@
         <div>
           <h1>Trang chủ</h1>
 
-          <div class="vpt-home-account">
-            <span class="vpt-home-role">{{ dashboard.role | e }}</span>
-            {% if dashboard.dashboard_csrf and dashboard.csrf_token %}
-            <form class="vpt-home-logout" method="post" action="/api/method/food_order_app.dashboard.logout">
-              {{ authorization_fields() }}
-              <button class="vpt-link-button" type="submit">Đăng xuất</button>
-            </form>
-            {% endif %}
-          </div>
+
         </div>
         {% if has_actions %}
         <div class="vpt-home-search" id="vpt-home-search-box" hidden>

@@ -15,7 +15,7 @@ LOGOUT="/api/method/food_order_app.dashboard.logout"
 START="/api/method/food_order_app.dashboard.start_dashboard"
 PRIVATE_ROUTES={"/su-kien","/khach-moi","/nhom-khach-moi","/lich-su-ca-nhan","/bao-cao-su-kien"}
 BASE='<!doctype html><html><head><title>{{ title }}</title></head><body>{% block navbar %}{% endblock %}{% block content %}{% endblock %}{% block footer %}{% endblock %}</body></html>'
-BRAND={"unit":"Văn phòng Tỉnh ủy Tuyên Quang","logo":"","title":"Hệ thống quản lý Bếp ăn","copyright_lines":("Hệ thống quản lý Bếp ăn",)}
+BRAND={"unit":"Văn phòng Tỉnh ủy Tuyên Quang","logo":"","title":"Hệ thống quản lý hội nghị","copyright_lines":("Hệ thống quản lý hội nghị",)}
 class Page(HTMLParser):
     def __init__(self,markup):
         super().__init__(convert_charrefs=True);self.forms=[];self.get_forms=[];self.current=None;self.links=[];self.text=[];self.meta=[];self.timelines=[];self.clocks=[];self.sections=[];self.authenticated=False;self.feed(markup)

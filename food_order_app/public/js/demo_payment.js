@@ -1,4 +1,6 @@
 (() => {
+    const displayPersonName = row => row?.display_name || row?.real_name ||
+        (row?.zalo_name ? "Tên Zalo: " + row.zalo_name : row?.full_name ? "Tên ghi nhận trước đây: " + row.full_name : "Chưa có họ tên");
     const status = document.querySelector("#wallet-status");
     const form = document.querySelector("#wallet-credit");
     const amountInput = form.elements.amount;
@@ -84,7 +86,7 @@
     }
 
     function transactionDescription(row) {
-        const description = String(row.description || "");
+        const description = String(row.display_description || row.description || "");
         if (description.startsWith("Hoàn tác thao tác")) return "Đã hoàn tác một điều chỉnh theo quyết định quản trị.";
         if (description.startsWith("Hoàn tiền điều chỉnh qua yêu cầu")) return "Hoàn tiền sau khi điều chỉnh yêu cầu.";
         if (description.startsWith("Điều chỉnh bổ sung qua yêu cầu")) return "Điều chỉnh bổ sung theo yêu cầu đã duyệt.";
@@ -131,7 +133,7 @@
                         button.addEventListener("click", async () => {
                             const accepted = await window.vptutqConfirm({
                                 title: decision === "Approved" ? "Duyệt yêu cầu nạp tiền" : "Từ chối yêu cầu nạp tiền",
-                                message: `${label} yêu cầu nạp ${money(row.amount)} của ${row.full_name}?`,
+                                message: `${label} yêu cầu nạp ${money(row.amount)} của ${displayPersonName(row)}?`,
                                 confirmLabel: label,
                                 cancelLabel: "Quay lại",
                                 intent: decision === "Approved" ? "success" : "danger",
@@ -159,7 +161,7 @@
                 state.textContent = names[row.status] || "";
                 state.className = "vpt-state";
                 state.dataset.state = row.status;
-                return [row.full_name, money(row.amount), timestamp(row.creation), state, actions];
+                return [displayPersonName(row), money(row.amount), timestamp(row.creation), state, actions];
             }, "Lịch sử yêu cầu nạp tiền", "Chưa có yêu cầu nạp tiền.");
         draw(document.querySelector("#wallet-transactions"), ["Loại", "Số tiền", "Thời gian", "Nội dung"],
             data.transactions.filter(inRange), row => [names[row.type] || "Giao dịch", money(row.amount), timestamp(row.creation), transactionDescription(row)], "Lịch sử giao dịch",

@@ -5,6 +5,7 @@ import json
 from datetime import date
 
 import frappe
+from food_order_app import person_names
 from frappe.utils import cint, getdate, now_datetime
 
 from food_order_app.lunch_extensions.feature_flags import require_lunch_extensions_enabled
@@ -217,7 +218,7 @@ def _legacy_admin_get_monthly_statistics(month):
         entry = users_by_map.setdefault(
             key,
             {
-                "full_name": row.full_name or row.real_name or "Không rõ",
+                "full_name": row.full_name or row.real_name or "Không rõ",**person_names.fields(row),
                 "daily_servings": {},
                 "total_servings": 0,
             },
@@ -228,15 +229,18 @@ def _legacy_admin_get_monthly_statistics(month):
         entry["total_servings"] += servings
 
     adjustment_rows = frappe.db.sql(
-        """
+        f"""
         SELECT request.source, request.request_type, request.quantity, request.reason,
                request.processed_at, request.operation_result,
                session.date AS meal_date, session.session_name, session.end_date,
-               target.full_name, target.real_name, processor.full_name AS processor_name
+               target.full_name,target.real_name,
+               {person_names.sql_actor("processor_zalo","processor","request.processed_zalo_user")} AS processor_name,
+               {person_names.sql_actor_source("processor_zalo","processor","request.processed_zalo_user")} AS processor_name_source
         FROM `tabLunch Adjustment Request` request
         INNER JOIN `tabLunch Session` session ON session.name = request.session
         LEFT JOIN `tabZalo User Map` target ON target.name = request.target_zalo_user
         LEFT JOIN `tabUser` processor ON processor.name = request.processed_by
+        LEFT JOIN `tabZalo User Map` processor_zalo ON processor_zalo.name=request.processed_zalo_user
         WHERE session.date BETWEEN %s AND %s
           AND request.status = 'Approved'
         ORDER BY session.date ASC, request.processed_at ASC, request.name ASC
@@ -270,11 +274,12 @@ def _legacy_admin_get_monthly_statistics(month):
             {
                 "meal_date": str(row.meal_date),
                 "session_name": row.session_name or "",
-                "full_name": row.full_name or row.real_name or "Không rõ",
+                "full_name": row.full_name or row.real_name or "Không rõ",**person_names.fields(row),
                 "adjustment_type": "Bổ sung" if row.request_type == "Supplement" else "Hủy",
                 "servings": servings,
                 "method": "Duyệt yêu cầu" if row.source == "User Request" else "Quản trị thực hiện trực tiếp",
-                "processor_name": row.processor_name or "Không rõ",
+                "processor_name": row.processor_name or person_names.UNKNOWN_ACTOR,
+                "processor_name_source":person_names.get(row,"processor_name_source","unknown"),
                 "processed_at": str(row.processed_at or ""),
                 "reason": row.reason or "",
             }
@@ -288,13 +293,13 @@ def _legacy_admin_get_monthly_statistics(month):
                 "meal_date": str(row.meal_date),
                 "zalo_user": row.zalo_user,
                 "full_name": row.full_name,
-                "real_name": row.real_name,
+                "real_name": row.real_name,**person_names.fields(row),
                 "servings": cint(row.servings),
                 "sessions": row.sessions.split(",") if row.sessions else [],
             }
             for row in details
         ],
-        "users": sorted(users_by_map.values(), key=lambda row: row["full_name"].casefold()),
+        "users": sorted(users_by_map.values(), key=lambda row: row["display_name"].casefold()),
         "monthly_total_servings": sum(cint(row["total_servings"]) for row in users_by_map.values()),
         "adjustments": adjustments,
         "adjustment_totals": adjustment_totals,

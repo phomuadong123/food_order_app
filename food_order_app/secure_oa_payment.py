@@ -5,7 +5,7 @@ from hashlib import sha256
 import frappe
 from frappe.utils import now_datetime
 
-from food_order_app import secure_oa
+from food_order_app import secure_oa, person_names
 from food_order_app.release_policy import production_origin
 
 TABLE = "VPTUTQ OA Payment Notice"
@@ -18,11 +18,13 @@ def queue_review(request_name):
     point = "vptutq_oa_payment_review"
     frappe.db.savepoint(point)
     try:
-        payment = frappe.db.get_value("Payment Request", request_name, ("name","full_name","amount","status"), as_dict=True)
+        payment = frappe.db.get_value("Payment Request", request_name, ("name","user","full_name","amount","status"), as_dict=True)
         if not payment or payment.status != "Pending":
             return
         origin = production_origin()
-        message = ("Yêu cầu nạp tiền mới từ " + str(payment.full_name or "") + " - Số tiền: " + str(payment.amount) + " VND.\n"
+        actor=frappe.db.get_value("Zalo User Map",payment.user,("real_name","full_name"),as_dict=True) if payment.user else None
+        name=person_names.value(actor) if actor else person_names.recorded(payment.full_name)["display_name"]
+        message = ("Yêu cầu nạp tiền mới từ " + name + " - Số tiền: " + str(payment.amount) + " VND.\n"
                    "Vui lòng kiểm tra và duyệt yêu cầu tại link!\n" + (origin or "") +
                    "/api/method/food_order_app.api.payment_request")
         admins = frappe.get_all("Zalo User Map", filters={"roles":"Admin","is_active":1},

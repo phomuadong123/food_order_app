@@ -2,6 +2,8 @@ from urllib.parse import urlencode, urlsplit, parse_qs
 
 import frappe
 
+from food_order_app import person_names
+
 from food_order_app.lunch_extensions.permissions import MANAGER_ROLES
 from food_order_app.lunch_extensions.vote_auth import get_current_vote_principal, require_vote_csrf
 
@@ -29,7 +31,7 @@ def eligible(user):
 def name_of(user):
     from food_order_app.conference.demo import presentation_name
 
-    return presentation_name(user) or user.real_name or user.full_name or "Người dùng"
+    return presentation_name(user) or person_names.value(user)
 
 
 def principal(*, lock=False):
@@ -170,7 +172,8 @@ def _native_handoff_request(request):
     path = (request.path or "").strip("/")
     if path.endswith(".html"):
         path = path[:-5]
-    return path in ("", "index", "trang-chu", "su-kien", "lich-su-ca-nhan", "vote")
+    return path in ("", "index", "trang-chu", "su-kien", "lich-su-ca-nhan", "vote",
+                    "khach-moi","nhom-khach-moi","bao-cao-su-kien","com-hoi-nghi","xac-nhan-com-hoi-nghi","thong-tin-ca-nhan")
 
 
 def mark_native_handoff_document():

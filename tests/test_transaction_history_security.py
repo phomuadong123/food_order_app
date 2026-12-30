@@ -94,7 +94,9 @@ class TransactionHistorySecurityTests(unittest.TestCase):
                 result = self.call(from_date="2026-12-01", to_date="2026-12-24", page=2, page_size=1000)
                 self.assertEqual(result, {"success": True, "data": self.transactions,
                                          "voter_name": "Synthetic owner", "wallet_balance": 132000.0,
+                                         "real_name":"","zalo_name":"Synthetic owner","display_name":"Tên Zalo: Synthetic owner","name_source":"zalo",
                                          "page": 2, "page_size": 100, "total": 1})
+                self.assertEqual(result["data"][0]["display_name"],"Tên Zalo: Synthetic owner")
                 self.assertEqual(self.db.sql.call_count, 2)
                 count, rows = self.db.sql.call_args_list
                 self.assertIn("t.zalo_user = %s", count.args[0])

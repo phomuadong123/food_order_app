@@ -57,6 +57,21 @@ class EntryTests(TestCase):
             with self.assertRaises(ValueError):self.links.parse_request(self.req("/su-kien",args),"events")
         with self.assertRaises(ValueError):self.links.parse_request(self.req("/unknown"),"events")
         self.assertEqual(self.links.parse_request(self.req("/lich-su-ca-nhan"),"history")["page"],"history")
+    def test_meal_selection_exact_admin_only_without_event_or_external_next(self):
+        import food_order_app.vptutq_events as pkg
+        ev=NS(_event=Mock(side_effect=AssertionError("no object lookup for picker")),_scope=Mock(),_edit_allowed=Mock())
+        x=self.links.parse_request(self.req("/su-kien",{"view":"meal-select"}),"events")
+        self.assertEqual(self.links.decode(self.links.encode(x)),x)
+        with patch.object(pkg,"event_service",ev,create=True),patch.dict(sys.modules,{"food_order_app.vptutq_events.event_service":ev}):
+            for role in ("User","Quản trị bếp",""):
+                self.assertIsNone(self.links.destination(NS(name="own",zalo_id=APP,role=role,active=True),x))
+            self.assertEqual(self.links.destination(NS(name="own",zalo_id=APP,role="Admin",active=True),x),"/su-kien?view=meal-select")
+            self.assertIsNone(self.links.destination(NS(name="own",zalo_id=APP,role="Admin",active=False),x))
+        for args in ({"event":"E","view":"meal-select"},{"view":"meal-select","next":"https://evil"},
+                     [("view","meal-select"),("view","create")]):
+            with self.assertRaises(ValueError):self.links.parse_request(self.req("/su-kien",args),"events")
+        ev._event.assert_not_called()
+
     def test_event_permission_after_identity_only(self):
         import food_order_app.vptutq_events as pkg
         ev=NS(_event=Mock(return_value=NS(name="EV-1")),_scope=Mock(),_edit_allowed=Mock(return_value=False))

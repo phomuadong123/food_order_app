@@ -119,7 +119,7 @@
         },true);
         const reset=button("Xóa lọc",()=>{search.value=from.value=to.value="";state.value=verification.value="all";basis.value="planned";if(milestone)milestone.value="all";if(kind)kind.value="all";if(purpose)purpose.value="all";find.click();});
         search.addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();find.click();}});
-        listPane.append(info("Lịch thông báo, đánh giá, lần thử và kết quả xác minh được ghi nhận riêng. OA tiếp nhận chưa đồng nghĩa gửi thành công đã xác minh; phản hồi, đăng ký và phục vụ là nghiệp vụ độc lập."),
+        listPane.append(info("OA tiếp nhận chưa đồng nghĩa đã xác minh gửi thành công."),
             el("div",{class:"ev-filter"},field("Người nhận",search),field("Trạng thái",state),field("Kết quả xác minh",verification),milestone?field("Mốc thông báo",milestone):null,kind?field("Nhóm người nhận",kind):null,purpose?field("Mục đích thông báo",purpose):null,
                 field("Mốc thời gian lọc",basis),field("Từ ngày",from),field("Đến ngày",to),actions(find,reset)),listStatus,listArea);
         root.append(listPane,detailPane);
@@ -152,7 +152,7 @@
                     ["Thử gửi thực tế",time(row.attempted_on,"Chưa có lần gửi")],["OA tiếp nhận lúc",time(row.accepted_on)],...(realTime(row.verification_checked_on)?[["Kiểm tra xác minh gần nhất",time(row.verification_checked_on)]]:[]),["Xác minh thành công lúc",time(row.verified_on)],
                     ["Số lần thử ghi nhận",count(row.attempt_count)],["Số lần đối soát",count(row.verification_attempt_count)],["Lý do / kết quả",reasonText(row.failure_code)],
                     ...(row.verification_state==="Legacy unverified"&&row.completed_on?[["Thời điểm ghi nhận cũ (chưa xác minh)",time(row.completed_on)]]:[])]),
-                info("Thành công đã xác minh chỉ có khi hệ thống đối soát đúng người nhận và tin OA; không suy ra đã đọc, đã tham dự hay đã phục vụ."),retryPanel,detailStatus,el("h3",{},"Các bước và lần ghi nhận"),el("div",{class:"ev-filter"},field("Bước thông báo",stepChoice),actions(applyStep)),el("p",{class:"ev-subtle"},"Tất cả bước bao gồm đánh giá toàn bộ chuỗi thông báo."),history);
+                info("Gửi thành công đã xác minh không đồng nghĩa đã đọc, đã tham dự hoặc đã phục vụ."),retryPanel,detailStatus,el("h3",{},"Các bước và lần ghi nhận"),el("div",{class:"ev-filter"},field("Bước thông báo",stepChoice),actions(applyStep)),history);
             if(canRetry(row)){
                 const triggerRetry=button("Yêu cầu gửi lại",()=>{
                     clear(retryPanel);const reason=el("textarea",{name:"retry_reason",required:true,maxlength:500}),error=el("p",{role:"status","aria-live":"polite"});
@@ -208,7 +208,7 @@
         const reset=button("Xóa lọc",()=>{search.value=from.value=to.value="";state.value="all";find.click();});
         search.addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();find.click();}});
         const active=()=>root.isConnected&&(!config.isActive||config.isActive());
-        root.append(info("Chỉ hiển thị phản hồi được liên kết đúng với sự kiện trong phạm vi quản trị. Thời điểm tin OA, thời điểm tiếp nhận, đánh giá và xử lý là riêng biệt. Tin bị từ chối hoặc quá hạn không thay đổi phản hồi hiện có; không đồng nghĩa đã tham dự hay phục vụ."),
+        root.append(info("Tin bị từ chối hoặc quá hạn không thay đổi phản hồi hiện có. Phản hồi không đồng nghĩa đã tham dự hoặc đã phục vụ."),
             el("div",{class:"ev-filter"},field("Tìm phản hồi",search),field("Kết quả xử lý",state),field("Đánh giá từ ngày",from),field("Đánh giá đến ngày",to),actions(find,reset)),status,area);
         async function load(){
             const epoch=++seq;clear(area);area.append(empty("Đang tải lịch sử tiếp nhận…"));area.setAttribute("aria-busy","true");U.localStatus(status,"");
@@ -218,7 +218,7 @@
                 page=r.page;
                 clear(area);const rows=r.items.map(v=>{
                     const result=inboundPresentation(v),isSub=v.response_state==="Substitute";
-                    return [str(v.guest_name)||"Chưa xác định",inboundCode(v.event_code),time(v.provider_occurred_on),time(v.fetched_on),time(v.evaluated_on),time(v.processed_on,"Chưa áp dụng"),
+                    return [v.display_name||window.VPTUTQUI?.personName?.(v)||"Chưa có họ tên",inboundCode(v.event_code),time(v.provider_occurred_on),time(v.fetched_on),time(v.evaluated_on),time(v.processed_on,"Chưa áp dụng"),
                         el("div",{},lookup(U.responseNames,v.response_state,"—"),isSub&&str(v.substitute_name)&&str(v.substitute_organization)?el("small",{},v.substitute_name+" · "+v.substitute_organization):null),
                         el("div",{},badge(result.label,result.tone),el("small",{},inboundReason(v.reason)),str(v.message_ref)?el("small",{},"Có hồ sơ tiếp nhận đã ghi nhận"):null),
                         inboundDetail(v)];

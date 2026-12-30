@@ -2,6 +2,8 @@
 (function () {
     "use strict";
 
+    const displayPersonName = row => row?.display_name || row?.real_name ||
+        (row?.zalo_name ? "Tên Zalo: " + row.zalo_name : row?.full_name ? "Tên ghi nhận trước đây: " + row.full_name : "Chưa có họ tên");
     const method = "food_order_app.lunch_extensions.statistics.admin_get_monthly_statistics";
     const allowedPageSizes = new Set([10, 20, 50, 100, 200, 500]);
     const pad = (value) => String(value).padStart(2, "0");
@@ -122,7 +124,7 @@
             users.forEach((user, index) => {
                 const row = document.createElement("tr");
                 const indexCell = textNode("td", index + 1, "lunch-extension-report-sticky-index is-number");
-                const nameCell = textNode("td", user.full_name || "Không rõ", "lunch-extension-report-sticky-name");
+                const nameCell = textNode("td", displayPersonName(user), "lunch-extension-report-sticky-name");
                 row.append(indexCell, nameCell);
                 dates.forEach((day) => {
                     const cell = document.createElement("td");
@@ -190,8 +192,8 @@
                     : "";
                 const reason = [item.reason, walletEffect].filter(Boolean).join(" · ");
                 [
-                    adjustmentOffset + index + 1, displayDate(item.meal_date), item.full_name || "Không rõ", item.session_name || "—", item.adjustment_type || "",
-                    item.servings || 0, item.method === "Quản trị thực hiện trực tiếp" ? "Trực tiếp" : item.method || "", item.processor_name || "Không rõ",
+                    adjustmentOffset + index + 1, displayDate(item.meal_date), displayPersonName(item), item.session_name || "—", item.adjustment_type || "",
+                    item.servings || 0, item.method === "Quản trị thực hiện trực tiếp" ? "Trực tiếp" : item.method || "", item.processor_name || "Không ghi nhận người thực hiện",
                     displayDateTime(item.processed_at), reason,
                 ].forEach((value, index) => {
                     const cell = document.createElement("td");

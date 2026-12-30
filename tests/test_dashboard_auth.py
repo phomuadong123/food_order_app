@@ -496,7 +496,7 @@ class DashboardTests(TestCase):
         self.assertFalse(any(ctx[k] for k in ("can_daily","can_payment","can_manage","can_office","can_stats")))
         self.assertEqual(ctx["invites"],[])
         self.assertIsNone(ctx["session"])
-        self.assertEqual(ctx["person"],"")
+        self.assertEqual(ctx["person"],"Người kiểm thử")
     def test_home_restores_daily_wallet_only_for_eligible_active_business_roles(self):
         self.signed()
         actual_session={"name":"S-current","title":"Cơm trưa","date":str(NOW.date()),"status":"Đang mở"}

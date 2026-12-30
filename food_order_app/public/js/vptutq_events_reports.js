@@ -2,6 +2,7 @@
 (function(){
     "use strict";
     const U=window.VPTUTQEvents;
+    function personCell(p){const name=p.display_name||window.VPTUTQUI?.personName?.(p)||"Chưa có họ tên";return p.recorded_name_if_different?el("div",{},name,el("small",{},"Tên khi mời: "+p.recorded_name_if_different)):name;}
     if(!U||!["reports","history"].includes(U.page))return;
     const {el,clear,button,actions,title,card,field,input,select,check,badge,info,empty,table,pager,metrics,date,responseBadge}=U;
     const SIZE=25;
@@ -33,7 +34,7 @@
                 page=result.page;clear(area);
                 if(!result.items.length)area.append(empty());
                 for(const item of result.items){
-                    let name=kind==="group"||kind==="event"?item.title:item.full_name;
+                    let name=kind==="group"||kind==="event"?item.title:item.display_name||window.VPTUTQUI?.personName?.(item)||"Chưa có họ tên";
                     const sub=kind==="group"?((item.own?"Nhóm của tôi":"Nhóm dùng chung")+" · "+item.member_count+" thành viên"):
                         kind==="event"?[item.organizer,date(item.starts_on)].filter(Boolean).join(" · "):[item.position,item.organization,item.department].filter(Boolean).join(" · ");
                     area.append(el("div",{class:"ev-summary"},el("div",{},el("strong",{},name),el("p",{class:"ev-subtle"},sub)),
@@ -62,7 +63,7 @@
         const doSearch=button("Xem báo cáo",()=>apply(),true);
         const filter=card("",el("div",{class:"ev-filter"},field("Từ ngày",start),field("Đến ngày",end),field("Tìm kiếm",search),
             U.admin?field("Người tạo / phạm vi",scope):null,selectedControls,actions(doSearch)));
-        U.show(el("div",{},title("Báo cáo, thống kê","Số liệu phản hồi và dữ liệu bữa cơm theo đúng bộ lọc, phạm vi được cấp."),tabrow,filter,status,results));
+        U.show(el("div",{},title("Báo cáo, thống kê",""),tabrow,filter,status,results));
         let applied=null,seq=0,size=SIZE;
         function currentFilters(){
             if(start.value&&end.value&&start.value>end.value)throw new U.RequestError("Ngày kết thúc phải từ ngày bắt đầu trở đi.",true);
@@ -106,7 +107,7 @@
                 (used.search?" · Từ khóa: "+used.search:""));
             let detail;
             if(used.kind==="event")detail=table("Báo cáo sự kiện",["Sự kiện","Khách mời","Chức vụ / Đơn vị","Phản hồi","Dự thay","Thời điểm","Có mặt thực tế"],
-                r.items.map(p=>[el("div",{},el("strong",{},p.title),el("small",{},p.event_code),el("small",{},date(p.starts_on))),p.guest_name||"—",
+                r.items.map(p=>[el("div",{},el("strong",{},p.title),el("small",{},p.event_code),el("small",{},date(p.starts_on))),personCell(p),
                     [p.position,p.organization,p.department].filter(Boolean).join(" · ")||"—",responseBadge(p.response_state),
                     [p.substitute_name,p.substitute_organization].filter(Boolean).join(" · ")||"—",date(p.responded_on),nullText(p.actual_attendance)]));
             else {
@@ -142,7 +143,7 @@
                 if(id!==seq||!holder.isConnected)return;
                 page=r.page;clear(holder);
                 holder.append(table("Khách mời từng bữa",["Khách mời","Chức vụ / Đơn vị","Đăng ký hiện tại","Tại thời điểm chốt","Phản hồi lúc","Trạng thái phục vụ bữa","Phục vụ thực tế"],
-                    r.items.map(p=>[p.guest_name||"—",[p.position,p.organization].filter(Boolean).join(" · ")||"—",
+                    r.items.map(p=>[personCell(p),[p.position,p.organization].filter(Boolean).join(" · ")||"—",
                         reg[p.registration_state]||"—",reg[p.closed_registration_state]||"—",date(p.responded_on),p.service_status||"—",nullText(p.actual_served)])),
                     pager(r,n=>{page=n;load()},n=>{size=n;page=1;load()}));
             }catch(e){if(id===seq)U.localStatus(m.errors,e.message,true);}
@@ -154,7 +155,7 @@
         const token=U.start(),body=el("div",{}),tabrow=el("div",{}),start=dateField("start"),end=dateField("end");
         let kind="event",seq=0,size=SIZE;
         const f=card("",el("div",{class:"ev-filter"},field("Từ ngày",start),field("Đến ngày",end),button("Tìm kiếm",()=>load(1),true)));
-        U.show(el("div",{class:"ev-guest"},title("Lịch sử cá nhân","Tra cứu các sự kiện và bữa cơm hội nghị của riêng bạn."),tabrow,f,body));
+        U.show(el("div",{class:"ev-guest"},title("Lịch sử cá nhân",""),tabrow,f,body));
         function tab(){clear(tabrow);tabrow.append(U.tabs([["event","Sự kiện"],["meal","Bữa cơm hội nghị"]],kind,v=>{kind=v;tab();load(1)}));}
         async function load(page){
             if(start.value&&end.value&&start.value>end.value){U.status("Ngày kết thúc phải từ ngày bắt đầu trở đi.",true);return;}

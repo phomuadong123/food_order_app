@@ -16,7 +16,7 @@
 {% if lunch_extensions_enabled %}
 <link rel="stylesheet" href="/assets/food_order_app/css/lunch_extensions_vote.css?v={{ frappe.utils.generate_hash(8) }}">
 {% endif %}
-<link rel="stylesheet" href="/assets/food_order_app/css/vptutq_theme.css?v=12">
+<link rel="stylesheet" href="/assets/food_order_app/css/vptutq_theme.css?v=13">
 <meta name="referrer" content="{{ 'same-origin' if native_payment_handoff and verified_web and not presentation else 'no-referrer' }}">
 <meta id="food-order-website-session" data-verified="{{ 1 if verified_web else 0 }}">
 <script src="/assets/food_order_app/js/verified_web.js?v=4"></script>
@@ -551,7 +551,7 @@ function formatVoteHistoryDescription(value) {
 
                         // 3. TRẠNG THÁI: CHƯA TỚI THỜI GIAN MỞ (Sắp diễn ra - Chấm xanh dương đập nhẹ)
                         if (start && now < start) {
-                            return `<span class="vpt-session-badge is-upcoming"><i aria-hidden="true"></i>Chưa mở</span>`;
+                            return `<span class="vpt-session-badge is-upcoming${start-now<=86400000?" is-soon":""}"><i aria-hidden="true"></i>Chưa mở</span>`;
                         }
 
                         // 4. TRẠNG THÁI: CHƯA ĐƯỢC TẠO
@@ -567,14 +567,17 @@ function formatVoteHistoryDescription(value) {
                             end_date
                         );
                     }
-                    inactiveLockTitle.innerHTML = `Bạn đang đăng nhập bằng tài khoản Zalo: <strong>${escapeHtml(full_name)}</strong> và tài khoản chưa được được kích hoạt.`;
+                    const accountName = {% if presentation %}{{ (presentation_name or "") | tojson }} || {% endif %}statusRes.message.display_name ||
+                        statusRes.message.real_name || (statusRes.message.zalo_name ? "Tên Zalo: " + statusRes.message.zalo_name :
+                            full_name ? "Tên ghi nhận trước đây: " + full_name : "Chưa có họ tên");
+                    inactiveLockTitle.innerHTML = `Tài khoản <strong>${escapeHtml(accountName)}</strong> chưa được kích hoạt.`;
                     deadlineDiv.innerHTML = `
                     <p style="color:#333; font-weight:600; font-size: 18px; font-style: italic;">
                         (Thời gian đăng ký: Từ <span>${formatDateTime(start_date)}</span> - <span>${formatDateTime(end_date)}</span>)
                     </p>`;
 
                     const greeting = document.getElementById("vpt-vote-person");
-                    const displayName = {% if presentation %}{{ (presentation_name or "") | tojson }} || {% endif %}full_name;
+                    const displayName = accountName;
                     greeting.textContent = displayName ? "Xin chào, " + displayName : "";
                     greeting.hidden = !displayName;
                     if (has_order) {
@@ -714,28 +717,26 @@ function formatVoteHistoryDescription(value) {
                         <table class="vote-table enhanced-table">
                             <thead>
                                 <tr>
-                                    <th colspan="4" class="group-header group-header-left">Thông tin đăng ký</th>
+                                    <th colspan="3" class="group-header group-header-left">Thông tin đăng ký</th>
                                     <th colspan="5" class="group-header group-header-right">Thông tin giao dịch trong tháng</th>
                                 </tr>
                                 <tr>
                                     <th class="text-center">STT<br><span class="sub">(1)</span></th>
-                                    <th class="text-center">Họ tên<br><span class="sub">(2)</span></th>
-                                    <th class="text-center">Tên Zalo<br><span class="sub">(3)</span></th>
-                                    <th class="text-center split-col">Thời gian<br><span class="sub">(4)</span></th>
+                                    <th class="text-center">Họ tên / Tên Zalo<br><span class="sub">(2)</span></th>
+                                    <th class="text-center split-col">Thời gian<br><span class="sub">(3)</span></th>
 
-                                    <th class="text-center">Tiền đầu kỳ<br><span class="sub">(5)</span></th>
-                                    <th class="text-center">Tiền nộp trong tháng<br><span class="sub">(6)</span></th>
-                                    <th class="text-center">Số lượt trong tháng<br><span class="sub">(7)</span></th>
-                                    <th class="text-center">Tiền ăn trong tháng<br><span class="sub">(8)</span></th>
-                                    <th class="text-center">Tiền còn lại trong tháng<br><span class="sub formula">(9 = 5 + 6 - 8)</span></th>
+                                    <th class="text-center">Tiền đầu kỳ<br><span class="sub">(4)</span></th>
+                                    <th class="text-center">Tiền nộp trong tháng<br><span class="sub">(5)</span></th>
+                                    <th class="text-center">Số lượt trong tháng<br><span class="sub">(6)</span></th>
+                                    <th class="text-center">Tiền ăn trong tháng<br><span class="sub">(7)</span></th>
+                                    <th class="text-center">Tiền còn lại trong tháng<br><span class="sub formula">(8 = 4 + 5 - 7)</span></th>
                                 </tr>
                             </thead>
                             <tbody>
                 `;
 
                 rows.forEach((row, index) => {
-                    const voterName = escapeHtml(row.voter_name || "-");
-                    const zaloName = escapeHtml(row.zalo_name || "-");
+                    const voterName = escapeHtml(row.display_name || row.real_name || row.voter_name || (row.zalo_name ? "Tên Zalo: " + row.zalo_name : "Chưa có họ tên"));
                     const createdAt = escapeHtml(formatDateTime(row.created_at));
 
                     const periodEnd = row.period_end_balance;
@@ -760,7 +761,6 @@ function formatVoteHistoryDescription(value) {
                         <tr>
                             <td class="text-center">${index + 1}</td>
                             <td class="text-center name-cell">${voterName}</td>
-                            <td class="text-center name-cell">${zaloName}</td>
                             <td class="text-center text-small split-col">${createdAt}</td>
 
                             <td class="text-center amount-cell">${beginningBalance}${openingNote}</td>
@@ -839,7 +839,6 @@ function formatVoteHistoryDescription(value) {
                             <colgroup>
                                 <col class="col-stt">
                                 <col class="col-fullname">
-                                <col class="col-zalo">
                                 <col class="col-type">
                                 <col class="col-time">
                                 <col class="col-menu">
@@ -849,8 +848,7 @@ function formatVoteHistoryDescription(value) {
                             <thead>
                                 <tr>
                                     <th class="text-center">STT</th>
-                                    <th class="text-center">Họ và tên</th>
-                                    <th class="text-center">Tên Zalo</th>
+                                    <th class="text-center">Họ tên / Tên Zalo</th>
                                     <th class="text-center">Loại giao dịch</th>
                                     <th class="text-center">Thời gian giao dịch</th>
                                     <th class="text-center">Đã đăng ký</th>
@@ -868,8 +866,7 @@ function formatVoteHistoryDescription(value) {
                     tableHtml += `
                         <tr>
                             <td class="text-center">${stt}</td>
-                            <td class="text-center history-name-cell">${escapeHtml(row.user_zalo_name || "-")}</td>
-                            <td class="text-center history-name-cell">${escapeHtml(row.user_real_name || "-")}</td>
+                            <td class="text-center history-name-cell">${escapeHtml(row.display_name || row.real_name || (row.zalo_name ? "Tên Zalo: " + row.zalo_name : "Chưa có họ tên"))}</td>
                             <td class="text-center">${escapeHtml(row.transaction_type_vn || "-")}</td>
                             <td class="text-center text-small">
                                 <div>Ghi nhận: ${escapeHtml(historyTime(row.operation_time))}</div>

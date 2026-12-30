@@ -31,3 +31,9 @@ def get_context(context):
         args = urlencode({"conference": context.conference or ""})
         context.auth_url = "/api/method/food_order_app.conference.demo.open_conference?" + args
         context.qa_signed_in = True
+    request=getattr(getattr(frappe,"local",None),"request",None)
+    if not context.local_demo and not getattr(frappe.flags,"vptutq_presentation",None) and request and getattr(request,"cookies",None) and request.cookies.get("lunch_dashboard_token"):
+        user=access.principal()
+        if user:
+            from food_order_app import personal_profile
+            personal_profile.header_context(context,matching=user)

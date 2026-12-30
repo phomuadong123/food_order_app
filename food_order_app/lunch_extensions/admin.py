@@ -9,6 +9,7 @@ submits that isolated workflow.
 import unicodedata
 
 import frappe
+from food_order_app import person_names
 from frappe.utils import cint, getdate
 
 from food_order_app.lunch_extensions.feature_flags import require_lunch_extensions_enabled
@@ -170,6 +171,8 @@ def admin_search_users(search_text=None, page=1, page_size=20):
     if demo_filter:
         for row in rows:
             row.pop("zalo_id", None)
+    for row in rows:
+        row.update(person_names.fields(row))
     return _page_result(rows, page, page_size)
 
 
@@ -248,4 +251,6 @@ def admin_list_active_orders(session, search_text=None, page=1, page_size=20):
     if demo_filter:
         for row in rows:
             row.pop("zalo_id", None)
+    for row in rows:
+        row.update(person_names.fields(row))
     return _page_result(rows, page, page_size)

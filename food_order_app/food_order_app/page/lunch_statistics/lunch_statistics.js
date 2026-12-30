@@ -21,6 +21,17 @@ frappe.pages["lunch-statistics"].on_page_load = function (wrapper) {
 	`);
 
 	const escape = (value) => frappe.utils.escape_html(String(value ?? ""));
+	const personName = (row) => {
+		const clean = (value) => typeof value === "string" ? value.trim() : "";
+		const known = clean(row?.display_name);
+		const source = clean(row?.name_source);
+		if (source === "unknown") return "Chưa có họ tên";
+		if (known) return source === "zalo" && !known.startsWith("Tên Zalo: ") ? "Tên Zalo: " + known : known;
+		const real = clean(row?.real_name);
+		if (real) return real;
+		const zalo = clean(row?.zalo_name) || clean(row?.full_name);
+		return zalo && !["Không rõ", "Chưa có họ tên"].includes(zalo) ? "Tên Zalo: " + zalo : "Chưa có họ tên";
+	};
 	const renderTable = (headers, rows) => {
 		if (!rows.length) return `<p class="text-muted">${__("No data")}</p>`;
 		return `<div class="table-responsive"><table class="table table-bordered">
@@ -48,8 +59,8 @@ frappe.pages["lunch-statistics"].on_page_load = function (wrapper) {
 					message.daily.map((row) => [row.meal_date, row.total_servings, row.distinct_users, row.one_serving_users, row.two_or_more_serving_users])
 				));
 				$content.find(".js-details").html(renderTable(
-					[__("Meal date"), __("User"), __("Real name"), __("Servings"), __("Sessions")],
-					message.details.map((row) => [row.meal_date, row.full_name, row.real_name, row.servings, (row.sessions || []).join(", ")])
+					[__("Meal date"), __("User"), __("Servings"), __("Sessions")],
+					message.details.map((row) => [row.meal_date, personName(row), row.servings, (row.sessions || []).join(", ")])
 				));
 			},
 		});

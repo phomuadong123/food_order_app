@@ -1,7 +1,7 @@
 """New event scopes reuse the production dashboard's verified Zalo identity."""
 import frappe
 
-from food_order_app import dashboard_auth
+from food_order_app import dashboard_auth, person_names
 from food_order_app.conference import access
 
 from . import domain
@@ -44,4 +44,4 @@ def write_user(csrf, *, admin_only=False):
 
 def name_of(user):
     # Avoid presentation/demo-specific name helpers on production event pages.
-    return user.get("real_name") or user.get("full_name") or "Người dùng"
+    return person_names.value(user)

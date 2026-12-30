@@ -67,11 +67,11 @@ def _conference_sheets(book, detail):
     _sheet(book, "Hội nghị", COLUMNS["conferences"], [detail])
     _sheet(book, "Số suất từng bữa", COLUMNS["service"][:5],
            [dict(meal, conference_name=detail["conference_name"]) for meal in meals])
-    columns = (("guest_name", "Họ và tên"), ("position", "Chức vụ"), ("agency_name", "Cơ quan"),
+    columns = (("display_name", "Họ và tên"), ("position", "Chức vụ"), ("agency_name", "Cơ quan"),
                ("delivery", "Gửi Zalo"), ("responded_on", "Thời gian phản hồi"),
                ("response_source", "Nguồn xác nhận"), ("response_note", "Ghi chú")) + tuple(
                    (meal["name"], f'{meal["meal_period"]} {meal["meal_date"]}') for meal in meals
-               )
+               ) + (("recorded_name_if_different","Tên ghi nhận khi mời (nếu khác)"),)
     groups = {"yes": ("Tham gia", []), "no": ("Không tham gia", []),
               "pending": ("Chưa phản hồi", []), "partial": ("Phản hồi một phần", [])}
     rows = []
@@ -108,6 +108,10 @@ def export_xlsx(kind, conference=None, filters=None):
             agencies = {row.name: row.agency_code for row in api.catalog("agency")}
             rows = [dict(row, agency=agencies.get(row.agency)) for row in rows]
         columns = COLUMNS[kind]
+        if kind=="guest":
+            # The separate import template still uses raw full_name.
+            columns=tuple(("display_name",label) if field=="full_name" else (field,label)
+                          for field,label in columns)+(("recorded_name_if_different","Tên ghi trong danh mục (nếu khác)"),)
         if kind == "daily":
             if str(supplied.get("breakdown")).lower() in ("true", "1"):
                 columns = columns[:1] + (("period", "Bữa ăn"),) + columns[1:]

@@ -24,7 +24,7 @@ PINS={
 COPYRIGHT="Bản quyền thuộc Văn phòng Tỉnh uỷ tỉnh Tuyên Quang"
 PROVIDER="Cung cấp bởi VNPT Tuyên Quang"
 UNIT="VĂN PHÒNG TỈNH UỶ TỈNH TUYÊN QUANG"
-TITLE="HỆ THỐNG QUẢN LÝ BẾP ĂN"
+TITLE="HỆ THỐNG QUẢN LÝ HỘI NGHỊ"
 LOGO="data:image/svg+xml;base64,"+b64encode(b'<svg xmlns="http://www.w3.org/2000/svg" width="320" height="160"><rect width="320" height="160" fill="#c90013"/></svg>').decode()
 VIEWPORTS=((320,568),(375,667),(768,1024),(1024,600),(1440,900),(1847,795),(1847,1600))
 CSS_FILES=(("/css/vote.css","www/css/vote.css"),("/css/payment.css","www/css/payment.css"),
@@ -62,7 +62,7 @@ def render(env,variant,logo=""):
         pathname="/payment",name="payment",route="payment",dev_server=0,web_include_js=[],
         frappe=NS(session=NS(user="Guest"),socketio_port=9000,utils=NS(generate_hash=lambda n:"offline")),
         include_script=lambda _: "",payment_activation_pending=(variant=="pending"),verified_web=True,
-        vptutq_brand=lambda:NS(unit="Văn phòng Tỉnh uỷ tỉnh Tuyên Quang",title="Hệ thống quản lý bếp ăn",
+        vptutq_brand=lambda:NS(unit="Văn phòng Tỉnh uỷ tỉnh Tuyên Quang",title="Hệ thống quản lý hội nghị",
                                logo=logo,copyright_lines=[COPYRIGHT,PROVIDER]),
     )
     if variant in ("control","control-base"):

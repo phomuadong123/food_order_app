@@ -26,6 +26,8 @@ def function_source(file,names,globals):
     for node in nodes:
         node.decorator_list=[]
     module=ast.Module(body=nodes,type_ignores=[])
+    from food_order_app import person_names
+    globals.setdefault("person_names",person_names)
     exec(compile(module,str(file),"exec"),globals)
     return globals
 
@@ -189,7 +191,7 @@ class MealCreationTests(unittest.TestCase):
             checked=lambda f,*args,**kw:f(*args,**kw),fail=fail,insert=insert,EVENT_MEAL="VPTUTQ Event Meal")
         self.read_guests=mock.Mock(return_value=self.snapshot)
         self.read_prior=mock.Mock(return_value=[])
-        self.scope=function_source(Path("vptutq_events/meal_service.py"),{"create_meals","_created_rows"},
+        self.scope=function_source(Path("vptutq_events/meal_service.py"),{"create_meals","_created_rows","request_specs","prepare_specs","_create_meals_for_event"},
             {"frappe":types.SimpleNamespace(db=self.db),"native":self.native,"events":self.events,
              "a":self.a,"d":d,"identity":types.SimpleNamespace(name_of=lambda u:"Quản trị",deny=lambda:fail("denied")),
              "get_datetime":lambda s:datetime.fromisoformat(s),"now_datetime":lambda:datetime(2027,1,1,8),
@@ -219,6 +221,40 @@ class MealCreationTests(unittest.TestCase):
         self.assertEqual([row["recipient_zalo"] for row in notices],["U01","U19"])
         self.assertEqual({row["state"] for row in notices},{"Planned"})
         self.assertEqual(self.events._audit.call_count,2)
+
+    def test_inherit_only_exact_event_fields_and_active_agency(self):
+        self.event.update(title="Tên sự kiện",venue="Hội trường",organizer="Đơn vị thật")
+        raw={**self.body["meals"][0],"title":"","venue":"","organizer_agency":""}
+        self.db.sql.return_value=[Row(name="A-EXACT")]
+        cooked=self.scope["prepare_specs"]([raw],self.event,list(self.snapshot))[0]
+        self.assertEqual((cooked["title"],cooked["venue"],cooked["organizer_agency"]),("Tên sự kiện","Hội trường","A-EXACT"))
+        query,params=self.db.sql.call_args.args
+        self.assertIn("active=1",query)
+        self.assertIn("BINARY agency_name=BINARY %s",query)
+        self.assertEqual(params,("Đơn vị thật",))
+        self.assertEqual(raw["title"],"")
+        for matches in ([],[Row(name="A"),Row(name="B")]):
+            self.db.sql.return_value=matches
+            with self.assertRaises(ValueError):self.scope["prepare_specs"]([raw],self.event,list(self.snapshot))
+        self.db.sql.reset_mock()
+        explicit=self.scope["prepare_specs"]([self.body["meals"][0]],self.event,list(self.snapshot))[0]
+        self.assertEqual(explicit["organizer_agency"],"AG")
+        self.db.sql.assert_not_called()
+        self.native._save_conference.assert_not_called()
+
+    def test_compound_replay_missing_batch_and_prepared_roster_mismatch_fail_closed(self):
+        with self.assertRaises(ValueError):
+            self.scope["_create_meals_for_event"](self.owner,self.event,self.body["request_id"],self.body["meals"],replay_only=True)
+        self.read_guests.assert_not_called()
+        prepared=self.scope["prepare_specs"](self.body["meals"],self.event,list(self.snapshot))
+        with self.assertRaises(ValueError):
+            self.scope["_create_meals_for_event"](self.owner,self.event,self.body["request_id"],self.body["meals"],prepared=prepared,expected_guests=["U01"])
+        self.native._save_conference.assert_not_called()
+        self.assertEqual(self.inserted,[])
+        invalid={**self.body["meals"][1],"guest_ids":["OUTSIDE"]}
+        with self.assertRaises(d.Invalid):
+            self.scope["prepare_specs"]([self.body["meals"][0],invalid],self.event,list(self.snapshot))
+        self.native._save_conference.assert_not_called()
 
     def test_same_batch_replay_does_not_resolve_current_event_roster(self):
         dig=d.digest(self.body["meals"])

@@ -5,6 +5,7 @@ import os
 from urllib.parse import quote, urlsplit
 
 import frappe
+from food_order_app import person_names
 from frappe.utils import now
 
 from food_order_app.lunch_extensions.feature_flags import require_lunch_extensions_enabled
@@ -44,18 +45,13 @@ def _request_context(request):
     """Read all message fields from server records, never caller payload."""
 
     rows = frappe.db.sql(
-        """
+        f"""
         SELECT request.name, request.request_type, request.status, request.quantity,
                request.reason, request.requested_at, request.processed_at,
                request.rejection_reason, request.source, request.session, request.target_zalo_user,
                requester.full_name AS requester_name, requester.real_name AS requester_real_name,
                session.date AS meal_date, session.session_name,
-               COALESCE(
-                   NULLIF(processor_zalo.full_name, ''),
-                   NULLIF(processor_zalo.real_name, ''),
-                   CASE WHEN request.processed_by != 'Guest'
-                        THEN NULLIF(processor.full_name, '') END
-               ) AS processor_name
+               CASE WHEN request.processed_at IS NULL THEN NULL ELSE {person_names.sql_actor("processor_zalo","processor","request.processed_zalo_user")} END AS processor_name
         FROM `tabLunch Adjustment Request` request
         LEFT JOIN `tabZalo User Map` requester ON requester.name = request.target_zalo_user
         LEFT JOIN `tabLunch Session` session ON session.name = request.session
@@ -78,8 +74,8 @@ def _vote_url(session):
 
 def _undo_context(name, request):
     rows = frappe.db.sql(
-        """SELECT u.original_status, u.reason, u.creation AS created_at,
-                  COALESCE(NULLIF(m.full_name,''), NULLIF(m.real_name,'')) AS actor_name
+        f"""SELECT u.original_status, u.reason, u.creation AS created_at,
+                  {person_names.sql_display("m",unknown=person_names.UNKNOWN_ACTOR)} AS actor_name
              FROM `tabLunch Adjustment Undo` u
              LEFT JOIN `tabZalo User Map` m ON m.name = u.actor_zalo_user
             WHERE u.name = %s AND u.adjustment_request = %s""",
@@ -99,7 +95,7 @@ def _message_payload(*, event, request, payload, recipient_zalo_user):
     } else None
     data.update(
         request=context.name, session=context.session, request_type=context.request_type,
-        request_status=context.status, requester_name=context.requester_real_name or context.requester_name or "Người dùng",
+        request_status=context.status, requester_name=person_names.value({"real_name":context.requester_real_name,"full_name":context.requester_name}),
         quantity=int(context.quantity or 0), meal_date=display_date(context.meal_date),
         requested_at=str(context.requested_at or ""), processed_at=str(context.processed_at or ""),
         processor_name=context.processor_name or "", rejection_reason=context.rejection_reason or "",

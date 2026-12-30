@@ -69,8 +69,8 @@ for (const verified of [0, 1]) {
         w.foodOrderWebsiteCall = (opts, scope) => calls.push({ opts, scope });
         w.eval(source("www/js/payment.js"));
         const rows = [
-            { name: "REQ-001", user: "internal-user-a", full_name: "Người A", amount: 12000, notes: "", status: "Pending" },
-            { name: "REQ-002", user: "internal-user-b", full_name: "Người B", amount: 15000, notes: "", status: "Pending" },
+            { name: "REQ-001", user: "internal-user-a", full_name: "Nickname A", display_name: "Người A", name_source: "real", amount: 12000, notes: "", status: "Pending" },
+            { name: "REQ-002", user: "internal-user-b", full_name: "Nickname B", display_name: "Người B", name_source: "real", amount: 15000, notes: "", status: "Pending" },
         ];
         w.renderTable(rows, { roles: "Admin" });
         const table = d.querySelector("#payment-request-list");

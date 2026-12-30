@@ -9,6 +9,7 @@ from urllib.parse import urlencode,urlsplit
 from hashlib import sha256
 
 import frappe
+from food_order_app import person_names
 from frappe.utils import get_datetime, now_datetime
 
 from food_order_app.conference import access
@@ -186,10 +187,13 @@ def _meal_plan(row,now,profile,link,conf):
 def _intent(ref,row,profile,parent,conf,now):
     """Safe current intended content, not an inferred send or historical body."""
     is_event=ref[0]==a.NOTICE
-    person_name=(profile.get("real_name") or profile.get("full_name")) if profile else None
+    # Human-readable evaluation witness only; never change _event_plan /
+    # _meal_plan steps, provider target, retry fingerprint or old log rows.
+    person_name=person_names.value(profile) if profile else None
     if row.invitation:
-        snapshot_name=frappe.db.get_value(a.GUEST if is_event else native.INVITE,row.invitation,"guest_name")
-        person_name=snapshot_name or person_name
+        snapshot=frappe.db.get_value(a.GUEST if is_event else native.INVITE,row.invitation,
+                                     ("guest_name","guest_name_source"),as_dict=True)
+        person_name=person_names.snapshot(snapshot,profile)["display_name"]
     context={"event":parent.name if is_event else parent.event,"event_meal":None if is_event else parent.name,
         "notice_type":"Event" if is_event else "Meal","notice_id":row.name,"notice_key":row.notice_key,
         "recipient_zalo":row.recipient_zalo,"recipient_name":person_name or "Người nhận",

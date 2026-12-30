@@ -1,6 +1,7 @@
 from datetime import datetime, time
 
 import frappe
+from food_order_app import person_names
 from frappe.utils import flt, getdate, now
 
 from food_order_app.lunch_extensions.orders import get_effective_order_pay
@@ -178,6 +179,8 @@ def admin_search_lunch_users(search_text=None):
         params,
         as_dict=True,
     )
+    for row in users:
+        row.update(person_names.fields(row))
     return {"success": True, "data": users}
 
 
@@ -206,7 +209,7 @@ def admin_create_lunch_order(session, menu_item, zalo_user):
         user = frappe.db.get_value(
             "Zalo User Map",
             zalo_user,
-            ["name", "full_name", "is_active"],
+            ["name", "full_name", "real_name", "is_active"],
             as_dict=True,
         )
         if not user:
@@ -237,12 +240,12 @@ def admin_create_lunch_order(session, menu_item, zalo_user):
         )
         return {
             "success": True,
-            "message": f"Đã thêm đăng ký cho {user.full_name}.",
+            "message": f"Đã thêm đăng ký cho {person_names.value(user)}.",
             "lunch_order": order_doc.name,
             "transaction": transaction.name,
             "amount": float(price),
             "wallet_balance": float(wallet_balance or 0),
-            "full_name": user.full_name,
+            "full_name": user.full_name,**person_names.fields(user),
         }
     except Exception:
         frappe.db.rollback(save_point=savepoint)
@@ -313,6 +316,7 @@ def admin_get_active_orders_by_date(order_date):
         as_dict=True,
     )
     for order in orders:
+        order.update(person_names.fields(order))
         order.payment_is_resolvable = (
             int(order.payment_transaction_count or 0) == 1 and float(order.paid_amount or 0) > 0
         )
@@ -367,7 +371,8 @@ def admin_cancel_lunch_order(lunch_order):
         )
         refund_transaction.insert(ignore_permissions=True)
         wallet_balance = frappe.db.get_value("Lunch Wallet", {"zalo_user": order.zalo_user}, "balance")
-        user_full_name = frappe.db.get_value("Zalo User Map", order.zalo_user, "full_name")
+        person = frappe.db.get_value("Zalo User Map", order.zalo_user, ("full_name","real_name"),as_dict=True)
+        user_full_name=person_names.get(person,"full_name")
 
         logger.info(
             "ADMIN_CANCEL_LUNCH_ORDER admin=%s zalo_user=%s lunch_order=%s session=%s menu_item=%s amount=%s pay_transaction=%s refund_transaction=%s",
@@ -382,12 +387,12 @@ def admin_cancel_lunch_order(lunch_order):
         )
         return {
             "success": True,
-            "message": f"Đã hủy đăng ký của {user_full_name}.",
+            "message": f"Đã hủy đăng ký của {person_names.value(person)}.",
             "lunch_order": order.name,
             "transaction": refund_transaction.name,
             "refund_amount": refund_amount,
             "wallet_balance": float(wallet_balance or 0),
-            "full_name": user_full_name,
+            "full_name": user_full_name,**person_names.fields(person),
         }
     except Exception:
         frappe.db.rollback(save_point=savepoint)

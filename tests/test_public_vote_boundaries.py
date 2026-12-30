@@ -15,6 +15,8 @@ def function(relative, name, context):
     tree = ast.parse((ROOT / relative).read_text(encoding="utf-8-sig"))
     node = next(item for item in tree.body if isinstance(item, ast.FunctionDef) and item.name == name)
     node.decorator_list = []
+    from food_order_app import person_names
+    context.setdefault("person_names",person_names)
     exec(compile(ast.Module(body=[node], type_ignores=[]), relative, "exec"), context)
     return context[name]
 

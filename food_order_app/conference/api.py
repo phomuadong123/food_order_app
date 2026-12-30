@@ -7,6 +7,7 @@ import frappe
 from frappe.utils import get_datetime, now_datetime
 
 from food_order_app.conference import access, notifications
+from food_order_app import person_names
 from food_order_app.lunch_extensions.vote_auth import require_vote_csrf
 from food_order_app.vptutq_events import linked_scope
 from food_order_app.vptutq_events import domain as paging_rules
@@ -35,7 +36,7 @@ CATALOGS = {
 }
 CONFERENCE_FIELDS = ("conference_code", "conference_name", "organizer", "description", "starts_on",
                      "ends_on", "venue", "registration_starts_on", "deadline", "coordinator", "contact", "message", "notes")
-INVITE_FIELDS = ("name", "guest", "zalo_user", "guest_name", "position", "agency_name", "agency", "delivery",
+INVITE_FIELDS = ("name", "guest", "zalo_user", "guest_name", "guest_name_source", "position", "agency_name", "agency", "delivery",
                  "answers", "responded_on", "response_source", "response_note")
 INVITABLE = (DRAFT, SCHEDULED, OPEN)
 
@@ -58,9 +59,39 @@ def _data(value, default):
     return json.loads(value) if value else default
 
 
+def _actor_info(raw, witness=None):
+    info=person_names.recorded_actor(raw,witness)
+    if info is not None:return info
+    label=frappe.db.get_value("User",raw,"full_name") if raw and raw!="Guest" else None
+    return person_names.native_actor(raw,label)
+
+
+def _actor_witness(raw):
+    # All actor strings are built server-side, never from form payload.
+    if raw==AUTO_ACTOR:return "automatic"
+    if isinstance(raw,str) and raw.startswith("Zalo: "):
+        label,sep,ref=raw[6:].rpartition(" (")
+        if sep and ref.endswith(")"):
+            user=access.profile(ref[:-1])
+            info=person_names.actor(user)
+            if label==info["actor_name"] and info["actor_name_source"] in ("real","zalo"):
+                return info["actor_name_source"]
+    return None
+
+
 def _event(conf, action, details, invite=None, *, actor=None, **values):
+    actual=actor if actor is not None else access.actor()
+    witness=_actor_witness(actual)
+    if witness:details=dict(details,_actor_name_source=witness)
+    # Record a source witness only when the outgoing presentation matches
+    # the exact authorized invitation or the explicitly linked recipient.
+    if details.get("recipient"):
+        record=frappe.db.get_value(INVITE,invite,("guest_name","guest_name_source"),as_dict=True) if invite else None
+        info=person_names.snapshot(record) if record else person_names.fields(access.profile(values.get("recipient_zalo_user")))
+        if details["recipient"]==info["display_name"]:
+            details=dict(details,_recipient_name_source=info["name_source"])
     return _insert(EVENT, conference=conf.name, invitation=invite, action=action,
-                   actor=actor if actor is not None else access.actor(), details=frappe.as_json(details), **values)
+                   actor=actual, details=frappe.as_json(details), **values)
 
 
 def _conference(name, lock=False):
@@ -97,21 +128,24 @@ def _response_history(conf, invitation):
     rows = frappe.get_all(EVENT, filters={"conference": conf.name, "invitation": invitation,
                                          "action": "Ghi nhận phản hồi"},
                           fields=("actor", "creation", "details"), order_by="creation desc, name")
-    return [dict(creation=row.creation, actor=_display_actor(row.actor),
-                 **{key: value for key, value in _data(row.details, {}).items()
-                    if key in ("before", "after", "source", "note")}) for row in rows]
+    items=[]
+    for row in rows:
+        data=_data(row.details,{})
+        info=_actor_info(row.actor,data.get("_actor_name_source"))
+        items.append(dict(creation=row.creation,actor=info["actor_name"],**info,
+               **{key:value for key,value in data.items() if key in ("before","after","source","note")}))
+    return items
 
 
 def _display_actor(actor):
-    if actor == AUTO_ACTOR:
-        return AUTO_ACTOR
-    if actor and actor.startswith("Zalo: "):
-        return actor.removeprefix("Zalo: ").rsplit(" (", 1)[0]
-    return (frappe.db.get_value("User", actor, "full_name") or "Quản trị") if actor else "—"
+    return _actor_info(actor)["actor_name"]
 
 
 def _public_event(event):
     data = _data(event.details, {})
+    info=_actor_info(event.actor,data.pop("_actor_name_source",None))
+    guest_source=data.pop("_guest_name_source",None)
+    recipient_source=data.pop("_recipient_name_source",None)
     if data.get("transport"):
         safe = {key: data.get(key) for key in ("recipient", "transport", "kind")}
         from food_order_app import secure_oa
@@ -125,7 +159,15 @@ def _public_event(event):
         data = {key: data[key] for key in ("summary", "note", "deadline") if key in data}
     elif event.action == "Điều chỉnh danh sách đã chốt":
         data = {key: data[key] for key in ("guest_name", "note", "source", "before", "after", "revision") if key in data}
-    return dict(event, actor=_display_actor(event.actor), details=data)
+    if "guest_name" in data:
+        data.update(person_names.recorded(data["guest_name"],guest_source))
+    if "recipient" in data:
+        if recipient_source in ("real","zalo","historical","unknown"):
+            data.update(recipient_display_name=data["recipient"],recipient_name_source=recipient_source)
+        else:
+            recorded=person_names.recorded(data["recipient"])
+            data.update(recipient_display_name=recorded["display_name"],recipient_name_source=recorded["name_source"])
+    return dict(event, actor=info["actor_name"], details=data, **info)
 
 
 def _invites(conf, lock=False):
@@ -174,7 +216,33 @@ def catalog(kind):
     access.check_management("office")
     _check(kind in CATALOGS, "Danh mục không hợp lệ.")
     table, fields = CATALOGS[kind]
-    return frappe.get_all(table, fields=("name", *fields), order_by=f"{fields[1]} asc")
+    rows=frappe.get_all(table,fields=("name",*fields),order_by=f"{fields[1]} asc")
+    if kind!="guest":return rows
+    # Preserve manually entered catalog names and only prefer a current
+    # administrative name from an EXACT existing, verified link.
+    keys=sorted({r.zalo_user for r in rows if r.zalo_user and r.zalo_verified==1 and r.zalo_id})
+    linked={}
+    for offset in range(0,len(keys),200):
+        linked.update({u.name:u for u in frappe.get_all(access.MAP,
+            filters={"name":["in",keys[offset:offset+200]]},fields=("name","zalo_id","real_name","full_name"))})
+    result=[]
+    for row in rows:
+        current=linked.get(row.zalo_user) if row.zalo_verified==1 else None
+        if current is not None and (not row.zalo_id or row.zalo_id!=current.zalo_id):
+            current=None
+        frozen=person_names.recorded(row.full_name,"real")
+        # Manually entered catalog names are already business names.
+        info=person_names.fields(current) if current is not None else None
+        if info and info["name_source"]=="real":
+            preferred={"display_name":info["display_name"],"name_source":"real"}
+        elif frozen["name_source"]!="unknown":
+            preferred=frozen
+        else:
+            preferred=info or frozen
+        result.append(frappe._dict(dict(row,**preferred,recorded_name=frozen["display_name"],
+            recorded_name_if_different=frozen["display_name"] if frozen["name_source"]!="unknown"
+                and frozen["display_name"]!=preferred["display_name"] else "")))
+    return result
 
 
 def _save_catalog(kind, values, name=None):
@@ -315,6 +383,28 @@ def detail(name):
 def _detail(conf, office):
     meals = _meals(conf)
     invites = [dict(row, answers=_data(row.answers, {})) for row in _invites(conf)]
+    # Roster is current, in an already-authorized conference. Resolve the
+    # exact map only for the scoped rows; immutable closure remains recorded.
+    maps={}
+    closure=_data(conf.closure,{})
+    frozen_rows=closure.get("invites",[]) if isinstance(closure,dict) else []
+    if not isinstance(frozen_rows,list):frozen_rows=[]
+    keys=tuple(dict.fromkeys(i.get("zalo_user") for i in [*invites,*frozen_rows] if isinstance(i,dict) and i.get("zalo_user")))
+    # Avoid an N+1 query when a large conference roster is opened.
+    for start in range(0,len(keys),250):
+        rows=frappe.get_all(access.MAP,filters={"name":["in",keys[start:start+250]]},
+                            fields=("name","real_name","full_name"),limit_page_length=250)
+        maps.update({row.name:row for row in rows})
+    for invite in invites:
+        invite.update(person_names.snapshot(invite,maps.get(invite.get("zalo_user"))))
+    if isinstance(closure,dict):
+        closure=dict(closure)
+        if "closed_by" in closure:
+            closure["closed_by"]=_actor_info(closure["closed_by"],closure.pop("_closed_by_name_source",None))["actor_name"]
+        if "adjusted_by" in closure:
+            closure["adjusted_by"]=_actor_info(closure["adjusted_by"],closure.pop("_adjusted_by_name_source",None))["actor_name"]
+        if isinstance(closure.get("invites"),list):
+            closure["invites"]=[dict(row,**person_names.snapshot(row,maps.get(row.get("zalo_user")))) for row in closure["invites"]]
     events = frappe.get_all(EVENT, filters={"conference": conf.name},
                             fields=("action", "actor", "creation", "details", "invitation"),
                             order_by="creation desc, name") if office else []
@@ -322,7 +412,7 @@ def _detail(conf, office):
                 status=_state(conf), invites=invites, meals=meals, summary=_summary(meals, invites),
                 events=[_public_event(event) for event in events],
                 can_notify=bool(office and notifications.transport_mode()),
-                closure=_data(conf.closure, {}), service=_data(conf.service, {}),
+                closure=closure, service=_data(conf.service, {}),
                 can_adjust_closed=bool(office and _can_adjust_closed(conf)),
                 tracking_url=access.auth_path(conf.name))
 
@@ -395,16 +485,18 @@ def _add_guests(conf, names, *, actor=None, guest_snapshots=None):
             _require(allowed_presentation_guest(user))
         key = sha256(f"{conf.name}:zalo:{user.name}".encode()).hexdigest()
         if guest_snapshots is None:
-            guest_name, position, agency_name = access.name_of(user), user.official_name, user.department
+            name_snapshot=person_names.snapshot_values(person_names.fields(user))
+            position,agency_name=user.official_name,user.department
         else:
             snapshot = guest_snapshots.get(user.name)
             _check(snapshot, "Khách mời không thuộc danh sách sự kiện.")
-            guest_name, position = snapshot.guest_name, snapshot.position
+            name_snapshot={"guest_name":snapshot.guest_name,"guest_name_source":person_names.get(snapshot,"guest_name_source")}
+            position = snapshot.position
             agency_name = snapshot.organization or snapshot.department
         invite = _insert(INVITE, conference=conf.name, zalo_user=user.name, invitation_key=key,
-                guest_name=guest_name, position=position, agency_name=agency_name,
+                **name_snapshot, position=position, agency_name=agency_name,
                 delivery="Chưa gửi")
-        _event(conf, "Thêm khách mời", dict(guest_name=invite.guest_name), invite.name, actor=actor)
+        _event(conf, "Thêm khách mời", dict(guest_name=invite.guest_name,_guest_name_source=person_names.get(invite,"guest_name_source")), invite.name, actor=actor)
         added += 1
     return added
 
@@ -424,7 +516,7 @@ def zalo_users():
     else:
         users = frappe.get_all(access.MAP, fields=access.PROFILE, or_filters={"is_active": 1, "oa_follower": 1},
                                order_by="real_name, full_name, name")
-    return [dict(name=user.name, full_name=access.name_of(user), position=user.official_name,
+    return [dict(name=user.name, full_name=access.name_of(user),**person_names.fields(user), position=user.official_name,
                  agency_name=user.department) for user in users if access.eligible(user) and visible_guest(user)
             and (not frappe.flags.vptutq_presentation or allowed_presentation_guest(user))]
 
@@ -454,7 +546,7 @@ def remove_guest(conference, invitation):
                                                "action": "Thêm khách mời"}, pluck="name")
     for event in additions:
         frappe.db.set_value(EVENT, event, "invitation", None, update_modified=False)
-    _event(conf, "Xóa khỏi danh sách mời", dict(guest_name=invite.guest_name))
+    _event(conf, "Xóa khỏi danh sách mời", dict(guest_name=invite.guest_name,_guest_name_source=person_names.get(invite,"guest_name_source")))
     frappe.delete_doc(INVITE, invite.name, ignore_permissions=True)
 
 
@@ -480,9 +572,9 @@ def preview(conference, invitation):
     linked_scope.require(user, conference, "read")
     conf = _conference(conference)
     row = frappe.db.get_value(INVITE, {"name": invitation, "conference": conf.name},
-                              ("guest_name",), as_dict=True)
+                              ("guest_name","guest_name_source"), as_dict=True)
     _check(row, "Không tìm thấy khách mời trong hội nghị.")
-    return _message(conf, row.guest_name)
+    return _message(conf, person_names.snapshot(row)["display_name"])
 
 
 @frappe.whitelist(allow_guest=True, methods=["POST"])
@@ -519,8 +611,8 @@ def send(conference, invitations=None, mode="all", expected_count=None):
     for row in recipients:
         invite = _invitation(conf, row.name)
         status = notifications.dispatch(
-            conf, access.profile(invite.zalo_user), invite.guest_name,
-            lambda link: _message(conf, invite.guest_name, link), invite.name, kind=mode, transport=transport,
+            conf, access.profile(invite.zalo_user), person_names.snapshot(invite)["display_name"],
+            lambda link: _message(conf, person_names.snapshot(invite)["display_name"], link), invite.name, kind=mode, transport=transport,
         )
         invite.db_set("delivery", status)
         counts[status] += 1
@@ -567,7 +659,7 @@ def _save_answers(conf, invite, answers, source, note="", *, replace_answers=Fal
     if before == answers:
         return False
     _event(conf, "Ghi nhận phản hồi", dict(before=before, after=answers,
-                                          source=source, note=note, guest_name=invite.guest_name,
+                                          source=source, note=note, guest_name=invite.guest_name,_guest_name_source=person_names.get(invite,"guest_name_source"),
                                           meals=_meals(conf)), invite.name)
     invite.update(dict(answers=frappe.as_json(answers), responded_on=now_datetime(),
                        response_source=source, response_note=note))
@@ -673,6 +765,8 @@ def _finalize_locked(conf, status, *, automatic=False, accept_pending=False, zal
     conf.closed_on = now_datetime()
     note = "Tự động chốt khi hết hạn đăng ký." if automatic else note
     snapshot.update(closed_by=actor, closed_on=conf.closed_on, deadline=conf.deadline, revision=1)
+    witness=_actor_witness(actor)
+    if witness:snapshot["_closed_by_name_source"]=witness
     if automatic:
         snapshot["note"] = note
     conf.closure = frappe.as_json(snapshot)
@@ -710,11 +804,14 @@ def _record_response(conference, invitation, answers, source, note):
         previous = _data(conf.closure, {})
         latest = dict(previous, **_snapshot(conf))
         revision = int(previous.get("revision") or 1) + 1
-        latest.update(revision=revision, adjusted_by=access.actor(), adjusted_on=now_datetime())
+        actor=access.actor()
+        latest.update(revision=revision, adjusted_by=actor, adjusted_on=now_datetime())
+        witness=_actor_witness(actor)
+        if witness:latest["_adjusted_by_name_source"]=witness
         conf.closure = frappe.as_json(latest)
         conf.save(ignore_permissions=True)
         _event(conf, "Điều chỉnh danh sách đã chốt", dict(
-            guest_name=invite.guest_name, source=source, note=note.strip(),
+            guest_name=invite.guest_name,_guest_name_source=person_names.get(invite,"guest_name_source"), source=source, note=note.strip(),
             before=previous["summary"], after=latest["summary"], revision=revision,
             snapshot=latest), invite.name)
 

@@ -17,6 +17,8 @@ def functions(relative, names, context):
         raise AssertionError("Release functions missing")
     for node in nodes:
         node.decorator_list = []
+    from food_order_app import person_names
+    context.setdefault("person_names",person_names)
     exec(compile(ast.Module(body=nodes, type_ignores=[]), relative, "exec"), context)
     return context
 

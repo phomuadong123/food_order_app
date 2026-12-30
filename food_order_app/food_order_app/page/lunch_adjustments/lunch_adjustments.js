@@ -6,6 +6,18 @@ frappe.pages["lunch-adjustments"].on_page_load = function (wrapper) {
 	});
 	const $content = $(wrapper).find(".layout-main-section");
 	const escape = (value) => frappe.utils.escape_html(String(value ?? ""));
+	const personName = (row) => {
+		const clean = (value) => typeof value === "string" ? value.trim() : "";
+		const known = clean(row?.display_name);
+		const source = clean(row?.name_source);
+		if (source === "unknown") return "Chưa có họ tên";
+		if (known) return source === "zalo" && !known.startsWith("Tên Zalo: ") ? "Tên Zalo: " + known : known;
+		const real = clean(row?.real_name);
+		if (real) return real;
+		const zalo = clean(row?.zalo_name) || clean(row?.full_name);
+		return zalo && !["Không rõ", "Chưa có họ tên"].includes(zalo) ? "Tên Zalo: " + zalo : "Chưa có họ tên";
+	};
+	const rowsOf = (value) => Array.isArray(value) ? value : Array.isArray(value?.data) ? value.data : [];
 	const idempotencyKey = () => {
 		if (window.crypto && window.crypto.randomUUID) return `desk-${window.crypto.randomUUID()}`;
 		return `desk-${Date.now()}-${Math.random().toString(36).slice(2)}-fallback`;
@@ -74,12 +86,13 @@ frappe.pages["lunch-adjustments"].on_page_load = function (wrapper) {
 		"food_order_app.lunch_extensions.requests.admin_list_pending_adjustment_requests",
 		{ limit: 100 },
 		(rows) => {
-			if (!(rows || []).length) {
+			const items = rowsOf(rows);
+			if (!items.length) {
 				$content.find(".js-pending").html(`<p class="text-muted">${__("No pending requests")}</p>`);
 				return;
 			}
-			const table = (rows || []).map((row) => {
-				const user = row.full_name || row.real_name || row.target_zalo_user;
+			const table = items.map((row) => {
+				const user = personName(row);
 				const detail = row.request_type === "Supplement"
 					? `${row.menu_item_name || row.menu_item || ""} × ${row.quantity}`
 					: (row.selected_orders || __("No selected order"));
@@ -106,8 +119,8 @@ frappe.pages["lunch-adjustments"].on_page_load = function (wrapper) {
 		"food_order_app.lunch_extensions.admin.admin_search_users",
 		{ search_text: $content.find(".js-user-search").val() },
 		(rows) => {
-			$content.find(".js-user").html([`<option value="">${escape(__("Select user"))}</option>`].concat((rows || []).map((row) =>
-				`<option value="${escape(row.name)}">${escape(`${row.full_name || row.real_name || row.name} · balance ${row.wallet_balance || 0}`)}</option>`
+			$content.find(".js-user").html([`<option value="">${escape(__("Select user"))}</option>`].concat(rowsOf(rows).map((row) =>
+				`<option value="${escape(row.name)}">${escape(`${personName(row)} · balance ${row.wallet_balance || 0}`)}</option>`
 			)).join(""));
 		}
 	);

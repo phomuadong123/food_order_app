@@ -71,6 +71,8 @@ class Harness:
             "access":types.SimpleNamespace(auth_path=lambda c:"/auth?conference="+c),"native":types.SimpleNamespace(),
             "Step":engine.Step,"Plan":engine.Plan,"Claim":engine.Claim,"Outcome":Outcome,"ACK":ACK,"REJECTED":REJECTED,
             "UNCERTAIN":UNCERTAIN,"confirm_message":confirm_message,"command_text":command_text,"sha256":sha256,"json":json,"timedelta":timedelta}
+        from food_order_app import person_names
+        ns["person_names"]=person_names
         exec(compile(ast.Module(body=nodes,type_ignores=[]),str(ROOT/"event_notifications.py"),"exec"),ns)
         self.store=ns["FrappeNoticeStore"](account_key=ACCOUNT)
         self.store._lock_context=lambda ref:(self.row,self.profile,self.parent,None)
@@ -82,7 +84,7 @@ class Harness:
             if not found:return None
             return found[0].get(fields) if isinstance(fields,str) else Row({k:found[0].get(k) for k in fields})
         if tab=="VPTUTQ Event Guest":
-            if fields=="guest_name":return "Đại biểu Một"
+            if fields==("guest_name","guest_name_source"):return Row(guest_name="Đại biểu Một",guest_name_source=None)
             if fields=="name":return "I1"
         if tab=="File":return Row({k:self.file.get(k) for k in fields})
         raise AssertionError("unexpected fake read")

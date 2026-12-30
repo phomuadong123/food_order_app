@@ -70,7 +70,7 @@ class PaymentHistoryRangeTests(TestCase):
         self.assertTrue(result["success"])
         self.assertEqual([r.name for r in result["data"]],names)
         self.assertEqual(result["wallet_balance"],123456.0)
-        self.assertEqual(result["user_info"],{"full_name":"Synthetic User"})
+        self.assertEqual(result["user_info"],{"full_name":"Synthetic User","real_name":"","zalo_name":"Synthetic User","display_name":"Tên Zalo: Synthetic User","name_source":"zalo"})
         self.frappe.db.get_value.assert_called_with("Lunch Wallet",{"zalo_user":"self"},"balance")
         self.lookup.assert_called_with("signed-self")
         self.profile.assert_called_with("payment",None,methods=("GET",),allow_inactive=False)

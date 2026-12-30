@@ -35,7 +35,7 @@ def render(app, enabled, container):
     env = Environment(loader=DictLoader({"vote.html":(app/"www/vote.html").read_text(encoding="utf-8"),
                                           "templates/web.html":parent}))
     html = env.get_template("vote.html").render(
-        vptutq_brand=lambda:{"unit":"Văn phòng Tỉnh uỷ","title":"Hệ thống quản lý Bếp ăn",
+        vptutq_brand=lambda:{"unit":"Văn phòng Tỉnh uỷ","title":"Hệ thống quản lý hội nghị",
                               "short":"Đặt cơm hằng ngày","logo":"","copyright_lines":[]},
         frappe=SimpleNamespace(utils=SimpleNamespace(generate_hash=lambda _:"fixture")),
         verified_web=True,presentation=True,presentation_name="Người sử dụng",

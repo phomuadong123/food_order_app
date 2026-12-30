@@ -8,6 +8,7 @@ import json
 import re
 
 import frappe
+from food_order_app import person_names
 from frappe.utils import cint, format_datetime, now
 
 from food_order_app.lunch_extensions.audit import write_audit
@@ -635,12 +636,8 @@ def get_my_adjustment_requests(limit=50, session=None, request_type=None, page=N
             session.date AS meal_date, session.session_name,
             menu.item_name AS menu_item_name,
             EXISTS(SELECT 1 FROM `tabLunch Adjustment Undo` reversal WHERE reversal.adjustment_request = request.name) AS has_undo,
-            COALESCE(
-                NULLIF(processor_zalo.full_name, ''),
-                NULLIF(processor_zalo.real_name, ''),
-                processor.full_name,
-                processor.name
-            ) AS processor_name
+            CASE WHEN request.processed_at IS NULL THEN NULL ELSE {processor_name_sql} END AS processor_name,
+            {processor_source_sql} AS processor_name_source
         FROM `tabLunch Adjustment Request` request
         LEFT JOIN `tabLunch Session` session ON session.name = request.session
         LEFT JOIN `tabLunch Menu Item` menu ON menu.name = request.menu_item
@@ -648,7 +645,8 @@ def get_my_adjustment_requests(limit=50, session=None, request_type=None, page=N
         LEFT JOIN `tabZalo User Map` processor_zalo ON processor_zalo.name = request.processed_zalo_user
         WHERE {where}
         ORDER BY request.requested_at DESC, request.name DESC
-        """.format(where=where) + page_clause,
+        """.format(where=where,processor_name_sql=person_names.sql_actor("processor_zalo","processor","request.processed_zalo_user"),
+                   processor_source_sql=person_names.sql_actor_source("processor_zalo","processor","request.processed_zalo_user")) + page_clause,
         row_values,
         as_dict=True,
     )
@@ -690,6 +688,7 @@ def get_my_adjustment_requests(limit=50, session=None, request_type=None, page=N
                 "requested_at": format_datetime(row.requested_at, "dd/MM/yyyy HH:mm") if row.requested_at else "",
                 "reason": row.reason or "",
                 "processor_name": row.processor_name or "",
+                "processor_name_source":person_names.get(row,"processor_name_source","unknown"),
                 "processed_at": format_datetime(row.processed_at, "dd/MM/yyyy HH:mm") if row.processed_at else "",
                 "rejection_reason": row.rejection_reason or "",
                 "result_summary": summary,
@@ -983,6 +982,8 @@ def admin_list_pending_adjustment_requests(session=None, limit=100, request_type
         query_values,
         as_dict=True,
     )
+    for row in rows:
+        row.update(person_names.fields(row))
     if not paginated:
         return rows
     summary_where = ["request.source = 'User Request'", "request.status = 'Pending'"]
@@ -1066,7 +1067,7 @@ def admin_get_adjustment_history(
         request_offset = audit_offset = 0
 
     requests = frappe.db.sql(
-        """
+        f"""
         WITH decisions AS (
             SELECT r.name, r.status, r.processed_by, r.processed_zalo_user, r.processed_at,
                    r.rejection_reason, r.operation_result, reversal.name AS undo_name
@@ -1096,12 +1097,8 @@ def admin_get_adjustment_history(
             meal_session.date AS meal_date, meal_session.session_name,
             user_map.full_name,
             user_map.real_name,
-            COALESCE(
-                NULLIF(processor_zalo.full_name, ''),
-                NULLIF(processor_zalo.real_name, ''),
-                processor.full_name,
-                processor.name
-            ) AS processor_name,
+            {person_names.sql_actor("processor_zalo","processor","decision.processed_zalo_user")} AS processor_name,
+            {person_names.sql_actor_source("processor_zalo","processor","decision.processed_zalo_user")} AS processor_name_source,
             menu.item_name AS menu_item_name,
             GROUP_CONCAT(request_order.lunch_order ORDER BY request_order.idx SEPARATOR ',')
                 AS selected_orders
@@ -1130,7 +1127,7 @@ def admin_get_adjustment_history(
         as_dict=True,
     )
     audit = frappe.db.sql(
-        """
+        f"""
         SELECT
             audit.name,
             audit.action,
@@ -1141,16 +1138,13 @@ def admin_get_adjustment_history(
             audit.lunch_order,
             audit.transaction,
             audit.occurred_at,
+            CASE WHEN JSON_VALID(audit.details) THEN JSON_EXTRACT(audit.details,'$._actor') ELSE NULL END AS actor_witness,
             CASE WHEN audit.action = 'Adjustment Undone'
                  THEN JSON_UNQUOTE(JSON_EXTRACT(audit.details, '$.reason')) ELSE NULL END AS reason,
             user_map.full_name,
             user_map.real_name,
-            COALESCE(
-                NULLIF(actor_zalo.full_name, ''),
-                NULLIF(actor_zalo.real_name, ''),
-                actor_user.full_name,
-                actor_user.name
-            ) AS actor_name
+            {person_names.sql_actor("actor_zalo","actor_user","audit.actor_zalo_user")} AS actor_name,
+            {person_names.sql_actor_source("actor_zalo","actor_user","audit.actor_zalo_user")} AS actor_name_source
         FROM `tabLunch Adjustment Audit Log` audit
         LEFT JOIN `tabZalo User Map` user_map ON user_map.name = audit.target_zalo_user
         LEFT JOIN `tabZalo User Map` actor_zalo ON actor_zalo.name = audit.actor_zalo_user
@@ -1162,7 +1156,13 @@ def admin_get_adjustment_history(
         (session, audit_limit, audit_offset),
         as_dict=True,
     )
+    for row in audit:
+        row.update(person_names.fields(row))
+        row.update(person_names.audit_name(row.pop("actor_witness",None),linked=bool(row.get("actor_zalo_user")),
+                                          current_name=row.get("actor_name"),current_source=row.get("actor_name_source")))
+        row.pop("actor",None);row.pop("actor_zalo_user",None)
     for row in requests:
+        row.update(person_names.fields(row))
         row.undo_action = describe_history_action(manager, row)
         row.financial_summary = _history_financial_summary(row.operation_result, row.request_type)
         # ``operation_result`` also contains transaction/order identifiers and
@@ -1170,6 +1170,7 @@ def admin_get_adjustment_history(
         # manager history and must remain server-side.
         row.pop("operation_result", None)
         row.pop("target_zalo_user", None)
+        row.pop("processed_by",None);row.pop("processed_zalo_user",None)
     response = {"success": True, "requests": requests, "audit": audit}
     if paginated:
         response["request_pagination"] = request_pager

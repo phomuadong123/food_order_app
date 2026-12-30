@@ -105,7 +105,7 @@ class DashboardBoundaryTests(TestCase):
                                      "session": {"name": "id", "date": date(2026, 12, 24)}, "can_invites":True,
                                      "invites": [{"name": "invite", "deadline": datetime(2026, 12, 25, 10)}]})
         funcs = functions("www/trang_chu.py", {"get_context", "_date_label"},
-                          {"frappe":NS(local=NS(request=None)),"access": NS(no_store=no_store, mark_native_handoff_document=mark), "brand": lambda: {"title": "Bếp ăn"},
+                          {"frappe":NS(local=NS(request=None)),"access": NS(no_store=no_store, mark_native_handoff_document=mark), "brand": lambda: {"title": "Hệ thống quản lý hội nghị"},
                            "page_context": backend, "getdate": lambda value: value,
                            "get_datetime": lambda value: value})
         context = NS()
@@ -114,6 +114,7 @@ class DashboardBoundaryTests(TestCase):
         backend.assert_called_once_with()
         self.assertEqual(context.no_cache, 1)
         self.assertEqual(context.person, "Nguyễn An")
+        self.assertEqual(context.title,"Trang chủ | Hệ thống quản lý hội nghị")
         self.assertTrue(context.native_handoff_document)
         mark.assert_called_once_with()
         self.assertEqual(context.dashboard["session"]["date_label"], "24/12/2026")
@@ -144,7 +145,7 @@ class DashboardBoundaryTests(TestCase):
         backend=Mock(return_value={"authenticated":False,"login_available":True})
         funcs=functions("www/trang_chu.py",{"get_context","_date_label"},
             {"frappe":NS(local=NS(request=request),flags=flags,Redirect=Redirect),"dashboard_auth":auth,
-             "access":NS(no_store=Mock(),mark_native_handoff_document=Mock()),"brand":lambda:{},
+             "access":NS(no_store=Mock(),mark_native_handoff_document=Mock()),"brand":lambda:{"title":"Hệ thống quản lý hội nghị"},
              "page_context":backend,"getdate":lambda x:x,"get_datetime":lambda x:x})
         with self.assertRaises(Redirect) as raised:funcs["get_context"](NS())
         self.assertEqual(raised.exception.args,(302,))
@@ -157,7 +158,7 @@ class DashboardBoundaryTests(TestCase):
         mark=Mock(return_value=True)
         backend=Mock()
         funcs=functions("www/trang_chu.py",{"get_context","_date_label"},
-              {"frappe":NS(local=NS(request=None)),"access":NS(no_store=Mock(),mark_native_handoff_document=mark),"brand":lambda:{"title":"Bếp ăn"},
+              {"frappe":NS(local=NS(request=None)),"access":NS(no_store=Mock(),mark_native_handoff_document=mark),"brand":lambda:{"title":"Hệ thống quản lý hội nghị"},
                "page_context":backend,"getdate":lambda value:value,"get_datetime":lambda value:value})
         for authenticated,csrf,framework,expected in ((True,"csrf","framework",True),(True,"","framework",False),
                 (True,"csrf","",False),(False,"csrf","framework",False)):
@@ -172,7 +173,7 @@ class DashboardBoundaryTests(TestCase):
         mark=Mock(return_value=True)
         backend=Mock()
         funcs=functions("www/trang_chu.py",{"get_context","_date_label"},
-              {"frappe":NS(local=NS(request=None)),"access":NS(no_store=Mock(),mark_native_handoff_document=mark),"brand":lambda:{"title":"Bếp ăn"},
+              {"frappe":NS(local=NS(request=None)),"access":NS(no_store=Mock(),mark_native_handoff_document=mark),"brand":lambda:{"title":"Hệ thống quản lý hội nghị"},
                "page_context":backend,"getdate":lambda value:value,"get_datetime":lambda value:value})
         invitation=[{"name":"C"}]
         for authenticated,can_manage,can_invites,invites,expected in (

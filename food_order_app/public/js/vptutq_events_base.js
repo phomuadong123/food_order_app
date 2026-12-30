@@ -277,7 +277,7 @@
         "Sắp diễn ra":"Sắp diễn ra","Đang diễn ra":"Đang diễn ra","Đã kết thúc":"Đã kết thúc"};
     function eventState(v, start, end, prominent=false) {
         return window.VPTUTQTimeline?.create({state:v,start,end,prominent}) ||
-            badge(lifecycle[v] || text(v), v==="Ongoing"?"pending":"");
+            badge(lifecycle[v] || "Chưa xác định", ["Ongoing","Đang diễn ra"].includes(v)?"ongoing":["Scheduled","Sắp diễn ra"].includes(v)?"soon":["Upcoming","Chưa diễn ra"].includes(v)?"pending":"");
     }
     function modal(heading,body,footer,options={}) {
         current();

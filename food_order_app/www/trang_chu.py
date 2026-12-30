@@ -33,7 +33,7 @@ def get_context(context):
             frappe.flags.redirect_location=response.location
             raise frappe.Redirect(response.status_code)
     context.brand = brand()
-    context.title = "Trang chủ | Hệ thống quản lý Bếp ăn"
+    context.title = "Trang chủ | " + context.brand["title"]
     context.show_conference_person = False
     context.person = None
 
@@ -57,6 +57,15 @@ def get_context(context):
         if has_access or not model.get("notice"):
             context.show_conference_person = True
             context.person = model.get("person")
+    if model.get("authenticated") and model.get("dashboard_csrf") and model.get("csrf_token"):
+        # Existing page_context already resolved the exact verified principal
+        # and CSRF; no second lookup or grant is needed for this header menu.
+        context.profile_available=True
+        context.profile_role_label=model.get("role")
+        context.profile_dashboard_csrf=model["dashboard_csrf"]
+        context.profile_frappe_csrf=model["csrf_token"]
+        context.person=model.get("person")
+        context.show_conference_person=True
     context.dashboard = model
     # Match the actual native POST forms in this authenticated home model.
     # The logout form is available even when a verified account has no business menu.

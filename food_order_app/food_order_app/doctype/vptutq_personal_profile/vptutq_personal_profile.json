@@ -1,0 +1,67 @@
+{
+ "doctype": "DocType",
+ "name": "VPTUTQ Personal Profile",
+ "module": "Food Order App",
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "field_order": [
+  "zalo_user",
+  "phone",
+  "email",
+  "ethnicity",
+  "gender",
+  "date_of_birth"
+ ],
+ "fields": [
+  {
+   "fieldname": "zalo_user",
+   "label": "Tài khoản liên kết",
+   "fieldtype": "Link",
+   "options": "Zalo User Map",
+   "unique": 1,
+   "reqd": 1,
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "phone",
+   "label": "Số điện thoại liên hệ",
+   "fieldtype": "Data",
+   "no_copy": 1
+  },
+  {
+   "fieldname": "email",
+   "label": "Email liên hệ (không phải tài khoản đăng nhập)",
+   "fieldtype": "Data",
+   "no_copy": 1,
+   "length": 254
+  },
+  {
+   "fieldname": "ethnicity",
+   "label": "Dân tộc",
+   "fieldtype": "Data",
+   "no_copy": 1
+  },
+  {
+   "fieldname": "gender",
+   "label": "Giới tính",
+   "fieldtype": "Data",
+   "no_copy": 1
+  },
+  {
+   "fieldname": "date_of_birth",
+   "label": "Ngày sinh",
+   "fieldtype": "Date",
+   "no_copy": 1
+  }
+ ],
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1
+  }
+ ],
+ "track_changes": 0,
+ "allow_rename": 0,
+ "index_web_pages_for_search": 0
+}

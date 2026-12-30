@@ -1,4 +1,6 @@
 (() => {
+    const displayPersonName = row => row?.display_name || row?.real_name ||
+        (row?.zalo_name ? "Tên Zalo: " + row.zalo_name : row?.full_name ? "Tên ghi nhận trước đây: " + row.full_name : "Chưa có họ tên");
     const method = (name) => `food_order_app.admin_lunch_order.${name}`;
 
     const escapeHtml = (value) => {
@@ -77,8 +79,8 @@
                         const activeLabel = Number(user.is_active) ? __("Đang hoạt động") : __("Chưa kích hoạt");
                         return `
                             <button type="button" class="btn btn-default btn-sm text-left w-100 mb-2" data-user-index="${index}">
-                                <strong>${escapeHtml(user.full_name || user.real_name || user.zalo_id)}</strong>
-                                <div class="text-muted small">${__("Tên thật")}: ${escapeHtml(user.real_name || "-")} · ${__("Phòng ban")}: ${escapeHtml(user.department || "-")}</div>
+                                <strong>${escapeHtml(displayPersonName(user))}</strong>
+                                <div class="text-muted small">${__("Phòng ban")}: ${escapeHtml(user.department || "-")}</div>
                                 <div class="text-muted small">Zalo ID: ${escapeHtml(user.zalo_id || "-")}</div>
                                 <div class="small">${__("Số dư ví")}: ${escapeHtml(formatAmount(user.wallet_balance))} · ${activeLabel}</div>
                             </button>
@@ -91,8 +93,7 @@
                 selectedUser = users[Number($(this).data("user-index"))];
                 dialog.get_field("selected_user_summary").$wrapper.html(`
                     <div class="alert alert-info mb-0">
-                        <strong>${escapeHtml(selectedUser.full_name || "-")}</strong><br>
-                        ${__("Tên thật")}: ${escapeHtml(selectedUser.real_name || "-")}<br>
+                        <strong>${escapeHtml(displayPersonName(selectedUser))}</strong><br>
                         ${__("Phòng ban")}: ${escapeHtml(selectedUser.department || "-")}<br>
                         Zalo ID: ${escapeHtml(selectedUser.zalo_id || "-")}<br>
                         ${__("Số dư ví hiện tại")}: ${escapeHtml(formatAmount(selectedUser.wallet_balance))}<br>
@@ -268,7 +269,7 @@
                 : __("Không xác định — không thể tự động hoàn tiền");
             wrapper.html(`
                 <div class="alert ${selectedOrder.payment_is_resolvable ? "alert-warning" : "alert-danger"} mb-0">
-                    <strong>${escapeHtml(selectedOrder.full_name || "-")}</strong><br>
+                    <strong>${escapeHtml(displayPersonName(selectedOrder))}</strong><br>
                     ${__("Ngày ăn")}: ${escapeHtml(selectedOrder.session_date || "-")}<br>
                     ${__("Buổi ăn")}: ${escapeHtml(selectedOrder.session_name || "-")}<br>
                     ${__("Bữa ăn / Menu")}: ${escapeHtml(selectedOrder.menu_item_name || "-")}<br>
@@ -294,7 +295,7 @@
                             : __("Không xác định");
                         return `
                             <button type="button" class="btn btn-default btn-sm text-left w-100 mb-2" data-order-index="${index}">
-                                <strong>${escapeHtml(order.full_name || order.real_name || order.zalo_id)}</strong>
+                                <strong>${escapeHtml(displayPersonName(order))}</strong>
                                 <div class="text-muted small">${escapeHtml(order.department || "-")} · Zalo ID: ${escapeHtml(order.zalo_id || "-")}</div>
                                 <div class="small">${escapeHtml(order.session_name || "-")} · ${escapeHtml(order.menu_item_name || "-")} · ${__("Đã trừ")}: ${escapeHtml(paidText)}</div>
                                 <div class="text-muted small">Lunch Order ID: ${escapeHtml(order.lunch_order)}</div>
@@ -357,7 +358,7 @@
                 }
 
                 frappe.confirm(
-                    `${__("Bạn có chắc muốn hủy đăng ký của")} ${escapeHtml(selectedOrder.full_name || selectedOrder.zalo_id)}? ${__("Hệ thống sẽ hoàn lại")} ${formatAmount(selectedOrder.paid_amount)}.`,
+                    `${__("Bạn có chắc muốn hủy đăng ký của")} ${escapeHtml(displayPersonName(selectedOrder))}? ${__("Hệ thống sẽ hoàn lại")} ${formatAmount(selectedOrder.paid_amount)}.`,
                     async () => {
                         setPrimaryButtonDisabled(dialog, true);
                         try {

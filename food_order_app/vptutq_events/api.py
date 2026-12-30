@@ -11,6 +11,7 @@ from . import domain as d
 from . import identity
 from . import follower_membership as membership
 from food_order_app.pagination import query_page
+from food_order_app import person_names
 
 MAP = "Zalo User Map"
 PROFILE = "VPTUTQ Guest Profile"
@@ -89,7 +90,8 @@ def sql_page(query, parameters, page, size):
 
 
 _DIRECTORY_COLUMNS = """
-    u.name, COALESCE(NULLIF(u.real_name,''), NULLIF(u.full_name,''), 'Người dùng') AS full_name,
+    u.name, COALESCE(NULLIF(TRIM(u.real_name),''), NULLIF(TRIM(u.full_name),''), 'Người dùng') AS full_name,
+    u.real_name AS mapped_real_name,u.full_name AS mapped_zalo_name,
     COALESCE(p.name,'') AS metadata_id,
     CASE WHEN p.name IS NOT NULL THEN COALESCE(p.position,'') ELSE COALESCE(u.official_name,'') END AS position,
     COALESCE(p.organization,'') AS organization,
@@ -123,7 +125,8 @@ def _directory_observation_join():
 
 
 def _public_person(row):
-    result={"id":row.name,"full_name":row.full_name,"position":row.position or "",
+    info=person_names.fields({"real_name":person_names.get(row,"mapped_real_name"),"full_name":person_names.get(row,"mapped_zalo_name")})
+    result={"id":row.name,"full_name":row.full_name,**info,"position":row.position or "",
             "organization":row.organization or "","department":row.department or "",
             "available":bool(row.available)}
     if getattr(row,"pending_link",False):
@@ -164,7 +167,7 @@ def directory(search="", page=1, page_size=25):
     follower,params=membership.predicate(now=anchor)
     old_follower,old_params=membership.predicate("old",now=anchor)
     rows,pager = sql_page(f"""
-        SELECT name,full_name,position,organization,department,available,pending_link
+        SELECT name,full_name,mapped_real_name,mapped_zalo_name,position,organization,department,available,pending_link
         FROM (
             SELECT {_directory_columns(follower)}, 0 AS pending_link,
                    CASE WHEN o.name IS NULL THEN 0 ELSE 1 END AS append_block,
@@ -174,7 +177,7 @@ def directory(search="", page=1, page_size=25):
             LEFT JOIN `tabVPTUTQ OA Follower` o ON {_directory_observation_join()}
             WHERE ({follower}) AND {_DIRECTORY_FILTER}
             UNION ALL
-            SELECT CONCAT('oa-observed:',s.name),s.display_name,'','','','',
+            SELECT CONCAT('oa-observed:',s.name),s.display_name,NULL,s.display_name,'','','','',
                    0,1,1,s.`sequence`
             FROM `tabVPTUTQ OA Follower` s
             WHERE s.state='Pending' AND COALESCE(s.display_name,'') LIKE %s ESCAPE '!'
@@ -218,14 +221,30 @@ def selection_people():
 @frappe.whitelist(allow_guest=True, methods=["POST"])
 def save_guest_profile():
     user, body = post_payload()
-    checked_keys(body, {"guest_id", "position", "organization", "department"})
+    required={"guest_id", "position", "organization", "department"}
+    if set(body) not in (required,required|{"real_name"}):
+        fail("Thông tin yêu cầu không hợp lệ.")
     guest_id = checked(d.identifier, body["guest_id"])
     _people((guest_id,))
     values = {name: checked(d.text, body[name], maximum=140)
               for name in ("position", "organization", "department")}
     values["updated_by_zalo"] = user.name
-    # Metadata is a separate overlay: never modify inherited Zalo role, map,
-    # OA follower status, wallet, or daily ordering fields here.
+    if "real_name" in body:
+        try:real_name=person_names.validate_real_name(body["real_name"])
+        except ValueError:fail("Họ và tên không hợp lệ.")
+        # Lock and recheck the exact native user. Only this administrative
+        # field is changed; no authority, provider nickname or wallet edits.
+        target=frappe.get_doc(MAP,guest_id,for_update=True)
+        if not membership.follows(target):
+            identity.deny()
+        previous=person_names.clean(target.get("real_name"))
+        if previous!=real_name:
+            frappe.db.set_value(MAP,guest_id,"real_name",real_name)
+            from food_order_app.lunch_extensions.audit import write_audit
+            write_audit(action="Cập nhật họ và tên",outcome="Succeeded",target_zalo_user=guest_id,
+                        actor_zalo_user=user.name,details={"changed_fields":["real_name"],"_actor":person_names.actor(user)})
+    # Position/organization/department remain a separate metadata overlay.
+    # No authority, provider, wallet or daily-ordering fields change.
     name = frappe.db.get_value(PROFILE, {"zalo_user": guest_id}, "name", for_update=True)
     if name:
         row = frappe.get_doc(PROFILE, name, for_update=True)
@@ -253,7 +272,7 @@ def _group_row(group_id, user, *, edit=False, lock=False):
 
 def _public_group(row, user):
     return {"id": row.name, "title": row.group_title, "visibility": row.visibility,
-            "owner_name": row.get("owner_name") or "",
+            "owner_name": row.get("owner_name") or "", "owner_name_source":row.get("owner_name_source") or "unknown",
             "own": row.creator_zalo == user.name,
             "can_edit": d.can_edit_group(user.name, row.creator_zalo, row.archived),
             "revision": int(row.revision),
@@ -270,7 +289,7 @@ def groups(tab="mine", search="", page=1, page_size=25):
     scope = "g.creator_zalo=%s" if tab == "mine" else "g.creator_zalo<>%s AND g.visibility='Shared'"
     rows,pager = sql_page(f"""
         SELECT g.name,g.group_title,g.creator_zalo,g.visibility,g.archived,g.revision,
-               COALESCE(NULLIF(u.real_name,''),NULLIF(u.full_name,''),'Người dùng') AS owner_name,
+               {person_names.sql_display("u")} AS owner_name,{person_names.sql_source("u")} AS owner_name_source,
                (SELECT COUNT(*) FROM `tabVPTUTQ Group Member` m WHERE m.guest_group=g.name) AS member_count
         FROM `tabVPTUTQ Guest Group` g
         LEFT JOIN `tabZalo User Map` u ON u.name=g.creator_zalo
@@ -396,9 +415,9 @@ def create_event():
 
 
 @frappe.whitelist(allow_guest=True, methods=["GET"])
-def list_events(search="", owner="all", page=1, page_size=25):
+def list_events(search="", owner="all", page=1, page_size=25, meal_eligible=0):
     from .event_service import list_events as execute
-    return execute(search, owner, page, page_size)
+    return execute(search, owner, page, page_size, meal_eligible)
 
 
 @frappe.whitelist(allow_guest=True, methods=["GET"])

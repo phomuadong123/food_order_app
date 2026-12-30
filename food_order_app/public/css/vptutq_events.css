@@ -74,3 +74,14 @@
 .vpt-events .ev-table :is(th,td) { padding:10px; }
 .vpt-events .ev-table th { background:#edf3ee; }
 .vpt-events .ev-table:focus-visible { outline:2px solid var(--vpt-brand-deep,#a50010); outline-offset:2px; }
+
+/* The group member list is opened in-place; highlight the selected group. */
+.vpt-events button[aria-controls="vpt-group-members"][aria-pressed="true"] { color:var(--vpt-brand-deep); background:#fce9e7; border-color:#eab8b2; font-weight:700; }
+.vpt-events #vpt-group-members { min-width:0; }
+
+.vpt-events .ev-badge[data-tone="ongoing"]{background:#fef2f2;color:#b91c1c;border:1px solid #fecaca}
+.vpt-events .ev-badge[data-tone="soon"]{background:#ffedd9;color:#8a3908;border:1px solid #edc59d}
+@media(prefers-reduced-motion:no-preference){
+  .vpt-events .ev-badge[data-tone="ongoing"]::before { animation:vpt-fallback-ring 1s cubic-bezier(0,0,.2,1) 2; }
+}
+@keyframes vpt-fallback-ring { from{box-shadow:0 0 0 0 #f8717180} to{box-shadow:0 0 0 5px #f8717100} }

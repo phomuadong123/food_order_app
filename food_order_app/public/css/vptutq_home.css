@@ -7,10 +7,6 @@ body:has(.vpt-home){margin:0}
 .vpt-home-head{display:flex;align-items:flex-end;justify-content:space-between;gap:18px;flex-wrap:wrap;margin-bottom:28px}
 .vpt-home-head h1{font-size:clamp(28px,3.5vw,36px);font-weight:750;margin:0 0 7px;letter-spacing:-.02em}
 .vpt-home-head p{color:var(--vpt-muted);margin:0;font-size:15px;line-height:1.5}
-.vpt-home-account{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:12px}
-.vpt-home-role{display:inline-block;background:#fff7df;color:#6c3514;border:1px solid #f1d183;border-radius:999px;padding:5px 11px;font-size:13px;font-weight:700;line-height:1.5}
-.vpt-home-logout{margin:0;flex:0 0 auto}
-.vpt-home .vpt-main .vpt-home-logout .vpt-link-button{font-size:13px;font-weight:650;border-radius:8px;color:#7f202a;border-color:#d6c0bd;background:#fff;min-height:44px;white-space:nowrap}
 .vpt-home-search{width:min(100%,330px);flex:0 1 330px}
 .vpt-home-search label{font-weight:650;font-size:14px;margin-bottom:5px}
 .vpt-home-search-box{position:relative}

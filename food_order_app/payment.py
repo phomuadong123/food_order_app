@@ -5,7 +5,7 @@ import time
 import frappe
 
 from food_order_app.release_policy import production_origin, strict_web_enabled
-from food_order_app import payment_preview
+from food_order_app import payment_preview, person_names
 from food_order_app.lunch_extensions.orders import _lock_wallets
 import qrcode
 import io
@@ -47,7 +47,7 @@ def _preview_owner(zalo_id):
     # The verified mutation already holds the mapped actor row lock. Keep
     # the lookup current under repeatable-read and serialize same-owner confirms.
     user = frappe.db.get_value("Zalo User Map", {"zalo_id": verified_id},
-                               ["name", "full_name"], as_dict=True, for_update=True)
+                               ["name", "full_name", "real_name"], as_dict=True, for_update=True)
     if not user or not user.name:
         frappe.throw("Không xác định được tài khoản.", frappe.PermissionError)
     return user
@@ -212,7 +212,7 @@ def _confirm_payment_preview(amount, zalo_id, preview_token):
             from food_order_app.secure_oa_payment import queue_review
             queue_review(payment.name)
         else:
-            _enqueue_payment_review(user.full_name, quote["amount"])
+            _enqueue_payment_review(person_names.value(user), quote["amount"])
         return {"success": True, "payment_request":payment.name, "status":"Pending",
                 "amount":quote["amount"], "reference":quote["reference"], "replayed":False}
     except frappe.PermissionError:
@@ -244,7 +244,7 @@ def create_payment_request(amount=None, zalo_id=None, preview_token=None):
     user_data = frappe.db.get_value(
         "Zalo User Map", 
         {"zalo_id": zalo_id}, 
-        ["name", "full_name"], 
+        ["name", "full_name", "real_name"],
         as_dict=True           
     )
 
@@ -286,7 +286,7 @@ def create_payment_request(amount=None, zalo_id=None, preview_token=None):
 
     # Gửi thông báo Zalo đến admin
     message = (
-            f"Yêu cầu nạp tiền mới từ {full_name} - Số tiền: {amount} VNĐ.\n"
+            f"Yêu cầu nạp tiền mới từ {person_names.value(user_data)} - Số tiền: {amount} VNĐ.\n"
             f"Vui lòng kiểm tra và duyệt yêu cầu tại link!\n"
             f"{get_url()}/api/method/food_order_app.api.payment_request"
         )
@@ -416,7 +416,7 @@ def get_payment_requests(zalo_id=None, from_date=None, to_date=None, limit=20, o
 
         isAdmin = user_data.roles == "Admin" if verified else str(isAdmin).lower() in ["1", "true"]
         if not isAdmin:
-            clauses.append("user = %s")
+            clauses.append("p.user = %s")
             params.append(user_data.name)
 
         # Date pickers mean whole business days, including fractions of the
@@ -424,11 +424,11 @@ def get_payment_requests(zalo_id=None, from_date=None, to_date=None, limit=20, o
         try:
             if from_date:
                 start_day = date.fromisoformat(str(from_date))
-                conditions.append("creation >= %s")
+                conditions.append("p.creation >= %s")
                 params.append(start_day.isoformat() + " 00:00:00")
             if to_date:
                 end_day = date.fromisoformat(str(to_date)) + timedelta(days=1)
-                conditions.append("creation < %s")
+                conditions.append("p.creation < %s")
                 params.append(end_day.isoformat() + " 00:00:00")
         except (ValueError, OverflowError):
             return {"success": False, "message": "Ngày tìm kiếm không hợp lệ."}
@@ -438,27 +438,40 @@ def get_payment_requests(zalo_id=None, from_date=None, to_date=None, limit=20, o
 
         # Truy vấn dữ liệu
         query = f"""
-            SELECT name, user,full_name, amount, status, qr_code, bank_info, transaction_id, notes, creation,
-                preview_id AS reference
-            FROM `tabPayment Request`
+            SELECT p.name,p.user,p.full_name,p.amount,p.status,p.qr_code,p.bank_info,p.transaction_id,p.notes,p.creation,
+                p.preview_id AS reference,p.approved_at,
+                CASE WHEN u.name IS NULL THEN CONCAT('Tên ghi nhận trước đây: ',p.full_name) ELSE {person_names.sql_display("u")} END AS display_name,
+                CASE WHEN u.name IS NULL THEN 'historical' ELSE {person_names.sql_source("u")} END AS name_source,
+                CASE WHEN p.approved_at IS NOT NULL THEN {person_names.sql_display("approver",unknown=person_names.UNKNOWN_ACTOR)} ELSE NULL END AS processor_name,
+                CASE WHEN p.approved_at IS NOT NULL THEN {person_names.sql_source("approver")} ELSE 'unknown' END AS processor_name_source
+            FROM `tabPayment Request` p
+            LEFT JOIN `tabZalo User Map` u ON u.name=p.user
+            LEFT JOIN `tabZalo User Map` approver ON approver.name=p.approved_by
             {where_clause}
-            ORDER BY creation DESC, name DESC
+            ORDER BY p.creation DESC, p.name DESC
             LIMIT %s OFFSET %s
         """
 
         # Thêm limit và offset vào params
         data_params = params + [limit, offset]
         requests = frappe.db.sql(query, tuple(data_params), as_dict=True)
+        for row in requests:
+            if row.get("approved_at"):
+                # A current joined profile is not the name recorded then.
+                processor=person_names.audit_name(None,linked=True,current_name=row.get("processor_name"),
+                    current_source=row.get("processor_name_source"))
+                row.update(processor_name=processor["actor_name"],processor_name_source=processor["actor_name_source"],
+                    processor_name_as_of=processor["actor_name_as_of"])
 
         # Đếm tổng số để phân trang
-        count_query = f"SELECT COUNT(*) FROM `tabPayment Request` {where_clause}"
+        count_query = f"SELECT COUNT(*) FROM `tabPayment Request` p {where_clause}"
         total_count = frappe.db.sql(count_query, tuple(params))[0][0]
 
         return {
             "success": True,
             "data": requests,
             "total_count": total_count,
-            "user_info": user_data
+            "user_info": dict(user_data,**person_names.fields(user_data))
         }
     except Exception as e:
         frappe.log_error(frappe.get_traceback(), "get_payment_requests_error")
@@ -531,7 +544,7 @@ def approve_payment_request(payment_request_id, zalo_id=None, action=None, notes
                 "zalo_user": user_name,
                 "type": "Deposit",
                 "amount": amount,
-                "description": f"Nạp tiền được duyệt bởi {current_user.full_name} - Payment Request: {payment_request_id}",
+                "description": f"Nạp tiền được duyệt bởi {person_names.value(current_user)} - Payment Request: {payment_request_id}",
                 "date": now_datetime()
             }).insert(ignore_permissions=True)
             if not transaction.name:
@@ -563,7 +576,7 @@ def get_zalo_user_data(zalo_id):
     return frappe.db.get_value(
         "Zalo User Map", 
         {"zalo_id": zalo_id}, 
-        ["roles", "full_name","name"], 
+        ["roles", "full_name","real_name","name"],
         as_dict=True
     )
 
@@ -588,6 +601,7 @@ def check_zalo_admin(zalo_id=None):
     return {
         "is_admin": is_admin,
         "full_name": full_name,
+        **person_names.fields(user_data),
         "status": "success",
         "message": "Người dùng là Admin." if is_admin else "Người dùng không có quyền Admin."
     }
@@ -677,6 +691,7 @@ def get_user_transactions(zalo_id=None, from_date=None, to_date=None, limit=10, 
                     return "Chưa ghi nhận thời gian"
                 return frappe.utils.format_datetime(value, "dd/MM/yyyy HH:mm")
             tx.date_formatted = readable_time(tx.date)
+            tx.display_description=person_names.transaction_description(tx.description)
             tx.operation_time = tx.creation
             tx.operation_time_formatted = readable_time(tx.creation)
         
@@ -685,7 +700,7 @@ def get_user_transactions(zalo_id=None, from_date=None, to_date=None, limit=10, 
             "data": transactions,
             "wallet_balance": float(wallet_balance),
             "user_info": {
-                "full_name": user_data.full_name
+                "full_name": user_data.full_name,**person_names.fields(user_data)
             }
         }
         

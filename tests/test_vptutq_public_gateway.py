@@ -114,9 +114,9 @@ class BoundaryTests(unittest.TestCase):
         self.release.production_origin.return_value = None
         self.refuse("/trang-chu")
 
-    def test_exact_customer_99_method_pairs_and_document_asset_paths(self):
-        self.assertEqual(len(self.g.GET_METHODS), 45)
-        self.assertEqual(len(self.g.POST_METHODS), 54)
+    def test_exact_customer_101_method_pairs_and_document_asset_paths(self):
+        self.assertEqual(len(self.g.GET_METHODS), 46)
+        self.assertEqual(len(self.g.POST_METHODS), 55)
         # R66 added exactly one follower history GET and manual sync POST.
         self.assertIn("food_order_app.vptutq_events.api.follower_sync_history", self.g.GET_METHODS)
         self.assertIn("food_order_app.vptutq_events.api.sync_followers", self.g.POST_METHODS)
@@ -127,6 +127,12 @@ class BoundaryTests(unittest.TestCase):
         self.refuse("/api/v1/method/"+logout,"POST")
         self.allow("/api/method/"+logout,"POST",form=[("dashboard_csrf","synthetic"),("csrf_token","synthetic")])
         self.assertFalse(self.g.GET_METHODS & self.g.POST_METHODS)
+        profile="food_order_app.dashboard.profile";save_profile="food_order_app.dashboard.save_profile"
+        self.assertIn(profile,self.g.GET_METHODS);self.assertIn(save_profile,self.g.POST_METHODS)
+        self.refuse("/api/method/"+profile,"POST");self.refuse("/api/method/"+save_profile,"GET")
+        self.assertIn("/thong-tin-ca-nhan",self.g.DOCUMENT_PATHS)
+        for static in ("/assets/food_order_app/js/vptutq_account.js","/assets/food_order_app/js/vptutq_profile.js","/assets/food_order_app/css/vptutq_profile.css"):
+            self.assertIn(static,self.g.APP_STATIC);self.refuse(static,"POST")
         for method, names in (("GET", self.g.GET_METHODS), ("POST", self.g.POST_METHODS)):
             for name in names:
                 with self.subTest(name=name, method=method):

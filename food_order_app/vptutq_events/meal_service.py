@@ -7,6 +7,7 @@ import frappe
 from frappe.utils import get_datetime, now_datetime
 
 from food_order_app.conference import api as native
+from food_order_app import person_names
 
 from . import api as a
 from . import domain as d
@@ -22,7 +23,7 @@ MEAL_NOTICE="VPTUTQ Meal Notice"
 def _guests(event,*,lock=False):
     # Current locking reads after the event lock prevent a stale selected roster.
     rows=frappe.db.sql("""
-        SELECT zalo_user,guest_name,position,organization,department FROM `tabVPTUTQ Event Guest`
+        SELECT zalo_user,guest_name,guest_name_source,position,organization,department FROM `tabVPTUTQ Event Guest`
         WHERE event=%s AND is_current=1 ORDER BY zalo_user LIMIT %s
     """+(" FOR UPDATE" if lock else ""),(event,d.MAX_SELECTION+1),as_dict=True)
     if len(rows)>d.MAX_SELECTION or len({row.zalo_user for row in rows})!=len(rows):
@@ -45,8 +46,12 @@ def event_meal_candidates(event_id):
     if not events._edit_allowed(doc,user):
         identity.deny()
     guests=_guests(doc.name)
-    return {"items":[{"id":row.zalo_user,"full_name":row.guest_name,"position":row.position or "",
-           "organization":row.organization or "","department":row.department or ""} for row in guests.values()]}
+    current=a._people(tuple(guests),require_all=False)
+    return {"items":[{"id":row.zalo_user,"full_name":row.guest_name,
+           **person_names.snapshot(row,{"real_name":current[row.zalo_user].get("real_name"),
+                                      "full_name":current[row.zalo_user].get("zalo_name")} if row.zalo_user in current else None),
+           "position":row.position or "","organization":row.organization or "","department":row.department or ""}
+           for row in guests.values()]}
 
 
 def _created_rows(rows,*,repeated):
@@ -62,18 +67,49 @@ def _batch_rows(batch_key):
     """,(batch_key,d.MAX_MEALS_PER_REQUEST+1),as_dict=True)
 
 
+def request_specs(specs, *, optional=False):
+    if not isinstance(specs,list) or not (0 if optional else 1)<=len(specs)<=d.MAX_MEALS_PER_REQUEST:
+        a.fail("Số bữa ăn trong yêu cầu không hợp lệ.")
+    if any(not isinstance(item,dict) or set(item)!=set(d.MEAL_FIELDS) for item in specs):
+        a.fail("Thông tin bữa cơm không hợp lệ.")
+    return specs
+
+
+def prepare_specs(specs,event,allowed):
+    """Validate independent meal details; inherit only exact existing metadata."""
+    result=[]
+    for raw in request_specs(specs):
+        value=dict(raw)
+        if value["title"] in (None,""):
+            value["title"]=event.get("title")
+        if value["venue"] in (None,""):
+            value["venue"]=event.get("venue")
+        if value["organizer_agency"] in (None,""):
+            agencies=frappe.db.sql("""
+                SELECT name FROM `tabConference Agency` WHERE active=1
+                AND BINARY agency_name=BINARY %s ORDER BY name LIMIT 2
+            """,(event.get("organizer") or "",),as_dict=True)
+            if len(agencies)!=1:
+                a.fail("Chọn đơn vị tổ chức bữa cơm trong danh mục đang hoạt động.")
+            value["organizer_agency"]=agencies[0].name
+        result.append(a.checked(d.meal_metadata,value,allowed))
+    return result
+
+
 def create_meals():
     user,body=a.post_payload()
     a.checked_keys(body,{"event_id","request_id","meals"})
     doc=events._event(body["event_id"],lock=True)
+    return _create_meals_for_event(user,doc,body["request_id"],body["meals"])
+
+
+def _create_meals_for_event(user,doc,request_id,specs,*,prepared=None,expected_guests=None,replay_only=False):
+    # Internal caller is an already verified write principal, with the event
+    # row locked or inserted in the same transaction. Never commit here.
     if not events._edit_allowed(doc,user,lock=True):
         identity.deny()
-    request_id=events.canonical_request_id(body["request_id"])
-    specs=body["meals"]
-    if not isinstance(specs,list) or not 1<=len(specs)<=d.MAX_MEALS_PER_REQUEST:
-        a.fail("Số bữa ăn trong yêu cầu không hợp lệ.")
-    if any(not isinstance(item,dict) or set(item)!=set(d.MEAL_FIELDS) for item in specs):
-        a.fail("Thông tin bữa cơm không hợp lệ.")
+    request_id=events.canonical_request_id(request_id)
+    specs=request_specs(specs)
     batch_key=d.digest(["event-meals-v1",doc.name,user.name,request_id])
     # Bind the exact input before resolving the event's current guest snapshot.
     # A retry with guest_ids:null must reuse the previously stored roster even
@@ -85,9 +121,18 @@ def create_meals():
                 or int(row.batch_position)!=index for index,row in enumerate(existing,1))):
             a.fail("Mã yêu cầu đã được dùng cho danh sách bữa khác.")
         return _created_rows(existing,repeated=True)
+    if replay_only:
+        a.fail("Không tìm thấy danh sách bữa cơm đã lưu. Cần đối soát yêu cầu.")
     snapshot=_guests(doc.name,lock=True)
     allowed=list(snapshot)
-    specs=[a.checked(d.meal_metadata,raw,allowed) for raw in specs]
+    if prepared is not None:
+        # A compound event create prevalidated the exact new guest roster;
+        # it must be the same current snapshot just inserted in this request.
+        if expected_guests is None or set(allowed)!=set(expected_guests) or len(prepared)!=len(specs):
+            a.fail("Danh sách khách mời bữa cơm không khớp sự kiện.")
+        specs=prepared
+    else:
+        specs=prepare_specs(specs,doc,allowed)
     if sum(len(spec["guest_ids"]) for spec in specs)>d.MAX_SELECTION or sum(
             len(spec["notify_ids"])*len(spec["notify_times"]) for spec in specs)>50000:
         a.fail("Yêu cầu có quá nhiều danh sách. Vui lòng chia thành các nhóm bữa nhỏ hơn.")
@@ -246,9 +291,9 @@ def event_meal_notices(event_meal_id,page=1,page_size=25,state="all",verificatio
     scope=linked_scope.require(user,row.conference,"read")
     page,size,offset=a.checked(d.pagination,page,page_size)
     filter_sql,params=a.checked(notice_logs.list_filters,state,verification_state,search,start,end,
-                               recipient_sql="i.guest_name",date_basis=date_basis,kind=kind,purpose=purpose,meal=True)
+                               recipient_sql=person_names.sql_snapshot("i"),date_basis=date_basis,kind=kind,purpose=purpose,meal=True)
     rows,pager=a.sql_page(f"""
-        SELECT n.name,n.due_on,n.state,n.attempt_count,n.failure_code,n.completed_on,i.guest_name AS recipient_name,
+        SELECT n.name,n.due_on,n.state,n.attempt_count,n.failure_code,n.completed_on,{person_names.sql_snapshot("i")} AS recipient_name,
             n.recipient_zalo,n.evaluated_on,n.attempted_on,n.accepted_on,n.verified_on,n.verification_state,n.verification_checked_on,n.verification_attempt_count
         FROM `tabVPTUTQ Meal Notice` n JOIN `tabConference Invitation` i
         ON i.name=n.invitation AND i.conference=%s
@@ -295,7 +340,7 @@ def finalize_due_meals():
                 conf=native._conference(row.conference,True)
                 native._close_if_due_locked(conf)
                 frappe.db.set_value(a.EVENT_MEAL,row.name,{"ended_on":now_datetime(),"ended_native_state":conf.status})
-                a.insert(a.AUDIT,{"event":row.event,"action":"Ghi nhận kết thúc bữa cơm","details":d.canonical({
+                a.insert(a.AUDIT,{"event":row.event,"action":"Ghi nhận kết thúc bữa cơm","details":d.canonical({"_actor": {"actor_name":person_names.AUTOMATIC,"actor_name_source":"automatic"},
                     "meal_id":row.name,"native_state":conf.status,"configured_end":str(row.meal_ends_on)})})
                 frappe.db.commit()
             except Exception:

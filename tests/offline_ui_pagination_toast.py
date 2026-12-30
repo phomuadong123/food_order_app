@@ -27,7 +27,7 @@ def main():
     conferences=[dict(conference,name=f"conf-{i}",conference_name=f"Hội nghị {i:03}") for i in range(131,0,-1)]
     parser=argparse.ArgumentParser();parser.add_argument("--screenshots",type=Path);opts=parser.parse_args()
     if opts.screenshots:opts.screenshots.mkdir(parents=True,exist_ok=True)
-    people=[dict(id=f"person-{i}",full_name=f"Khách {i:03}",title=f"Khách {i:03}",available=True) for i in range(1,132)]
+    people=[dict(id=f"person-{i}",full_name=f"Nickname {i:03}",display_name=f"Khách {i:03}",name_source="real",title=f"Khách {i:03}",available=True) for i in range(1,132)]
     calls=[];unexpected=[];checks=0;render_home=home_renderer()
     with sync_playwright() as p:
         browser=p.chromium.launch(headless=True,chromium_sandbox=True)

@@ -10,6 +10,7 @@ import json
 from datetime import date, timedelta
 
 import frappe
+from food_order_app import person_names
 from frappe.utils import cint, now_datetime
 
 
@@ -161,7 +162,7 @@ def get_monthly_statistics(
             row.zalo_user,
             {
                 "zalo_user": row.zalo_user,
-                "full_name": row.full_name or row.real_name or "Không rõ",
+                "full_name": row.full_name or row.real_name or "Không rõ",**person_names.fields(row),
                 "daily_servings": {},
                 "total_servings": 0,
             },
@@ -240,19 +241,15 @@ def get_monthly_statistics(
     adjustment_page_number, adjustment_size, adjustment_pages = adjustment_pager
     adjustment_offset = (adjustment_page_number - 1) * adjustment_size
     adjustment_rows = frappe.db.sql(
-        adjustments_cte + """
+        adjustments_cte + f"""
         SELECT
             request.source, request.request_type, request.quantity, request.reason,
             request.processed_at, request.operation_result,
             request.status, request.undone, request.wallet_delta, request.servings_delta,
             session.date AS meal_date, session.session_name, session.end_date,
             target.full_name, target.real_name,
-            COALESCE(
-                NULLIF(processor_zalo.full_name, ''),
-                NULLIF(processor_zalo.real_name, ''),
-                processor.full_name,
-                processor.name
-            ) AS processor_name
+            {person_names.sql_actor("processor_zalo","processor","request.processed_zalo_user")} AS processor_name,
+            {person_names.sql_actor_source("processor_zalo","processor","request.processed_zalo_user")} AS processor_name_source
         FROM adjustment_entries request
         INNER JOIN `tabLunch Session` session ON session.name = request.session
         LEFT JOIN `tabZalo User Map` target ON target.name = request.target_zalo_user
@@ -293,7 +290,7 @@ def get_monthly_statistics(
             {
                 "meal_date": str(row.meal_date),
                 "session_name": row.session_name or "",
-                "full_name": row.full_name or row.real_name or "Không rõ",
+                "full_name": row.full_name or row.real_name or "Không rõ",**person_names.fields(row),
                 "adjustment_type": "Hoàn tác" if is_undo else ("Bổ sung" if row.request_type == "Supplement" else "Hủy"),
                 "servings": row.servings_delta if is_undo else servings,
                 "method": (
@@ -303,13 +300,14 @@ def get_monthly_statistics(
                     ))
                 ),
                 "wallet_delta": float(row.wallet_delta) if is_undo else None,
-                "processor_name": row.processor_name or "Không rõ",
+                "processor_name": row.processor_name or person_names.UNKNOWN_ACTOR,
+                "processor_name_source":person_names.get(row,"processor_name_source","unknown"),
                 "processed_at": str(row.processed_at or ""),
                 "reason": row.reason or "",
             }
         )
 
-    users = sorted(users_by_map.values(), key=lambda item: item["full_name"].casefold())
+    users = sorted(users_by_map.values(), key=lambda item: item["display_name"].casefold())
     return {
         "success": True,
         "month": start_date.strftime("%Y-%m"),
@@ -322,7 +320,7 @@ def get_monthly_statistics(
                 "meal_date": str(row.meal_date),
                 "zalo_user": row.zalo_user,
                 "full_name": row.full_name,
-                "real_name": row.real_name,
+                "real_name": row.real_name,**person_names.fields(row),
                 "servings": cint(row.servings),
                 "sessions": row.sessions.split(",") if row.sessions else [],
             }

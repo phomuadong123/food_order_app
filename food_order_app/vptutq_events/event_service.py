@@ -9,6 +9,7 @@ from uuid import UUID, uuid4
 
 import frappe
 from frappe.utils import get_datetime, now_datetime
+from food_order_app import person_names
 
 from . import api as a
 from . import domain as d
@@ -73,8 +74,14 @@ def canonical_request_id(value):
 
 
 def _audit(event, user, action, details, invitation=None):
+    info=person_names.actor(user)
+    if info["actor_name_source"]=="unknown":
+        # The inbound OA worker returns a verified minimal identity projection;
+        # resolve only that exact actor for the immutable human name witness.
+        profile=frappe.db.get_value(a.MAP,user.name,("real_name","full_name"),as_dict=True)
+        info=person_names.actor(profile)
     return a.insert(a.AUDIT, {"event":event, "actor_zalo":user.name, "action":action,
-                    "details":d.canonical(details), "invitation":invitation})
+                    "details":d.canonical(dict(details, _actor=info)), "invitation":invitation})
 
 
 def _event(event_id, *, lock=False):
@@ -114,13 +121,13 @@ def _deadline(doc):
     return get_datetime(doc.response_deadline) if doc.response_deadline else None
 
 
-def _public_invite(invite):
+def _public_invite(invite,current=None):
     if not invite:
         return None
     return {field:invite.get(field) or "" for field in (
         "guest_name","position","organization","department","response_state",
         "substitute_name","substitute_organization","response_source")} | {
-        "responded_on":str(invite.responded_on or "")}
+        "responded_on":str(invite.responded_on or ""),**person_names.snapshot(invite,current)}
 
 
 def _public_event(doc,user,admin,invite):
@@ -134,7 +141,7 @@ def _public_event(doc,user,admin,invite):
         effective_response_deadline=str(cutoff or ""),
         state=d.lifecycle(start,end,now=now),own=doc.creator_zalo==user.name,
         can_edit_basic=editable,can_edit_full=bool(editable and now<start),revision=int(doc.revision),
-        can_respond=bool(invite and d.can_respond(_deadline(doc),end,now)),invitation=_public_invite(invite))
+        can_respond=bool(invite and d.can_respond(_deadline(doc),end,now)),invitation=_public_invite(invite,user))
     if doc.invitation_file:
         filename = frappe.db.get_value("File",{"name":doc.invitation_file,"attached_to_doctype":a.EVENT,
                                                   "attached_to_name":doc.name,"is_private":1},"file_name")
@@ -153,21 +160,43 @@ def _file_digest(file):
 def _attach(doc,file):
     if not file:
         return
-    # Frappe's own private file manager applies the configured file rules.
-    from frappe.utils.file_manager import save_file
+    # The native v15 File controller registers filesystem rollback cleanup
+    # for new blobs and protects content shared by another attachment. Passing
+    # content (not a URL) keeps all existing native private-file validation.
     name,contents=file
-    attached=save_file(name,contents,a.EVENT,doc.name,is_private=1)
+    candidate=frappe.get_doc({"doctype":"File","file_name":name,"content":contents,
+        "attached_to_doctype":a.EVENT,"attached_to_name":doc.name,"is_private":1})
+    try:
+        attached=candidate.insert(ignore_permissions=True)
+    except frappe.DuplicateEntryError:
+        # Preserve the native helper's existing same-attachment dedupe behavior.
+        # The exact event/private/content checks below still apply.
+        duplicate=getattr(candidate,"duplicate_entry",None)
+        if not duplicate:raise
+        attached=frappe.get_doc("File",duplicate)
     if (not attached or attached.attached_to_doctype!=a.EVENT or attached.attached_to_name!=doc.name
             or not attached.is_private or not attached.name):
         a.fail("Không thể lưu giấy mời riêng tư.")
+    digest=sha256(contents).hexdigest()
+    # Read the stored attachment, not the caller's in-memory content.
+    stored=frappe.get_doc("File",attached.name)
+    if d.exact_attachment_bytes(stored.get_content(),stored.get("file_size"),digest) is None:
+        a.fail("Nội dung giấy mời đã lưu không khớp tệp đã chọn.")
     doc.invitation_file=attached.name
-    doc.attachment_digest=sha256(contents).hexdigest()
+    doc.attachment_digest=digest
     doc.save(ignore_permissions=True)
 
 
 def create_event():
     user,body,file=create_form()
-    a.checked_keys(body, {"metadata","response_deadline","guest_ids","notify_ids","milestones","request_id"})
+    keys={"metadata","response_deadline","guest_ids","notify_ids","milestones","request_id"}
+    a.checked_keys(body,keys|({"meals"} if "meals" in body else set()))
+    meal_specs=body.get("meals",[])
+    if not isinstance(meal_specs,list):
+        a.fail("Số bữa ăn trong yêu cầu không hợp lệ.")
+    if meal_specs:
+        from . import meal_service
+        meal_service.request_specs(meal_specs)
     meta=a.checked(d.event_metadata,body["metadata"])
     response_deadline=a.checked(d.optional_deadline,body["response_deadline"])
     if response_deadline is None:
@@ -175,20 +204,29 @@ def create_event():
     guests,recipients,flags=a.checked(d.notice_selection,body["guest_ids"],body["notify_ids"],body["milestones"])
     request_id=canonical_request_id(body["request_id"])
     creation_key=d.digest(["event-create-v1",user.name,request_id])
-    payload_digest=d.digest([meta,response_deadline,sorted(guests),sorted(recipients),flags,_file_digest(file)])
+    payload_parts=[meta,response_deadline,sorted(guests),sorted(recipients),flags,_file_digest(file)]
+    if meal_specs:
+        payload_parts.append(["linked-event-meals-v1",meal_specs])
+    payload_digest=d.digest(payload_parts)
     # Dashboard write principal locks the actual actor's Zalo map row first;
     # same-owner concurrent creates serialize, and the DB key is unique.
     prior=frappe.db.get_value(a.EVENT,{"creation_key":creation_key},["name","creator_zalo","payload_digest"],as_dict=True,for_update=True)
     if prior:
         if prior.creator_zalo!=user.name or prior.payload_digest!=payload_digest:
             a.fail("Mã yêu cầu đã được dùng cho nội dung khác.")
-        return _created(prior.name, repeated=True)
+        result=_created(prior.name,repeated=True)
+        if meal_specs:
+            original=meal_service._create_meals_for_event(user,_event(prior.name,lock=True),request_id,
+                meal_specs,replay_only=True)
+            result.update(meals=original["items"],meal_count=len(original["items"]))
+        return result
     people=a._people(guests)
     now=now_datetime()
     preflight=a.checked(d.notice_plan,"preflight",user.name,list(guests),list(recipients),flags,
                        meta["starts_on"],meta["ends_on"],created_on=now,response_deadline=response_deadline)
     if any(row["purpose"]=="Invitation" for row in preflight) and not file:
         a.fail("Cần đính kèm tệp giấy mời khi cấu hình gửi giấy mời.")
+    prepared=meal_service.prepare_specs(meal_specs,meta,list(guests)) if meal_specs else None
     doc=a.insert(a.EVENT,{**meta,"event_code":"SK-"+uuid4().hex[:16].upper(),
         "creator_zalo":user.name,"response_deadline":response_deadline,
         "revision":1,"milestones":d.canonical(flags),
@@ -201,7 +239,7 @@ def create_event():
         snapshot=people[person]
         row=a.insert(a.GUEST,{"event":doc.name,"zalo_user":person,
             "invite_key":d.digest(["event-invite-v1",doc.name,person]),
-            "guest_name":snapshot["full_name"],"position":snapshot["position"],
+            **person_names.snapshot_values(snapshot),"position":snapshot["position"],
             "organization":snapshot["organization"],"department":snapshot["department"],
             "notify_selected":int(person in notify),"response_state":"Pending","is_current":1,"guest_visible":1,
             "current_invitation_since":now_datetime()})
@@ -211,12 +249,17 @@ def create_event():
         a.insert(a.NOTICE,{"event":doc.name,"milestone":plan["milestone"],"notice_key":plan["notice_key"],
             "recipient_zalo":plan["recipient"],"kind":plan["kind"],"purpose":plan["purpose"],"due_on":plan["due_on"],
             "state":plan["state"],"invitation":invitation_ids[plan["recipient"]] if plan["kind"]=="Guest" else None})
-    # Attach only a file presented in this same verified request; no URL, no
-    # arbitrary File id, and no provider. All DB rows commit together.
-    _attach(doc,file)
     _audit(doc.name,user,"Tạo sự kiện",{"title":meta["title"],"guest_count":len(guests),
         "notify_count":len(recipients),"milestones":flags,"has_attachment":bool(file)})
-    return _created(doc.name,repeated=False)
+    linked=meal_service._create_meals_for_event(user,doc,request_id,meal_specs,prepared=prepared,
+        expected_guests=guests) if meal_specs else None
+    result=_created(doc.name,repeated=False)
+    if linked is not None:
+        result.update(meals=linked["items"],meal_count=len(linked["items"]))
+    # File is the final mutation after all meal/native rows and audit/readback
+    # checks. All DB rows and the private File use Frappe's same POST transaction.
+    _attach(doc,file)
+    return result
 
 
 def _created(event_id,*,repeated):
@@ -240,9 +283,14 @@ def _created(event_id,*,repeated):
         "sent_count":sum(item.state=="Sent" and item.verification_state=="Verified success" for item in notices)}
 
 
-def list_events(search="",owner="all",page=1,page_size=25):
+def list_events(search="",owner="all",page=1,page_size=25,meal_eligible=0):
     user=identity.read_user()
     admin=identity.admin(user)
+    if type(meal_eligible) not in (int,str) or str(meal_eligible) not in ("0","1"):
+        a.fail("Bộ lọc sự kiện không hợp lệ.")
+    meal_eligible=str(meal_eligible)=="1"
+    if meal_eligible and not admin:
+        identity.deny()
     page,size,offset=a.checked(d.pagination,page,page_size)
     needle=a.checked(d.like_term,search)
     if owner not in ("all","mine","others","invited") or (not admin and owner not in ("all","invited")):
@@ -255,18 +303,23 @@ def list_events(search="",owner="all",page=1,page_size=25):
     elif owner in ("mine","others"):
         conditions.append("e.creator_zalo"+("=%s" if owner=="mine" else "<>%s"))
         params.append(user.name)
+    now=now_datetime()
+    if meal_eligible:
+        conditions.append("""e.ends_on>%s AND (e.creator_zalo=%s OR EXISTS (
+            SELECT 1 FROM `tabVPTUTQ Event Delegate` g
+            WHERE g.event=e.name AND g.zalo_user=%s AND g.enabled=1))""")
+        params.extend((now,user.name,user.name))
     where=" AND ".join(conditions)
     rows,pager=a.sql_page(f"""
         SELECT e.name,e.event_code,e.title,e.organizer,e.event_type,e.starts_on,e.ends_on,e.response_deadline,e.creator_zalo,
-            COALESCE(NULLIF(u.real_name,''),NULLIF(u.full_name,''),'Người dùng') AS creator_name
+            {person_names.sql_display('u')} AS creator_name,{person_names.sql_source('u')} AS creator_name_source
         FROM `tabVPTUTQ Event` e LEFT JOIN `tabZalo User Map` u ON u.name=e.creator_zalo
         WHERE {where} ORDER BY e.starts_on DESC,e.name
     """,params,page,size)
-    now=now_datetime()
     result=[{"id":row.name,"event_code":row.event_code,"title":row.title,"organizer":row.organizer,
         "event_type":row.event_type,"starts_on":str(row.starts_on),"ends_on":str(row.ends_on),
         "response_deadline":str(row.response_deadline or ""),"state":d.lifecycle(get_datetime(row.starts_on),get_datetime(row.ends_on),now=now),
-        "creator_name":row.creator_name,"own":row.creator_zalo==user.name} for row in rows]
+        "creator_name":row.creator_name,"creator_name_source":person_names.get(row,"creator_name_source","unknown"),"own":row.creator_zalo==user.name} for row in rows]
     return dict(pager,items=result)
 
 
@@ -295,23 +348,27 @@ def event_guests(event_id,search="",response="all",page=1,page_size=25):
     needle=a.checked(d.like_term,search)
     if response not in ("all",*d.RESPONSE_STATES):
         a.fail("Trạng thái phản hồi không hợp lệ.")
-    filter_sql="" if response=="all" else " AND response_state=%s"
-    parameters=(doc.name,needle,needle,needle,needle)+( () if response=="all" else (response,) )
+    filter_sql="" if response=="all" else " AND eg.response_state=%s"
+    parameters=(doc.name,*([needle]*6))+( () if response=="all" else (response,) )
     rows,pager=a.sql_page("""
-        SELECT name,guest_name,position,organization,department,notify_selected,response_state,
-            substitute_name,substitute_organization,responded_on,response_source
-        FROM `tabVPTUTQ Event Guest` WHERE event=%s AND is_current=1
-        AND (guest_name LIKE %s ESCAPE '!' OR COALESCE(position,'') LIKE %s ESCAPE '!'
-             OR COALESCE(organization,'') LIKE %s ESCAPE '!' OR COALESCE(department,'') LIKE %s ESCAPE '!')
-    """+filter_sql+" ORDER BY guest_name,name",parameters,page,size)
-    return dict(pager,items=[_public_invite(row)|{"id":row.name,"notify_selected":bool(row.notify_selected)} for row in rows])
+        SELECT eg.name,eg.guest_name,eg.guest_name_source,eg.position,eg.organization,eg.department,eg.notify_selected,eg.response_state,
+            eg.substitute_name,eg.substitute_organization,eg.responded_on,eg.response_source,
+            u.real_name AS map_real_name,u.full_name AS map_zalo_name
+        FROM `tabVPTUTQ Event Guest` eg LEFT JOIN `tabZalo User Map` u ON u.name=eg.zalo_user
+        WHERE eg.event=%s AND eg.is_current=1
+        AND (eg.guest_name LIKE %s ESCAPE '!' OR COALESCE(eg.position,'') LIKE %s ESCAPE '!'
+             OR COALESCE(eg.organization,'') LIKE %s ESCAPE '!' OR COALESCE(eg.department,'') LIKE %s ESCAPE '!'
+             OR COALESCE(u.real_name,'') LIKE %s ESCAPE '!' OR COALESCE(u.full_name,'') LIKE %s ESCAPE '!')
+    """+filter_sql+" ORDER BY eg.guest_name,eg.name",parameters,page,size)
+    return dict(pager,items=[_public_invite(row,{"real_name":row.get("map_real_name"),"full_name":row.get("map_zalo_name")})|
+        {"id":row.name,"notify_selected":bool(row.notify_selected)} for row in rows])
 
 
 def event_notices(event_id,page=1,page_size=25,state="all",verification_state="all",search="",start="",end="",milestone="all",date_basis="planned",kind="all",purpose="all"):
     user=identity.read_user(admin_only=True)
     doc=_event(event_id)
     page,size,offset=a.checked(d.pagination,page,page_size)
-    recipient_sql="COALESCE(i.guest_name,NULLIF(u.real_name,''),NULLIF(u.full_name,''),'Người tạo sự kiện')"
+    recipient_sql=f"CASE WHEN i.name IS NOT NULL THEN {person_names.sql_snapshot('i')} ELSE {person_names.sql_display('u')} END"
     filter_sql,params=a.checked(notice_logs.list_filters,state,verification_state,search,start,end,milestone,recipient_sql=recipient_sql,date_basis=date_basis,kind=kind,purpose=purpose)
     rows,pager=a.sql_page(f"""
         SELECT n.name,n.milestone,n.due_on,n.state,n.kind,n.purpose,n.completed_on,n.failure_code,n.attempt_count,
@@ -341,13 +398,24 @@ def event_audit(event_id,page=1,page_size=25):
     doc=_event(event_id)
     page,size,offset=a.checked(d.pagination,page,page_size)
     rows,pager=a.sql_page("""
-        SELECT l.name,l.action,l.creation,l.details,
-            COALESCE(NULLIF(u.real_name,''),NULLIF(u.full_name,''),'Hệ thống') AS actor_name
+        SELECT l.name,l.action,l.creation,l.details,l.actor_zalo,u.real_name,u.full_name
         FROM `tabVPTUTQ Event Audit` l LEFT JOIN `tabZalo User Map` u ON u.name=l.actor_zalo
         WHERE l.event=%s ORDER BY l.creation DESC,l.name DESC
     """,(doc.name,),page,size)
-    return dict(pager,items=[{"id":r.name,"action":r.action,"creation":str(r.creation),"actor_name":r.actor_name,
-        "details":json.loads(r.details or "{}")} for r in rows])
+    items=[]
+    for row in rows:
+        try:details=json.loads(row.details or "{}")
+        except (TypeError,ValueError):details={"note":"Nội dung cần đối soát"}
+        marker=details.pop("_actor",None) if isinstance(details,dict) else None
+        current=person_names.actor(row)
+        if not row.actor_zalo and marker=={"actor_name":person_names.AUTOMATIC,"actor_name_source":"automatic"}:
+            info={**marker,"actor_name_as_of":"recorded"}
+        else:
+            info=person_names.audit_name(marker if row.actor_zalo else None,linked=bool(row.actor_zalo),
+                current_name=current["actor_name"] if row.actor_zalo else None,
+                current_source=current["actor_name_source"] if row.actor_zalo else "unknown")
+        items.append({"id":row.name,"action":row.action,"creation":str(row.creation),**info,"details":details})
+    return dict(pager,items=items)
 
 
 def update_basic():
@@ -412,7 +480,7 @@ def download_invitation(event_id):
 
 def _all_invites(event_id,*,lock=False):
     rows=frappe.db.sql("""
-        SELECT name,zalo_user,guest_name,position,organization,department,response_state,
+        SELECT name,zalo_user,guest_name,guest_name_source,position,organization,department,response_state,
                substitute_name,substitute_organization,responded_on,notify_selected,is_current,guest_visible
         FROM `tabVPTUTQ Event Guest` WHERE event=%s ORDER BY zalo_user LIMIT %s
     """+(" FOR UPDATE" if lock else ""),(event_id,d.MAX_SELECTION+1),as_dict=True)
@@ -432,7 +500,7 @@ def event_edit_data(event_id):
         key:str(doc.get(key) or "") if key in ("starts_on","ends_on") else doc.get(key) or "" for key in d.EVENT_FIELDS},
         "response_deadline":str(doc.response_deadline or ""),"guest_ids":list(rows),
         "notify_ids":[key for key,row in rows.items() if row.notify_selected],"milestones":json.loads(doc.milestones or "{}"),
-        "guest_items":[{"id":key,"full_name":row.guest_name,"position":row.position or "",
+        "guest_items":[{"id":key,"full_name":row.guest_name,**person_names.snapshot(row,{"real_name":current[key].get("real_name"),"full_name":current[key].get("zalo_name")} if key in current else None),"position":row.position or "",
             "organization":row.organization or "","department":row.department or "","available":key in current} for key,row in rows.items()],
         "has_attachment":bool(doc.invitation_file)}
 
@@ -519,7 +587,7 @@ def update_event():
     for key in removed:
         row=active[key]
         snapshot={"metadata":before_meta,"event_code":doc.event_code,"response_deadline":str(doc.response_deadline),
-                  "guest_name":row.guest_name,"response_state":row.response_state,"substitute_name":row.substitute_name or "",
+                  "guest_name":row.guest_name,"guest_name_source":row.get("guest_name_source"),"response_state":row.response_state,"substitute_name":row.substitute_name or "",
                   "substitute_organization":row.substitute_organization or "","responded_on":str(row.responded_on or "")}
         frappe.db.set_value(a.GUEST,row.name,{"is_current":0,"notify_selected":0,"withdrawn_on":now,
                                            "withdrawn_snapshot":d.canonical(snapshot)})
@@ -529,7 +597,7 @@ def update_event():
             values={"is_current":1,"guest_visible":1,"notify_selected":int(key in current_notify)}
             if not previous.is_current:
                 profile=people[key]
-                values.update(guest_name=profile["full_name"],position=profile["position"],
+                values.update(**person_names.snapshot_values(profile),position=profile["position"],
                               organization=profile["organization"],department=profile["department"],withdrawn_on=None,
                               current_invitation_since=now_datetime())
             frappe.db.set_value(a.GUEST,previous.name,values)
@@ -537,7 +605,7 @@ def update_event():
         else:
             profile=people[key]
             invitation=a.insert(a.GUEST,{"event":doc.name,"zalo_user":key,
-                "invite_key":d.digest(["event-invite-v1",doc.name,key]),"guest_name":profile["full_name"],
+                "invite_key":d.digest(["event-invite-v1",doc.name,key]),**person_names.snapshot_values(profile),
                 "position":profile["position"],"organization":profile["organization"],"department":profile["department"],
                 "notify_selected":int(key in current_notify),"response_state":"Pending","is_current":1,"guest_visible":1,
                 "current_invitation_since":now_datetime()})
@@ -567,7 +635,7 @@ def update_event():
         _attach(doc,file)
     after={"metadata":meta,"response_deadline":deadline,"milestones":flags,"guest_count":len(guests),"notified_count":len(notify)}
     _audit(doc.name,user,"Cập nhật sự kiện trước giờ bắt đầu",{"before":before,"after":after,
-        "withdrawn":[active[key].guest_name for key in removed],
-        "added":[people[key]["full_name"] for key in added],"attachment_action":attachment_action,
+        "withdrawn":[person_names.snapshot(active[key])["display_name"] for key in removed],
+        "added":[people[key].get("display_name") or people[key]["full_name"] for key in added],"attachment_action":attachment_action,
         "historical_deliveries_preserved":True})
     return {"id":doc.name,"revision":int(doc.revision),"guest_count":len(guests)}

@@ -74,7 +74,8 @@ class PublicUiDialogTests(unittest.TestCase):
         css = source("public/css/vptutq_theme.css")
         self.assertNotIn("cdn.tailwindcss.com", template)
         for state in ("open", "closed", "upcoming", "unavailable"):
-            self.assertIn(f'class="vpt-session-badge is-{state}"', template)
+            self.assertIn(f'class="vpt-session-badge is-{state}', template)
+        self.assertIn("is-soon",template)
         self.assertIn("(prefers-reduced-motion: no-preference)", css)
         self.assertIn("animation: vpt-vote-ping 1s", css)
 

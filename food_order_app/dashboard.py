@@ -126,7 +126,7 @@ def page_context():
     invite_page,invite_size,invite_search=_invite_options(request)
     invite_pager=_invites(user,invite_page,invite_size,invite_search) if can_invites else page_window(0,1,invite_size)
     invites=invite_pager.pop("items",[])
-    result.update(caps, authenticated=True, person=access.name_of(user) if caps["can_daily"] or can_invites else "",
+    result.update(caps, authenticated=True, person=access.name_of(user),
                   role=ROLES[_business_role(user)] if can_invites else "Chưa được cấp quyền",
                   # Restore the inherited daily/wallet Home sections for
                   # eligible active roles, alongside Phase 2 event functions.
@@ -236,3 +236,15 @@ def enter():
     scope, session, path = _destination(principal, body)
     auth.issue_child(principal, scope, session)
     return auth._redirect(path)
+
+
+@frappe.whitelist(allow_guest=True, methods=["GET"])
+def profile():
+    from food_order_app import personal_profile
+    return personal_profile.get()
+
+
+@frappe.whitelist(allow_guest=True, methods=["POST"])
+def save_profile():
+    from food_order_app import personal_profile
+    return personal_profile.post()

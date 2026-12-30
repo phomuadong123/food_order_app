@@ -1,7 +1,7 @@
 import frappe
 
 UNIT = "Văn phòng Tỉnh uỷ tỉnh Tuyên Quang"
-TITLE = "Hệ thống quản lý Bếp ăn"
+TITLE = "Hệ thống quản lý hội nghị"
 SHORT = "Đặt cơm hằng ngày"
 COPYRIGHT_LINES = (
     "Bản quyền thuộc Văn phòng Tỉnh uỷ tỉnh Tuyên Quang",

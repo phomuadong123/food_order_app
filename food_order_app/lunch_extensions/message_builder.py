@@ -4,6 +4,7 @@ import re
 from zoneinfo import ZoneInfo
 
 from frappe.utils import get_datetime, get_system_timezone, getdate
+from food_order_app import person_names
 
 
 def _when(value):
@@ -37,7 +38,7 @@ def _meal_label(session_name, date):
 
 
 def render_message(row, *, event, recipient, vote_url, undo=None):
-    person = row.requester_real_name or row.requester_name or "người dùng"
+    person=person_names.value({"real_name":row.requester_real_name,"full_name":row.requester_name})
     subject = "của bạn" if recipient == row.target_zalo_user else "của " + person
     meal = _meal_label(row.session_name, row.meal_date)
     add = row.request_type == "Supplement"
@@ -68,12 +69,12 @@ def render_message(row, *, event, recipient, vote_url, undo=None):
         message = f"Có yêu cầu {new} của {person} cho {meal}."
         label = "Chi tiết và duyệt yêu cầu tại:"
     elif row.source == "Admin Direct":
-        processor = row.processor_name or "Quản trị"
+        processor = row.processor_name or person_names.UNKNOWN_ACTOR
         message = f"{processor} đã {direct} trực tiếp {subject} cho {meal}{_when(row.processed_at)}."
         reason = row.reason
     elif row.status in ("Approved", "Rejected"):
         decision = "duyệt" if row.status == "Approved" else "từ chối"
-        processor = row.processor_name or "quản trị"
+        processor = row.processor_name or person_names.UNKNOWN_ACTOR
         message = f"Yêu cầu {kind} {subject} cho {meal} đã được {processor} {decision}{_when(row.processed_at)}."
         reason = row.rejection_reason if row.status == "Rejected" else row.reason
     else:

@@ -36,7 +36,7 @@ def valid_entry(entry):
         return event is None and view is None and isinstance(hint,str) and bool(re.fullmatch("[a-f0-9]{64}",hint))
     if hint is not None:return False
     if page!="events":return event is None and view is None
-    if event is None:return view in (None,"create")
+    if event is None:return view in (None,"create","meal-select")
     try:domain.identifier(event)
     except (domain.Invalid,TypeError):return False
     return view is None or view in VIEWS
@@ -96,7 +96,7 @@ def destination(user,entry):
     if page=="reports" and role not in access.MANAGER_ROLES:return None
     if page=="events":
         from food_order_app.vptutq_events import event_service as events
-        if view=="create":
+        if view in ("create","meal-select"):
             if role!="Admin":return None
         elif event:
             doc=events._event(event)

@@ -29,7 +29,7 @@
             "fieldtype": "Data",
             "in_list_view": 1,
             "in_standard_filter": 1,
-            "label": "Tên đầy đủ"
+            "label": "Tên hiển thị Zalo"
         },
         {
             "default": "0",
@@ -50,7 +50,7 @@
             "fieldtype": "Data",
             "in_list_view": 1,
             "in_standard_filter": 1,
-            "label": "Tên thật"
+            "label": "Họ và tên (quản trị cập nhật)"
         },
         {
             "fieldname": "official_name",

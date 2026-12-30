@@ -365,11 +365,12 @@ class LateRequestContracts(unittest.TestCase):
         self.assertEqual(result["summary"]["Cancellation"],{"total":1,"statuses":{"Rejected":1}})
 
     def test_pending_manager_listing_distinguishes_request_count_from_serving_count(self):
-        self.db.sql.side_effect=[[(2,)], [row(name="r1"),row(name="r2")],
+        self.db.sql.side_effect=[[(2,)], [{"name":"r1","full_name":"Nick A","real_name":"Họ tên A"},{"name":"r2","full_name":"Nick B","real_name":""}],
                                  [row(request_type="Supplement",request_count=2,serving_count=9)]]
         result=self.api["admin_list_pending_adjustment_requests"]("meal-a",page=1,page_size=20)
         self.assertEqual(result["pagination"]["total_records"],2)
         self.assertEqual(result["summary"]["Supplement"],{"request_count":2,"serving_count":9})
+        self.assertEqual([x["display_name"] for x in result["data"]],["Họ tên A","Tên Zalo: Nick B"])
         for c in self.db.sql.call_args_list:
             q,args=c.args
             self.assertIn("request.status = 'Pending'",q)

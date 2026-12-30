@@ -134,5 +134,30 @@
         if(exact)add("Cuối",last,page>=last);
         root.append(nav);return root;
     }
-    window.VPTUTQUI=Object.freeze({toast,clear,flash,consumeFlash,pager});
+    // Names supplied with source metadata by the server are display-only.
+    // A legacy unsourced label must never be presented as a verified full name.
+    function personName(p){
+        if(!p || typeof p!=="object")return "Chưa có họ tên";
+        const name=typeof p.display_name==="string"?p.display_name.trim():"";
+        if(name)return name;
+        const real=typeof p.real_name==="string"?p.real_name.trim():"";
+        const zalo=typeof p.zalo_name==="string"?p.zalo_name.trim():"";
+        if(real)return real;
+        if(zalo)return "Tên Zalo: "+zalo;
+        const old=typeof p.full_name==="string"&&p.full_name.trim()||typeof p.guest_name==="string"&&p.guest_name.trim();
+        return old?"Tên ghi nhận trước đây: "+old:"Chưa có họ tên";
+    }
+    function actorName(p){
+        if(!p || typeof p!=="object")return "Không ghi nhận người thực hiện";
+        const type=p.actor_name_source;
+        if(type==="automatic")return "Tự động";
+        const name=typeof p.actor_name==="string"?p.actor_name.trim():"";
+        return ["real","zalo","native","historical"].includes(type)&&name?name:"Không ghi nhận người thực hiện";
+    }
+    function validRealName(value){
+        if(typeof value!=="string"||/\p{C}/u.test(value))return false;
+        const name=value.normalize("NFC").trim().replace(/\s+/g," ");
+        return !name||([...name].length<=140&&/\p{L}/u.test(name)&&/^[\p{L}\p{M} '’.‐‑-]+$/u.test(name));
+    }
+    window.VPTUTQUI=Object.freeze({toast,clear,flash,consumeFlash,pager,personName,actorName,validRealName});
 })();

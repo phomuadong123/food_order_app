@@ -7,6 +7,7 @@ import unittest
 CSS = pathlib.Path(__file__).resolve().parents[1] / "food_order_app" / "public" / "css"
 THEME = (CSS / "vptutq_theme.css").read_text(encoding="utf-8")
 CONFERENCE = (CSS / "conference.css").read_text(encoding="utf-8")
+EVENTS = (CSS / "vptutq_events.css").read_text(encoding="utf-8")
 
 
 def declarations(source, selector):
@@ -35,18 +36,25 @@ class VisualTokenTests(unittest.TestCase):
                 rule = declarations(THEME, f".vpt-session-badge.is-{state}")
                 self.assertGreaterEqual(contrast(rule["color"], rule["background"]), 4.5)
 
+    def test_event_and_soon_labels_contrast(self):
+        for state in ("planned","soon","ongoing","ended"):
+            rule=declarations(THEME,f'.vpt-timeline[data-phase="{state}"] .vpt-timeline-badge')
+            self.assertGreaterEqual(contrast(rule["color"],rule["background"]),4.5)
+        rule=declarations(THEME,".vpt-session-badge.is-upcoming.is-soon")
+        self.assertGreaterEqual(contrast(rule["color"],rule["background"]),4.5)
+
     def test_input_edges_on_light_field_surface(self):
         rule = declarations(THEME, '.vpt-main :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea)')
         self.assertGreaterEqual(contrast(rule["border-color"], "#ffffff"), 3.0)
 
     def test_open_state_animations_stop_by_five_seconds(self):
-        for name, css in (("vpt-vote-ping", THEME), ("vpt-vote-pulse", THEME), ("vpt-conference-ring", CONFERENCE)):
+        for name, css in (("vpt-vote-ping", THEME), ("vpt-timeline-ring", THEME), ("vpt-conference-ring", CONFERENCE), ("vpt-fallback-ring", EVENTS)):
             with self.subTest(animation=name):
                 declaration = re.search(r"animation:\s*" + name + r"\s+([^;}]+)", css)
                 self.assertIsNotNone(declaration)
                 shorthand = declaration[1].strip()
                 self.assertNotIn("infinite", shorthand)
-                # These three status indicators use duration, easing and an optional repetition count.
+                # Status indicators use duration, easing and an optional repetition count.
                 duration = re.match(r"([\d.]+)s\s+", shorthand)
                 self.assertIsNotNone(duration)
                 repeats = re.search(r"\s(\d+)\s*$", shorthand)
