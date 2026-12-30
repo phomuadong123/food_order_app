@@ -1,34 +1,38 @@
-<link rel="stylesheet" href="/assets/food_order_app/css/vptutq_theme.css?v=13">
+<link rel="stylesheet" href="/assets/food_order_app/css/vptutq_theme.css?v=14">
 <header class="vpt-brand">
   <div class="vpt-wrap">
-    {% if brand.logo %}<img src="{{ brand.logo | e }}" alt="">{% endif %}
-    <div class="vpt-brand-heading"><span>{{ brand.unit | upper }}</span><strong>{{ brand.title | upper }}</strong></div>
+    <div class="vpt-brand-identity">
+      {% set header_logo = brand.header_logo | default(brand.logo) %}
+      {% if header_logo %}<img src="{{ header_logo | e }}" alt="" width="48" height="48">{% endif %}
+      <div class="vpt-brand-heading"><span>{{ brand.unit | upper }}</span><strong>{{ brand.title | upper }}</strong></div>
+    </div>
     {% set account_profile = profile_available | default(false) %}
     {% set account_home = dashboard is defined and dashboard.authenticated %}
     {% if account_profile or account_home %}
+      {% set account_role = profile_role_label if account_profile else dashboard.role %}
+      {% set account_dashboard_csrf = profile_dashboard_csrf if account_profile else dashboard.dashboard_csrf %}
+      {% set account_frappe_csrf = profile_frappe_csrf if account_profile else dashboard.csrf_token %}
       <div class="vpt-brand-account" aria-label="Tài khoản">
-        {% if account_profile %}
+        {% if account_profile or (account_dashboard_csrf and account_frappe_csrf) %}
           <details class="vpt-account-menu" data-vpt-account-menu>
             <summary class="vpt-account-trigger"><span id="vpt-person">Xin chào, {{ person | e }}</span><span class="vpt-account-chevron" aria-hidden="true"></span></summary>
-            <div class="vpt-account-panel"><a href="/thong-tin-ca-nhan"{% if profile_page | default(false) %} aria-current="page"{% endif %}>Thông tin cá nhân</a></div>
+            <div class="vpt-account-panel">
+              {% if account_profile %}<a href="/thong-tin-ca-nhan"{% if profile_page | default(false) %} aria-current="page"{% endif %}>Thông tin cá nhân</a>{% endif %}
+              {% if account_dashboard_csrf and account_frappe_csrf %}
+                <form class="vpt-account-logout" method="post" action="/api/method/food_order_app.dashboard.logout">
+                  <input type="hidden" name="csrf_token" value="{{ account_frappe_csrf | e }}">
+                  <input type="hidden" name="dashboard_csrf" value="{{ account_dashboard_csrf | e }}">
+                  <button type="submit">Đăng xuất</button>
+                </form>
+              {% endif %}
+            </div>
           </details>
         {% else %}
           <p class="vpt-brand-person" id="vpt-person">{% if person %}Xin chào, {{ person | e }}{% endif %}</p>
         {% endif %}
-        {% set account_role = profile_role_label if account_profile else dashboard.role %}
         {% if account_role %}<span class="vpt-account-role">{{ account_role | e }}</span>{% endif %}
-        {% set account_dashboard_csrf = profile_dashboard_csrf if account_profile else dashboard.dashboard_csrf %}
-        {% set account_frappe_csrf = profile_frappe_csrf if account_profile else dashboard.csrf_token %}
-        {% if account_dashboard_csrf and account_frappe_csrf %}
-          <form class="vpt-account-logout" method="post" action="/api/method/food_order_app.dashboard.logout">
-            <input type="hidden" name="csrf_token" value="{{ account_frappe_csrf | e }}">
-            <input type="hidden" name="dashboard_csrf" value="{{ account_dashboard_csrf | e }}">
-            <button type="submit">Đăng xuất</button>
-          </form>
-        {% endif %}
       </div>
     {% elif show_conference_person %}<p class="vpt-brand-person" id="vpt-person">{% if person %}Xin chào, {{ person | e }}{% endif %}</p>{% endif %}
   </div>
 </header>
-
-{% if profile_available | default(false) %}<script defer src="/assets/food_order_app/js/vptutq_account.js?v=1"></script>{% endif %}
+{% if account_profile or (account_home and account_dashboard_csrf and account_frappe_csrf) %}<script defer src="/assets/food_order_app/js/vptutq_account.js?v=1"></script>{% endif %}

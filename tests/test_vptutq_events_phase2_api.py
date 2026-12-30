@@ -94,13 +94,15 @@ class Phase2ApiTests(unittest.TestCase):
         self.frappe.db.sql.side_effect = [[(3,)],[self.person("A")]]
         result = self.api.directory(search="_%", page=2, page_size=1)
         self.assertEqual(result["items"], [{"id":"A","full_name":"Khách","position":"Chức vụ",
-                                           "organization":"Đơn vị","department":"Phòng","available":True,
+                                           "organization":"Đơn vị","department":"Phòng","unit":"","available":True,
+                                            "catalog":{"agency_id":"","unit_id":"","department_id":"","position_id":""},
+                                            "catalog_state":{"agency_id":"legacy","unit_id":"missing","department_id":"legacy","position_id":"legacy"},
                                             "real_name":"Khách","zalo_name":"Nickname","display_name":"Khách","name_source":"real"}])
         self.assertTrue(result["has_next"])
         query, params = self.frappe.db.sql.call_args.args
         self.assertIn("u.oa_follower=1", query)
         self.assertIn("LIMIT %s OFFSET %s", query)
-        self.assertEqual(params, (*(["%!_!%%"]*6),1,1))
+        self.assertEqual(params, (*(["%!_!%%"]*7),1,1))
         self.assertEqual((result["total_records"],result["total_pages"]),(3,3))
         self.access.no_store.assert_called()
 
@@ -224,8 +226,8 @@ class Phase2ApiTests(unittest.TestCase):
         self.assertEqual(params[0],"G")
 
     def test_directory_search_matches_overlay_not_hidden_legacy(self):
-        for field,legacy in (("position","official_name"),("department","department")):
-            expression=f"CASE WHEN p.name IS NOT NULL THEN COALESCE(p.{field},'') ELSE COALESCE(u.{legacy},'') END"
+        for field,legacy,catalogue in (("position","official_name","j.position_name"),("department","department","od.agency_name")):
+            expression=f"CASE WHEN p.name IS NOT NULL THEN COALESCE({catalogue},p.{field},'') ELSE COALESCE(u.{legacy},'') END"
             self.assertIn(expression,self.api._DIRECTORY_COLUMNS)
             self.assertIn(expression,self.api._DIRECTORY_FILTER)
 

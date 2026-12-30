@@ -190,6 +190,18 @@ def _accept_timed(data):
         return hold("invalid_direction")
     if data["type"]!="text":
         return hold("unsupported_message_type")
+    from .government_reply_contract import parse_action
+    parsed_action=parse_action(data["message"])
+    if parsed_action is not None:
+        # Historical event receipts used an account-independent provider-ID
+        # key. A new scoped Gov action (event OR meal) cannot legitimately
+        # reuse an already consumed legacy message ID. Hold before looking
+        # up/actioning the binding, even across OA generations or scopes.
+        old_id_key=d.digest(["oa-event-response-v1",data["message_id"]])
+        if frappe.db.get_value(RECEIPT,{"receipt_key":old_id_key},"name",for_update=True):
+            return hold("legacy_duplicate")
+        from .government_actions import apply_verified_action
+        return apply_verified_action(data,actor,base,hold,parsed_action)
     code=_message_code(data["message"])
     if code is None:
         return hold("not_event_reply")
@@ -207,6 +219,14 @@ def _accept_timed(data):
     scope={"actor_zalo":actor.name,"event":doc.name,"invitation":invite.name,
            "event_code":code,"guest_name":invite.guest_name,"command_text":command,
            **(value or ({"response_state":"Substitute"} if problem=="substitute_details_required" else {}))}
+    return _record_timed_event(data,actor,doc,invite,scope,base,hold,value,problem,code=code,check_legacy=True)
+
+
+def _record_timed_event(data,actor,doc,invite,scope,base,hold,value,problem,*,code=None,check_legacy=False):
+    """Shared exact native event response; no public or caller-trusted identity."""
+    occurred=epoch_local(data["time"]);requested=epoch_local(data["requested_epoch_ms"])
+    fetched=epoch_local(data["observed_epoch_ms"])
+    key=base["receipt_key"]
     if not invite.is_current:
         return hold("withdrawn_invitation",scope)
     # Historical reactivated rows with no actual activation timestamp: hold,
@@ -240,11 +260,12 @@ def _accept_timed(data):
         "status":"Held","reason":"ambiguous_same_time"},"name",for_update=True)
     if data["ambiguous_time"] or same_time_hold:
         return hold("ambiguous_same_time",scope)
-    legacy=frappe.db.get_value(RECEIPT,{"receipt_key":d.digest(["oa-event-response-v1",data["message_id"]])},
-                              "payload_digest",for_update=True)
-    if legacy:
-        expected=d.digest([actor.name,code,value])
-        return hold("legacy_duplicate" if legacy==expected else "conflicting_message",scope)
+    if check_legacy:
+        legacy=frappe.db.get_value(RECEIPT,{"receipt_key":d.digest(["oa-event-response-v1",data["message_id"]])},
+                                  "payload_digest",for_update=True)
+        if legacy:
+            expected=d.digest([actor.name,code,value])
+            return hold("legacy_duplicate" if legacy==expected else "conflicting_message",scope)
     latest=get_datetime(invite.responded_on) if invite.responded_on else None
     if latest is not None and occurred<latest:
         return hold("out_of_order",scope)

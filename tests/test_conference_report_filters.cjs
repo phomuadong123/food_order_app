@@ -13,7 +13,7 @@ function mount(service = false) {
     if (!service) form.elements.kind = kind;
     const queue = [];
     const readings = [];
-    const context = { document: { querySelector: () => null }, setTimeout: cb => queue.push(cb) };
+    const context = { window: {}, document: { querySelector: () => null }, setTimeout: cb => queue.push(cb) };
     // Access the private controller only inside this isolated test VM.
     const end = script.lastIndexOf("})();");
     assert.ok(end > 0);
@@ -49,7 +49,7 @@ test("service report: reset and submit work without a meal-type selector", () =>
 });
 
 test("conference detail omits absent role-only nodes but preserves meaningful empty values and counts", () => {
-    const context = { document: { querySelector: () => null } };
+    const context = { window: {}, document: { querySelector: () => null } };
     const end = script.lastIndexOf("})();");
     vm.runInNewContext(script.slice(0, end) + "globalThis.renderSections = replaceConferenceSections;" + script.slice(end), context);
     const received = [];

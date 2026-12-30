@@ -35,6 +35,9 @@ class Outcome:
     recipient:str|None=None
     message_attempted_epoch_ms:int|None=None
     upload_attempted_epoch_ms:int|None=None
+    government_reason:str|None=None
+    quota_before:int|None=None
+    quota_after:int|None=None
 
 
 def command_text(code):

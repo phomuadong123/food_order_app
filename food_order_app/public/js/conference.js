@@ -5,7 +5,11 @@
     const guest = document.querySelector("#vpt-guest");
     const dialog = document.querySelector("#vpt-dialog");
     const notice = document.querySelector("#vpt-status");
+    let dialogReturn = null;
     const prefix = "/api/method/food_order_app.conference.";
+    const Org=window.VPTUTQOrgSelector;
+    const orgOptions=({kind,...params})=>api("catalog",{kind:"organization",option_kind:kind,...params});
+    const orgMeta=row=>["agency","unit","department","position"].map(k=>Org.metadata(row,k)).filter(v=>v!=="—").join(" · ");
     const periods = ["Sáng", "Trưa", "Tối"];
     const labels = {
         "Đang lấy ý kiến": "Đang mở đăng ký", "Hết hạn lấy ý kiến": "Đã hết hạn đăng ký",
@@ -116,6 +120,16 @@
             finally { node.disabled = false; }
         });
         return node;
+    }
+
+    function modalButton(label, action, options = {}) {
+        let node;
+        node = button(label, () => action(node.closest(".vpt-menu")?.querySelector(":scope > summary") || node), options);
+        return node;
+    }
+
+    function modalFrom(opener, title, elements, submit, label) {
+        return modal(title, elements, submit, label, opener);
     }
 
     function select(name, options, value) {
@@ -253,14 +267,15 @@
             el("div",{},el("small",{},"Đăng ký: "),conferenceState(row.status)));
     }
 
-    function modal(title, elements, submit, label = "Lưu") {
+    function modal(title, elements, submit, label = "Lưu", opener = document.activeElement) {
+        if (opener?.isConnected && opener !== document.body && opener !== document.documentElement && !dialog.contains(opener)) dialogReturn=opener;
         const body = el("div", { class: "vpt-dialog-body" }, elements);
         const form = el("form", {}, body);
         const errorMessage = el("p", { role: "alert", class: "vpt-error" });
-        const close = button(submit ? "Hủy" : "Đóng", () => dialog.close());
+        const close = submit ? button("Hủy", () => dialog.close()) : null;
         const dismiss = button("×", () => dialog.close(), { "aria-label": "Đóng hộp thoại", class: "vpt-dismiss" });
         const save = el("button", { type: "submit", class: "vpt-primary" }, label);
-        form.append(errorMessage, el("div", { class: "vpt-actions" }, close, submit ? save : null));
+        if (submit) form.append(errorMessage, el("div", { class: "vpt-actions" }, close, save));
         if (submit) form.addEventListener("submit", async event => {
             event.preventDefault();
             save.disabled = close.disabled = dismiss.disabled = true;
@@ -277,9 +292,15 @@
         });
         dialog.oncancel = event => { if (save.disabled) event.preventDefault(); };
         dialog.setAttribute("aria-labelledby", "vpt-dialog-title");
-        dialog.replaceChildren(el("div", { class: "vpt-dialog-head" },
-            el("h2", { id: "vpt-dialog-title" }, title), dismiss), form);
+        const heading = el("h2", { id: "vpt-dialog-title", tabindex: "-1" }, title);
+        dialog.replaceChildren(el("div", { class: "vpt-dialog-head" }, heading, dismiss), form);
+        dialog.onclose = () => {
+            if(dialog.open)return;
+            const target=dialogReturn;dialogReturn=null;
+            if(target?.isConnected && !target.disabled)target.focus({preventScroll:true});
+        };
         dialog.showModal();
+        heading.focus({preventScroll:true});
     }
 
     function excel(label, kind, conference = "", filters = {}) {
@@ -288,10 +309,10 @@
     }
 
     function upload(kind, refresh, conference = "") {
-        return button("Nhập Excel", () => {
+        return modalButton("Nhập Excel", opener => {
             const input = el("input", { type: "file", accept: ".xlsx", required: true });
             const template = excel("Tải tệp mẫu", kind + "_template");
-            modal("Nhập Excel", [el("p", {}, "Dùng tệp mẫu và giữ nguyên tiêu đề cột. Tối đa 1.000 dòng và 2 MB."),
+            modalFrom(opener, "Nhập Excel", [el("p", {}, "Dùng tệp mẫu và giữ nguyên tiêu đề cột. Tối đa 1.000 dòng và 2 MB."),
                 template, el("label", {}, "Tệp danh sách", input)], async () => {
                 const data = new FormData();
                 data.append("file", input.files[0]);
@@ -320,7 +341,7 @@
         const active = select("", [["", "Tất cả trạng thái"], ["1", "Đang hoạt động"], ["0", "Ngừng sử dụng"]]);
         active.setAttribute("aria-label", "Lọc theo trạng thái");
         const results = el("div");
-        const edit = (record = { active: 1 }) => modal(record.name ? "Cập nhật" : "Thêm mới",
+        const edit = (record = { active: 1 }, opener) => modalFrom(opener, record.name ? "Cập nhật" : "Thêm mới",
             el("div", { class: "vpt-grid" }, definitions.map(def => field(def, record[def[0]], agencies))),
             async form => {
                 await api("save_catalog", { kind, name: record.name, values: values(form) }, true);
@@ -340,30 +361,32 @@
                     row.phone, row.zalo_verified ? "Đã xác minh" : "Chưa xác minh"]
                     : [row.agency_code, row.agency_name, row.abbreviation]),
                 row.active ? "Đang hoạt động" : "Ngừng sử dụng",
-                ...(!limitedAgency ? [button("Sửa", () => edit(row))] : []),
+                ...(!limitedAgency ? [modalButton("Sửa", opener => edit(row, opener))] : []),
             ]))));
         }
         for (const element of [search, agencyFilter, active]) element.addEventListener("input", draw);
         draw();
-        content.replaceChildren(heading(title, button("Thêm mới", () => edit(), { class: "vpt-primary" }),
-            menu("Excel", limitedAgency ? null : upload(kind, () => catalog(kind)),
-                limitedAgency ? null : excel("Tải mẫu", kind + "_template"), excel("Xuất Excel", kind))),
+        content.replaceChildren(heading(title, modalButton("Thêm mới", opener => edit(undefined, opener), { class: "vpt-primary" }),
+            kind==="agency"&&!limitedAgency?el("a",{class:"vpt-link-button",href:"/khach-moi?view=organization-catalog"},"Danh mục phân cấp / Nhập Excel"):null,
+            menu("Excel", limitedAgency || kind==="agency" ? null : upload(kind, () => catalog(kind)),
+                limitedAgency || kind==="agency" ? null : excel("Tải mẫu", kind + "_template"), excel("Xuất Excel", kind))),
             el("div", { class: "vpt-filters" }, search, kind === "guest" ? agencyFilter : null, active), results);
     }
 
-    function conferenceCreateChoice(){
-        modal("Tạo phiên đăng ký",[
+    function conferenceCreateChoice(opener=content.querySelector("[data-vpt-create-trigger]")){
+        modalFrom(opener,"Tạo phiên đăng ký",[
             el("p",{},"Bạn muốn tạo cơm hội nghị theo sự kiện có sẵn hay tạo phiên độc lập?"),
-            el("div",{class:"vpt-actions"},
+            el("div",{class:"vpt-dialog-choice"},
                 el("a",{class:"vpt-link-button vpt-primary",href:"/su-kien?view=meal-select"},"Theo sự kiện có sẵn"),
-                button("Tạo phiên độc lập",async()=>{dialog.close();try{await conferenceForm();}catch(error){status(error.message,true);}}))
+                button("Tạo phiên độc lập",async()=>{const original=dialogReturn;dialog.close();try{await conferenceForm({},original);}catch(error){status(error.message,true);}}))
         ]);
     }
-    async function conferenceForm(record = {}) {
-        const [agencies, guests] = await Promise.all([
-            api("catalog", { kind: "agency" }), record.name ? [] : api("zalo_users"),
-        ]);
-        const picker = record.name ? null : guestPicker(guests);
+    async function conferenceForm(record = {}, opener) {
+        const agencies=record.name&&!record.organizer_label?await api("catalog",{kind:"agency"}):[];
+        const label=record.organizer_label||agencies.find(row=>row.name===record.organizer)?.agency_name||"";
+        const organizer=Org.create({levels:[{key:"organizer",label:"Đơn vị tổ chức *"}],getOptions:orgOptions,
+            initial:{organizer:{id:record.organizer||"",label}}});
+        const picker = record.name ? null : guestPicker();
         const meals = el("div");
         function addMeal(row = {}) {
             const index = meals.children.length + 1;
@@ -377,22 +400,23 @@
         for (const row of record.meals || [{}]) addMeal(row);
         const registrationFields = new Set(["registration_starts_on", "deadline"]);
         const optionalFields = new Set(["message", "notes"]);
-        const renderFields = definitions => el("div", { class: "vpt-grid" }, definitions.map(def =>
+        const renderFields = definitions => el("div", { class: "vpt-grid" }, definitions.map(def => def[0]==="organizer"?organizer.node:
             field(def, record[def[0]], agencies.filter(row => row.active || row.name === record.organizer))));
-        modal(record.name ? "Cập nhật phiên đăng ký" : "Tạo phiên đăng ký", [
+        modalFrom(opener, record.name ? "Cập nhật phiên đăng ký" : "Tạo phiên đăng ký", [
             el("h3", {}, "Thông tin hội nghị"),
             renderFields(conferenceFields.filter(def => !registrationFields.has(def[0]) && !optionalFields.has(def[0]))),
             el("h3", {}, "Thời gian đăng ký"), renderFields(conferenceFields.filter(def => registrationFields.has(def[0]))),
             el("h3", {}, "Danh sách bữa ăn"), meals, button("Thêm bữa", () => addMeal()),
-            picker ? el("details", { class: "vpt-disclosure" }, el("summary", {}, "Chọn khách mời"), picker.node) : null,
+            picker ? el("details", { class: "vpt-disclosure",open:true }, el("summary", {}, "Chọn khách mời"), picker.node) : null,
             el("details", { class: "vpt-disclosure" }, el("summary", {}, "Thông tin bổ sung"),
                 renderFields(conferenceFields.filter(def => optionalFields.has(def[0])))),
         ], async form => {
             const data = values(form);
+            data.organizer=organizer.values().organizer.id;if(!data.organizer)throw new Error("Vui lòng chọn đơn vị tổ chức trong danh mục.");
             data.venue = form.querySelector("input[name=venue]").value;
             data.meals = [...meals.children].map(row => Object.fromEntries(
                 [...row.querySelectorAll("[name]")].map(input => [input.name, input.value])));
-            if (picker) data.zalo_users = [...picker.picked];
+            if (picker) { picker.ready(); data.zalo_users = [...picker.picked]; }
             const name = await api("save_conference", { name: record.name, values: data }, true);
             window.VPTUTQUI?.flash(record.name?"Đã lưu thông tin hội nghị.":"Đã tạo bản nháp hội nghị.");
             location.assign("/xac-nhan-com-hoi-nghi?" + new URLSearchParams({ conference: name }));
@@ -429,7 +453,7 @@
         search.addEventListener("input",()=>reset(true));
         for(const control of [state,start.firstElementChild,end.firstElementChild])control.addEventListener("change",()=>reset());
         content.replaceChildren(heading("Quản lý cơm hội nghị", content.dataset.office === "1"
-            ? button("Tạo phiên đăng ký", conferenceCreateChoice, { class: "vpt-primary" }) : null,
+            ? modalButton("Tạo phiên đăng ký", conferenceCreateChoice, { class: "vpt-primary", "data-vpt-create-trigger": "" }) : null,
             excel("Xuất Excel", "conferences")),
         el("div", { class: "vpt-filters vpt-report-filters" },
             el("label", {}, "Tên hội nghị", search), el("label", {}, "Trạng thái", state), start, end), results);
@@ -503,6 +527,7 @@
                 const body = el("details", {}, el("summary", {}, "Xem n\u1ed9i dung"),
                     info.reason ? el("p", {}, info.reason) : null,
                     ...String(info.content || "").split("\n").filter(Boolean).map(line => el("p", {}, line)),
+                    ...(Array.isArray(info.meals)?info.meals.filter(m=>m&&typeof m.status==="string").map(m=>el("p",{},[m.period,m.meal_date,m.venue,m.status].filter(Boolean).join(" - ")+(m.provider_on?" ("+datetime(m.provider_on)+")":""))):[]),
                     info.provider_on ? el("p", {}, "OA ghi nh\u1eadn: " + datetime(info.provider_on)) : null,
                     info.checked_on ? el("p", {}, "Ki\u1ec3m tra l\u00fac: " + datetime(info.checked_on)) : null);
                 return [event.details.recipient_display_name || "Chưa có họ tên", info.status, datetime(event.creation), datetime(info.attempted_on), body];
@@ -537,56 +562,128 @@
         return [el("div", { class: "vpt-filters" }, search, action), results];
     }
 
-    function guestPicker(guests, invited = new Set()) {
-        const units = [...new Set(guests.map(row => row.agency_name).filter(Boolean))].sort();
-        const search = el("input", { placeholder: "Tìm theo tên, chức vụ, cơ quan", "aria-label": "Tìm khách" });
-        const filter = select("", [["", "Tất cả cơ quan"], ...units]);
-        filter.setAttribute("aria-label", "Lọc khách theo cơ quan");
-        const list = el("div", { class: "vpt-picker-list" });
-        const count = el("strong", { "aria-live": "polite" });
-        const showPicked = el("input", { type: "checkbox" });
-        const picked = new Set();
-        const updateCount = () => { count.textContent = "Đã chọn " + picked.size + " người"; };
-        const visibleRows = () => {
-            const query = search.value.trim().toLocaleLowerCase("vi");
-            return guests.filter(row => (!showPicked.checked || picked.has(row.name))
-                && (!filter.value || filter.value === row.agency_name)
-                && [personName(row),row.real_name,row.zalo_name,row.position,row.agency_name].join(" ").toLocaleLowerCase("vi").includes(query));
-        };
-        function draw() {
-            updateCount();
-            list.replaceChildren(paginate(visibleRows(), page => el("div", {}, page.length ? page.map(row => {
-                const alreadyInvited = invited.has(row.name);
-                const box = el("input", { type: "checkbox", checked: picked.has(row.name), disabled: alreadyInvited });
-                box.addEventListener("change", () => {
-                    if (box.checked) picked.add(row.name);
-                    else picked.delete(row.name);
-                    if (showPicked.checked) draw();
-                    else updateCount();
-                });
-                return el("label", {}, box, " " + [personName(row), row.position, row.agency_name,
-                    alreadyInvited ? "Đã có trong danh sách" : ""].filter(Boolean).join(" · "));
-            }) : el("p", {}, "Không có người dùng phù hợp.")), 8));
+    // Selection remains one Set across page, search and catalogue filter changes.
+    // IDs are native map names, not Zalo IDs. Only the server supplies candidates.
+    function guestSelection(invited, limit=10000) {
+        const picked=new Set(),unavailable=new Set();
+        const valid=id=>typeof id==="string"&&id.length>0&&id.length<=140&&!/[\x00-\x1f\x7f]/.test(id);
+        function idsExact(ids){if(!Array.isArray(ids)||!ids.every(valid)||new Set(ids).size!==ids.length)throw new Error("Danh sách lựa chọn không hợp lệ.");return ids;}
+        function add(ids){
+            const next=new Set(picked);
+            for(const id of idsExact(ids))if(!invited.has(id))next.add(id);
+            if(next.size>limit)throw new Error("Danh sách lựa chọn vượt giới hạn. Vui lòng thu hẹp bộ lọc.");
+            for(const id of next)picked.add(id);
         }
-        search.addEventListener("input", draw);
-        filter.addEventListener("change", draw);
-        showPicked.addEventListener("change", () => { search.value = ""; filter.value = ""; draw(); });
-        draw();
-        const commands = el("div", { class: "vpt-actions" }, count,
-            button("Chọn tất cả kết quả", () => {
-                visibleRows().filter(row => !invited.has(row.name)).forEach(row => picked.add(row.name));
+        function selectAll(result){
+            if(!result||!Number.isInteger(result.total_records)||result.total_records<0||result.total_records>limit||
+               !Array.isArray(result.ids)||result.ids.length!==result.total_records)throw new Error("Danh sách lựa chọn không hợp lệ.");
+            add(result.ids);
+        }
+        function remove(id){picked.delete(id);unavailable.delete(id);}
+        function clear(){picked.clear();unavailable.clear();}
+        function selectedPage(page,size){const all=[...picked],max=Math.max(1,Math.ceil(all.length/size));page=Math.max(1,Math.min(page,max));return {ids:all.slice((page-1)*size,page*size),pager:{page,page_size:size,total_records:all.length,total_pages:max,has_next:page<max}};}
+        function materialize(ids,result){
+            idsExact(ids);if(!result||!Array.isArray(result.items))throw new Error("Dữ liệu danh sách không hợp lệ.");
+            const missing=idsExact(result.unavailable_ids),expected=new Set(ids),rows=new Map();
+            for(const row of result.items){
+                if(!row||!valid(row.name)||!expected.has(row.name)||rows.has(row.name)||row.available===false||(row.id!=null&&row.id!==row.name))throw new Error("Dữ liệu danh sách không hợp lệ.");
+                rows.set(row.name,row);
+            }
+            for(const id of missing){if(!expected.has(id)||rows.has(id))throw new Error("Dữ liệu danh sách không hợp lệ.");rows.set(id,{name:id,available:false,display_name:"Không còn khả dụng"});}
+            if(rows.size!==expected.size)throw new Error("Dữ liệu danh sách không đầy đủ.");
+            for(const id of ids)if(picked.has(id)){if(rows.get(id).available===false)unavailable.add(id);else unavailable.delete(id);}
+            return ids.map(id=>rows.get(id));
+        }
+        function selectedBatches(ids){
+            idsExact(ids);const batches=[];let batch=[];
+            for(const id of ids){
+                const next=[...batch,id],encoded=new URLSearchParams({selected_ids:JSON.stringify(next)}).toString().length;
+                if(batch.length&&(next.length>25||encoded>6000)){batches.push(batch);batch=[id];}
+                else batch=next;
+                if(new URLSearchParams({selected_ids:JSON.stringify(batch)}).toString().length>6000)throw new Error("Danh sách lựa chọn không hợp lệ.");
+            }
+            if(batch.length)batches.push(batch);return batches;
+        }
+        function ready(){if(unavailable.size)throw new Error("Có khách đã chọn không còn khả dụng. Vui lòng kiểm tra và bỏ chọn trước khi lưu.");}
+        return {picked,add,selectAll,remove,clear,selectedPage,materialize,selectedBatches,ready};
+    }
+    function guestPicker(invited = new Set()) {
+        const search=el("input",{placeholder:"Tìm họ tên, chức vụ, cơ quan", "aria-label":"Tìm khách"});
+        const list=el("div",{class:"vpt-picker-list"}),count=el("strong",{"aria-live":"polite"}),showPicked=el("input",{type:"checkbox"});
+        const state=guestSelection(invited),picked=state.picked;
+        let page=1,size=25,seq=0,visible=[],bulkSeq=0,bulkPending=false,drawing=false;
+        let allButton,pageButton;
+        function controls(){if(allButton)allButton.disabled=bulkPending||drawing||showPicked.checked;if(pageButton)pageButton.disabled=bulkPending||drawing||!visible.length;}
+        function cancelBulk(){bulkSeq++;bulkPending=false;controls();}
+        const filter=Org.filter({getOptions:orgOptions,onChange:()=>{cancelBulk();showPicked.checked=false;page=1;draw();}});
+        const updateCount=()=>{count.textContent=(bulkPending?"Đang chọn kết quả… · ":"")+"Đã chọn "+picked.size+" người";controls();};
+        const currentQuery=()=>({search:search.value.trim(),...filter.params()});
+        function render(rows,result){
+            visible=rows;
+            list.replaceChildren(el("div",{},rows.length?rows.map(row=>{
+                const alreadyInvited=invited.has(row.name),box=el("input",{type:"checkbox",checked:picked.has(row.name),
+                    disabled:alreadyInvited||row.available===false&&!picked.has(row.name)});
+                box.addEventListener("change",()=>{
+                    cancelBulk();
+                    try{box.checked?state.add([row.name]):state.remove(row.name);}
+                    catch(error){box.checked=picked.has(row.name);status(error.message,true);}
+                    updateCount();if(showPicked.checked)draw();
+                });
+                return el("label",{},box," "+[personName(row),orgMeta(row),alreadyInvited?"Đã có trong danh sách":""].filter(Boolean).join(" · "));
+            }):el("p",{},"Không có người dùng phù hợp.")));
+            if(window.VPTUTQUI?.pager)list.append(window.VPTUTQUI.pager(result,n=>{page=n;draw()},n=>{page=1;size=n;draw()},"khách mời"));
+            updateCount();
+        }
+        async function draw(){
+            const token=++seq;drawing=true;visible=[];controls();list.setAttribute("aria-busy","true");list.replaceChildren(el("p",{},"Đang tải danh sách."));
+            try{
+                if(showPicked.checked){
+                    const part=state.selectedPage(page,size);page=part.pager.page;
+                    const rows=[];
+                    // Each selected-page slice is server-revalidated in bounded requests.
+                    // Never turn an unreturned ID into a silently dropped selection.
+                    for(const ids of state.selectedBatches(part.ids)){
+                        const r=await api("zalo_users",{selected_ids:ids});
+                        if(token!==seq||!list.isConnected)return;
+                        rows.push(...state.materialize(ids,r));
+                    }
+                    if(token!==seq||!list.isConnected)return;
+                    render(rows,part.pager);return;
+                }
+                const r=await api("zalo_users",{page,page_size:size,...currentQuery()});
+                if(token!==seq||!list.isConnected)return;if(!Array.isArray(r.items))throw new Error("Dữ liệu danh sách không hợp lệ.");
+                page=r.page;render(r.items,r);
+            }catch(error){if(token===seq&&list.isConnected)list.replaceChildren(el("p",{},error.message),button("Thử lại",draw));}
+            finally{if(token===seq){drawing=false;list.removeAttribute("aria-busy");controls();}}
+        }
+        async function selectAllResults(){
+            if(bulkPending||showPicked.checked)return;
+            const token=++bulkSeq,query=currentQuery(),scope=JSON.stringify(query);
+            bulkPending=true;updateCount();
+            try{
+                const r=await api("zalo_users",{...query,select_all:1});
+                if(token!==bulkSeq||!list.isConnected||showPicked.checked||JSON.stringify(currentQuery())!==scope)return;
+                state.selectAll(r);
                 draw();
-            }),
-            button("Bỏ chọn tất cả", () => { picked.clear(); draw(); }),
-            el("label", {}, showPicked, " Xem người đã chọn"));
-        return { picked, node: el("div", {}, el("div", { class: "vpt-grid" }, search, filter), commands, list) };
+            }catch(error){if(token===bulkSeq&&list.isConnected)status(error.message,true);}
+            finally{if(token===bulkSeq){bulkPending=false;updateCount();}}
+        }
+        let timer;search.addEventListener("input",()=>{cancelBulk();showPicked.checked=false;page=1;seq++;visible=[];controls();clearTimeout(timer);timer=setTimeout(draw,200);});
+        showPicked.addEventListener("change",()=>{cancelBulk();page=1;draw();});
+        pageButton=button("Chọn trang này",()=>{cancelBulk();try{state.add(visible.filter(row=>!invited.has(row.name)&&row.available!==false).map(row=>row.name));draw();}catch(error){status(error.message,true);}});
+        allButton=button("Chọn tất cả kết quả",selectAllResults);
+        const commands=el("div",{class:"vpt-actions"},count,pageButton,allButton,
+            button("Bỏ chọn tất cả",()=>{cancelBulk();state.clear();draw();}),el("label",{},showPicked," Xem người đã chọn"));
+        updateCount();queueMicrotask(draw);
+        return {picked,node:el("div",{},search,filter.node,commands,list),ready(){if(bulkPending||drawing&&showPicked.checked)throw new Error("Vui lòng chờ tải danh sách khách mời.");state.ready();}};
     }
 
-    async function chooseGuests(conf, refresh) {
-        const invited = new Set(conf.invites.map(row => row.zalo_user));
-        const picker = guestPicker(await api("zalo_users"), invited);
-        modal("Bổ sung khách mời", picker.node, async () => {
-            const { picked } = picker;
+    async function chooseGuests(conf, refresh, opener) {
+        if(conf.roster_compact!==true||!Array.isArray(conf.invited_user_ids))throw new Error("Chưa tải được danh sách khách mời.");
+        const invited = new Set(conf.invited_user_ids);
+        const picker = guestPicker(invited);
+        modalFrom(opener, "Bổ sung khách mời", picker.node, async () => {
+            picker.ready();const { picked } = picker;
             if (!picked.size) throw new Error("Chọn ít nhất một khách mời.");
             await api("add_guests", { conference: conf.name, guests: [...picked] }, true);
             await refresh();
@@ -595,7 +692,7 @@
     }
 
     function copyTracking(path) {
-        return button("Sao chép link theo dõi", async () => {
+        return modalButton("Sao chép link theo dõi", async opener => {
             const url = new URL(path, location.origin).href;
             if (navigator.clipboard) {
                 try {
@@ -604,7 +701,7 @@
                     return;
                 } catch { /* Show the URL for manual copying. */ }
             }
-            modal("Đường dẫn theo dõi", el("input", { readonly: true, value: url, "aria-label": "Đường dẫn theo dõi" }));
+            modalFrom(opener, "Đường dẫn theo dõi", el("input", { readonly: true, value: url, "aria-label": "Đường dẫn theo dõi" }));
             status("Không thể sao chép tự động. Vui lòng sao chép thủ công.",false,"info");
         });
     }
@@ -629,7 +726,9 @@
     }
 
     async function conferenceDetail(name, office) {
-        const conf = await api("detail", { name });
+        const conf = await api("detail", { name, compact:1 });
+        if(conf.roster_compact!==true)throw new Error("Dữ liệu hội nghị không hợp lệ.");
+        const deliveryStates=Array.isArray(conf.delivery_states)?conf.delivery_states:[];
         const canReadOffice = office;
         if (conf.linked_event_meal) office = Boolean(office && conf.can_manage);
         const canEditStructure = office && !conf.linked_event_meal;
@@ -649,19 +748,18 @@
             await refresh();
             status("Đã cập nhật trạng thái hội nghị.");
         };
-        const requestNote = (title, action) => modal(title, field(["note", "Lý do", "textarea", true]),
+        const requestNote = (title, action, opener) => modalFrom(opener, title, field(["note", "Lý do", "textarea", true]),
             form => transition(action, values(form).note), title);
-        const send = async (mode, title) => {
+        const send = async (mode, title, opener) => {
             if (mode === "selected" && !selected.size) throw new Error("Chọn ít nhất một khách mời.");
             const expected_count = {
                 selected: selected.size, pending: counts.incomplete,
-                all: conf.invites.filter(row => !["Đã gửi giả lập", "Chờ gửi Zalo", "Đang gửi Zalo",
-                    "Đã gửi Zalo", "Chưa xác nhận gửi Zalo"].includes(row.delivery)).length,
-                new: conf.invites.filter(row => row.delivery === "Chưa gửi").length,
+                all: conf.send_counts?.all,
+                new: conf.send_counts?.new,
                 tracking: mode === "tracking" ? await api("tracking_count") : 0,
             }[mode];
-            if (!expected_count) throw new Error("Không có người nhận trong phạm vi này.");
-            modal(title, el("p", {}, "Số người nhận · " + expected_count), async () => {
+            if (!Number.isInteger(expected_count)||expected_count<=0) throw new Error("Không có người nhận trong phạm vi này.");
+            modalFrom(opener, title, el("p", {}, "Số người nhận · " + expected_count), async () => {
                 const results = mode === "tracking"
                     ? await api("send_tracking", { conference: name, expected_count }, true)
                     : await api("send", { conference: name, mode, invitations: [...selected], expected_count }, true);
@@ -670,13 +768,13 @@
                     .map(([label, quantity]) => display(label) + " · " + quantity).join(" · "),false,"info");
             }, "Xác nhận gửi");
         };
-        const sendButton = (mode, label) => button(label, () => send(mode, label));
+        const sendButton = (mode, label) => modalButton(label, opener => send(mode, label, opener));
         const commands = el("div", { class: "vpt-actions" },
             menu("Điều hướng", el("a", { href: "/com-hoi-nghi" }, "Danh sách hội nghị"),
                 el("a", { href: "/com-hoi-nghi?view=service" }, "Tổng hợp phục vụ")),
-            canEditStructure && draft ? button("Sửa hội nghị", () => conferenceForm(conf)) : null,
+            canEditStructure && draft ? modalButton("Sửa hội nghị", opener => conferenceForm(conf, opener)) : null,
             office && draft ? button("Mở đăng ký", () => transition("open"), { class: "vpt-primary" }) : null,
-            canEditStructure && canInvite ? menu("Quản lý khách mời", button("Thêm khách mời", () => chooseGuests(conf, refresh)),
+            canEditStructure && canInvite ? menu("Quản lý khách mời", modalButton("Thêm khách mời", opener => chooseGuests(conf, refresh, opener)),
                 upload("invite", refresh, name), excel("Mẫu danh sách mời", "invite_template")) : null,
             office && conf.can_notify ? menu("Gửi thông báo",
                 sending ? sendButton("all", "Gửi thông báo đăng ký") : null,
@@ -684,17 +782,17 @@
                 sending ? sendButton("new", "Gửi cho khách mới") : null,
                 sending ? sendButton("pending", "Nhắc khách chưa phản hồi") : null,
                 sendButton("tracking", "Gửi đường dẫn theo dõi")) : null,
-            office && (sending || expired) ? button("Chốt danh sách", () => {
+            office && (sending || expired) ? modalButton("Chốt danh sách", opener => {
                 const warning = counts.incomplete
                     ? "Còn " + counts.incomplete + " khách chưa phản hồi đủ các bữa."
                     : "Xác nhận chốt danh sách và khóa phản hồi của khách mời.";
-                modal("Chốt danh sách", [el("p", {}, warning), summary([
+                modalFrom(opener, "Chốt danh sách", [el("p", {}, warning), summary([
                     ["Khách mời", counts.invited], ["Đã phản hồi", counts.invited - counts.pending],
                     ["Chưa phản hồi", counts.pending], ["Tham gia", counts.yes],
                 ]), table(["Bữa ăn", "Địa điểm", "Số suất"], conf.summary.meals.map(
                     row => [mealLabel(row), row.venue, row.quantity]))], () => transition("close", "", true), "Xác nhận chốt");
             }, { class: "vpt-primary" }) : null,
-            menu("Trạng thái hội nghị", !conf.linked_event_meal && canReopenConference(conf, office) ? button("Mở lại", () => modal("Mở lại hội nghị", [
+            menu("Trạng thái hội nghị", !conf.linked_event_meal && canReopenConference(conf, office) ? modalButton("Mở lại", opener => modalFrom(opener, "Mở lại hội nghị", [
                 field(["note", "Lý do", "textarea", true]),
                 field(["deadline", "Hạn xác nhận mới", "datetime-local"], conf.deadline),
             ], form => {
@@ -702,7 +800,7 @@
                 return transition("reopen", data.note, false, data.deadline);
             }, "Mở lại")) : null,
             canCompleteConference(conf, office) ? button("Hoàn thành", () => transition("complete")) : null,
-            office && canInvite ? button("Hủy hội nghị", () => requestNote("Hủy hội nghị", "cancel")) : null),
+            office && canInvite ? modalButton("Hủy hội nghị", opener => requestNote("Hủy hội nghị", "cancel", opener)) : null),
             menu("Báo cáo và chia sẻ", excel("Xuất báo cáo hội nghị", "conference", name), copyTracking(conf.tracking_url)));
         const tally = summary([
             ["Khách mời", counts.invited], ["Tham gia", counts.yes], ["Không tham gia", counts.no],
@@ -710,28 +808,26 @@
             ["Tỷ lệ phản hồi", conf.summary.response_rate + "%"],
         ]);
         const search = el("input", { placeholder: "Tìm khách mời", "aria-label": "Tìm khách mời" });
-        const agency = select("", [["", "Tất cả cơ quan"], ...new Set(conf.invites.map(row => row.agency_name).filter(Boolean))]);
-        agency.setAttribute("aria-label", "Lọc theo cơ quan");
-        const response = select("", [["", "Mọi phản hồi"], "Tham gia", "Không tham gia", "Chưa phản hồi", "Phản hồi một phần"]);
+        const response = select("", [["all","Mọi phản hồi"],["yes","Tham gia"],["no","Không tham gia"],["pending","Chưa phản hồi"],["partial","Phản hồi một phần"]]);
         response.setAttribute("aria-label", "Lọc theo phản hồi");
         const meal = select("", [["", "Tất cả bữa"], ...conf.meals.map(row => [row.name, mealLabel(row)])]);
         meal.setAttribute("aria-label", "Lọc theo bữa đã đăng ký");
-        const delivery = select("", [["", "Mọi trạng thái thông báo"], ...[...new Set(conf.invites.map(row => row.delivery))]
-            .map(value => [value, display(value)])]);
+        const delivery = select("", [["", "Mọi trạng thái thông báo"], ...deliveryStates.map(value => [value, display(value)])]);
         delivery.setAttribute("aria-label", "Trạng thái thông báo");
         const selectedCount = el("p", { "aria-live": "polite" });
         const updateCount = () => { selectedCount.textContent = "Đã chọn " + selected.size + " khách"; };
         updateCount();
         const invites = el("div");
-        function draw() {
-            const query = search.value.toLocaleLowerCase("vi").trim();
-            const rows = conf.invites.filter(row => (!agency.value || row.agency_name === agency.value)
-                && (!response.value || responseLabel(row, conf.meals) === response.value)
-                && (!meal.value || row.answers[meal.value] === "yes")
-                && (!delivery.value || row.delivery === delivery.value)
-                && [personName(row),row.real_name,row.zalo_name,row.position,row.agency_name].join(" ").toLocaleLowerCase("vi").includes(query));
-            invites.replaceChildren(paginate(rows, page => table(
-                [...(office && sending ? ["Chọn"] : []), "Khách mời", "Phản hồi", "Bữa đã chọn", "Thông báo", "Cập nhật", ""], page.map(row => {
+        let invitePage=1,inviteSize=25,inviteSeq=0,inviteTimer;
+        const org=Org.filter({getOptions:orgOptions,onChange:()=>{invitePage=1;draw();}});
+        async function draw() {
+            const token=++inviteSeq;invites.setAttribute("aria-busy","true");invites.replaceChildren(el("p",{},"Đang tải danh sách."));
+            try{
+            const result=await api("invited_people",{conference:name,page:invitePage,page_size:inviteSize,search:search.value.trim(),response:response.value,meal_id:meal.value,delivery:office?delivery.value:"",...org.params()});
+            if(token!==inviteSeq||!invites.isConnected)return;
+            invitePage=result.page;
+            invites.replaceChildren(table(
+                [...(office && sending ? ["Chọn"] : []), "Khách mời", "Phản hồi", "Bữa đã chọn", "Thông báo", "Cập nhật", ""], result.items.map(row => {
                 const checkbox = el("input", { type: "checkbox", checked: selected.has(row.name),
                     "aria-label": "Chọn " + personName(row) });
                 checkbox.addEventListener("change", () => {
@@ -742,18 +838,18 @@
                 const registered = conf.meals.filter(item => row.answers[item.name] === "yes");
                 return [...(office && sending ? [checkbox] : []),
                     el("div", { class: "vpt-row-title" }, el("strong", {}, personName(row)),
-                        el("small", {}, [row.position, row.agency_name].filter(Boolean).join(" · ")),recordedName(row)),
+                        el("small", {}, orgMeta(row)),recordedName(row)),
                     responseLabel(row, conf.meals), `${registered.length}/${conf.meals.length}`,
                     display(row.delivery), datetime(row.responded_on),
                     menu("Thao tác",
-                        button("Xem chi tiết", () => modal(personName(row), [
+                        modalButton("Xem chi tiết", opener => modalFrom(opener, personName(row), [
                             recordedName(row),el("p", {}, conf.conference_name), el("p", {}, responseLabel(row, conf.meals)),
                             el("ul", {}, registered.map(item => el("li", {}, mealLabel(item), " · ", item.venue))),
                             office && row.response_note ? el("p", {}, row.response_note) : null,
                         ])),
-                        office ? button("Xem trước thông báo", async () => modal("Nội dung thông báo",
+                        office ? modalButton("Xem trước thông báo", async opener => modalFrom(opener, "Nội dung thông báo",
                             el("p", { class: "vpt-message" }, await api("preview", { conference: name, invitation: row.name })))) : null,
-                        responseCommand ? button(responseCommand, () => modal(responseCommand,
+                        responseCommand ? modalButton(responseCommand, opener => modalFrom(opener, responseCommand,
                             [el("p", {}, el("strong", {}, personName(row))), el("p", {}, conf.conference_name),
                                 el("p", {}, "Hiện tại · " + (registered.map(mealLabel).join(", ") || responseLabel(row, conf.meals))),
                                 ...answerFields(conf.meals, row.answers),
@@ -764,17 +860,20 @@
                                 await refresh();
                                 status("Đã cập nhật đăng ký.");
                             })) : null,
-                        canEditStructure && canInvite && row.delivery === "Chưa gửi" && !row.responded_on ? button("Xóa khỏi danh sách mời",
-                            () => modal("Xóa khỏi danh sách mời", el("p", {}, personName(row)), async () => {
+                        canEditStructure && canInvite && row.delivery === "Chưa gửi" && !row.responded_on ? modalButton("Xóa khỏi danh sách mời", opener => modalFrom(opener, "Xóa khỏi danh sách mời", el("p", {}, personName(row)), async () => {
                             await api("remove_guest", { conference: name, invitation: row.name }, true);
                             await refresh();
                             status("Đã xóa khỏi danh sách mời.");
                         }, "Xác nhận xóa")) : null)];
-            }))));
+            })));
+            if(window.VPTUTQUI?.pager)invites.append(window.VPTUTQUI.pager(result,n=>{invitePage=n;draw()},n=>{inviteSize=n;invitePage=1;draw()},"khách mời"));
+            }catch(error){if(token===inviteSeq&&invites.isConnected)invites.replaceChildren(el("p",{},error.message),button("Thử lại",draw));}
+            finally{if(token===inviteSeq)invites.removeAttribute("aria-busy");}
         }
-        for (const element of [search, agency, response, meal, delivery]) element.addEventListener("input", draw);
-        draw();
-        const messages = conf.events.filter(event => event.details.transport === "mock" || (event.details.transport === "zalo" && event.details.notification));
+        search.addEventListener("input",()=>{invitePage=1;inviteSeq++;clearTimeout(inviteTimer);inviteTimer=setTimeout(draw,200);});
+        for(const control of [response,meal,delivery])control.addEventListener("change",()=>{invitePage=1;draw();});
+        queueMicrotask(draw);
+        const messages = conf.events.filter(event => event.details.transport === "mock" || (["zalo","zalo-v2-government-reply"].includes(event.details.transport) && event.details.notification));
         const history = conf.events.filter(event => !event.details.transport);
         const serviceMeals = conf.closure.summary && (closed || conf.status === "Hoàn thành")
             ? conf.closure.summary.meals : conf.summary.meals;
@@ -784,11 +883,11 @@
             date(row.meal_date), row.meal_period, row.venue, row.quantity,
             closed || conf.status === "Hoàn thành" ? conf.service[row.name]?.status || "Chờ phục vụ" : "—",
         ])),
-        el("h2", {}, "Khách mời"), el("div", { class: "vpt-filters" }, search, agency, response, meal, office ? delivery : null),
+        el("h2", {}, "Khách mời"), el("div", { class: "vpt-filters" }, search, response, meal, office ? delivery : null),org.node,
         office && sending ? selectedCount : null, invites,
         canReadOffice ? el("div", { class: "vpt-actions" },
-            button("Lịch sử gửi thông báo", () => modal("Lịch sử gửi thông báo", notificationHistory(messages))),
-            button("Lịch sử hội nghị", () => modal("Lịch sử hội nghị", administrationHistory(history, conf.meals)))) : null);
+            modalButton("Lịch sử gửi thông báo", opener => modalFrom(opener, "Lịch sử gửi thông báo", notificationHistory(messages))),
+            modalButton("Lịch sử hội nghị", opener => modalFrom(opener, "Lịch sử hội nghị", administrationHistory(history, conf.meals)))) : null);
     }
 
     function wireReportFilters(controls, apply) {
@@ -843,7 +942,7 @@
                         el("a", { href: conferenceUrl(row.conference) }, row.conference_name), date(row.meal_date),
                         row.meal_period, row.venue, row.quantity + (row.forecast ? " dự kiến" : " đã chốt"),
                         row.coordinator, display(row.status),
-                        row.conference_status === "Đã chốt" && row.can_update_service !== false ? button("Cập nhật", () => modal("Cập nhật phục vụ", [
+                        row.conference_status === "Đã chốt" && row.can_update_service !== false ? modalButton("Cập nhật", opener => modalFrom(opener, "Cập nhật phục vụ", [
                             el("p", {}, el("strong", {}, row.conference_name)),
                             el("p", {}, [mealLabel(row), row.venue, row.quantity + " suất đã chốt"].filter(Boolean).join(" · ")),
                             el("p", {}, "Hiện tại · " + row.status),
@@ -863,7 +962,7 @@
                     ["Ngày", ...(filters.breakdown ? ["Bữa ăn"] : []), "Cơm hằng ngày", "Cơm hội nghị đã chốt", "Tổng cần phục vụ", "Thao tác"],
                     page.map(row => [
                         date(row.date), ...(filters.breakdown ? [row.period] : []), row.daily, row.conference, row.total,
-                        Object.keys(row.conferences).length ? button("Xem hội nghị", () => modal("Hội nghị trong báo cáo",
+                        Object.keys(row.conferences).length ? modalButton("Xem hội nghị", opener => modalFrom(opener, "Hội nghị trong báo cáo",
                             el("ul", {}, Object.entries(row.conferences).map(([name, title]) =>
                                 el("li", {}, el("a", { href: conferenceUrl(name) }, title)))))) : null,
                     ]), ["Tổng cộng", ...(filters.breakdown ? [""] : []), total("daily"), total("conference"), total("total"), ""])));
@@ -912,7 +1011,7 @@
             data.responded_on ? el("p", {}, "Cập nhật lúc " + datetime(data.responded_on)) : null,
             chosen.length ? el("ul", {}, chosen.map(row => el("li", {}, mealLabel(row), row.venue ? " · " + row.venue : ""))) : null,
             data.responded_on && pending.length ? el("p", {}, "Chưa phản hồi: " + pending.map(mealLabel).join(", ")) : null,
-            button("Lịch sử đăng ký", () => modal("Lịch sử đăng ký", historyEntries(data.history, data.meals))));
+            modalButton("Lịch sử đăng ký", opener => modalFrom(opener, "Lịch sử đăng ký", historyEntries(data.history, data.meals))));
         if (!data.editable) {
             const message = {
                 "Hết hạn lấy ý kiến": "Đã hết thời hạn đăng ký. Bạn có thể xem lại kết quả bên dưới.",
@@ -930,7 +1029,7 @@
         const count = el("strong", { "aria-live": "polite" });
         const save = el("button", { type: "submit", class: "vpt-primary" }, "Lưu và gửi");
         const errorMessage = el("p", { role: "alert", class: "vpt-error" });
-        const decline = button("Tôi không tham gia", () => modal("Xác nhận không tham gia",
+        const decline = modalButton("Tôi không tham gia", opener => modalFrom(opener, "Xác nhận không tham gia",
             el("p", {}, "Bạn sẽ không đăng ký bữa ăn nào tại hội nghị này."), () => submit([], true), "Xác nhận"));
         const form = el("form", {}, [...groups].map(([day, meals]) => el("fieldset", { class: "vpt-meal-group" },
             el("legend", {}, date(day)), meals.map(row => el("label", { class: "vpt-meal-choice" },

@@ -90,6 +90,18 @@ def public_row(row):
         for step in content.get("steps",[]):
             if isinstance(step,dict) and isinstance(step.get("file"),dict):
                 step["file"].pop("file_id",None)
+            if isinstance(step,dict) and isinstance(step.get("message"),dict):
+                message=step["message"]
+                attach=message.get("attachment")
+                payload=attach.get("payload") if isinstance(attach,dict) else None
+                buttons=payload.get("buttons") if isinstance(payload,dict) else None
+                if isinstance(buttons,list) and any(isinstance(b,dict) and isinstance(b.get("payload"),dict) for b in buttons):
+                    # Gov private binding hashes (and malformed nested payloads)
+                    # never leave the native audit. Preserve only known labels.
+                    from .government_reply_contract import CHOICES
+                    payload["buttons"]=[{"type":"gov.native.action","title":b["title"]} for b in buttons
+                        if isinstance(b,dict) and b.get("type") in ("oa.query.show","oa.query.hide")
+                        and b.get("title") in CHOICES.values()]
     occurred=None
     if row.provider_message_time and str(row.provider_message_time).isascii() and str(row.provider_message_time).isdigit():
         occurred=site_time(int(row.provider_message_time))

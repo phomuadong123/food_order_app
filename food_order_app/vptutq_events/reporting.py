@@ -16,7 +16,7 @@ from . import api as a
 from . import identity
 from . import report_access as r
 from food_order_app.pagination import page_window
-from food_order_app import person_names
+from food_order_app import person_names, organization_catalog as org
 
 MAX_EXPORT_ROWS = 20000
 MAX_MEAL_ROWS = 2000
@@ -38,7 +38,7 @@ _EVENT_SOURCE = """
 _EVENT_COLUMNS = f"""
     e.name AS event_id,e.event_code,e.title,e.event_type,e.organizer,e.starts_on,e.ends_on,
     {person_names.sql_display('u')} AS creator_name,{person_names.sql_source('u')} AS creator_name_source,
-    eg.name AS invitation_id,eg.guest_name,eg.guest_name_source,eg.position,eg.organization,eg.department,
+    eg.name AS invitation_id,eg.guest_name,eg.guest_name_source,eg.position,eg.organization,eg.unit,eg.department,eg.agency_ref,eg.unit_ref,eg.department_ref,eg.job_title_ref,
      guest_current.real_name AS map_real_name,guest_current.full_name AS map_zalo_name,
     eg.response_state,eg.substitute_name,eg.substitute_organization,eg.responded_on
 """
@@ -109,8 +109,7 @@ def _event_public(row):
             "organizer": _text(row["organizer"]), "creator_name": _text(row["creator_name"]),"creator_name_source":row.get("creator_name_source") or "unknown",
             "starts_on": _stamp(row["starts_on"]), "ends_on": _stamp(row["ends_on"]),
             "invitation_id": row["invitation_id"], "guest_name": _text(row["guest_name"]),**person_names.snapshot(row,{"real_name":row.get("map_real_name"),"full_name":row.get("map_zalo_name")}),
-            "position": _text(row["position"]), "organization": _text(row["organization"]),
-            "department": _text(row["department"]), "response_state": row["response_state"],
+            **org.public_bits(row), "response_state": row["response_state"],
             "substitute_name": _text(row["substitute_name"]) if substitute else "",
             "substitute_organization": _text(row["substitute_organization"]) if substitute else "",
             "responded_on": _stamp(row["responded_on"]), "actual_attendance": None}
@@ -121,6 +120,7 @@ def _event_where(filters, actor):
     more, values = r.invitation_conditions(filters, actor)
     conditions.extend(more)
     params.extend(values)
+    extra,extra_params=org.conditions(filters,alias="eg");conditions.extend(extra);params.extend(extra_params)
     if filters["search"]:
         needle = r.d.like_term(filters["search"])
         conditions.append("(e.title LIKE %s ESCAPE '!' OR e.event_code LIKE %s ESCAPE '!' OR "
@@ -288,13 +288,22 @@ def _meal_where(filters, actor, role, *, personal=False):
                         AND assignment.enabled=1)""")
         params.append(actor)
     if r.roster_filtered(filters):
-        more, values = r.invitation_conditions(filters, actor)
-        conditions.append("""EXISTS (SELECT 1 FROM `tabVPTUTQ Event Guest` eg WHERE eg.event=e.name AND """
-                          + r.where_sql(more) + """
-                          AND (m.name IS NULL OR EXISTS (
-                            SELECT 1 FROM `tabConference Invitation` ci
-                            WHERE ci.conference=c.name AND ci.zalo_user=eg.zalo_user)))""")
-        params.extend(values)
+        e_terms,e_params=org.conditions(filters,alias="eg")
+        ci_terms,ci_params=org.conditions(filters,alias="ci",native=True)
+        if r.legacy_roster_filtered(filters):
+            more,values=r.invitation_conditions(filters,actor)
+            # All selected roster dimensions belong to the SAME invitation;
+            # event-only rows use event snapshots, meals use native invite snapshots.
+            conditions.append("EXISTS (SELECT 1 FROM `tabVPTUTQ Event Guest` eg WHERE eg.event=e.name AND "+r.where_sql(more)+
+                " AND ((m.name IS NULL AND "+r.where_sql(e_terms)+") OR (m.name IS NOT NULL AND EXISTS (SELECT 1 FROM `tabConference Invitation` ci WHERE ci.conference=c.name AND ci.zalo_user=eg.zalo_user AND "+r.where_sql(ci_terms)+"))))")
+            params.extend((*values,*e_params,*ci_params))
+        else:
+            meal_term="EXISTS (SELECT 1 FROM `tabConference Invitation` ci WHERE ci.conference=c.name AND "+r.where_sql(ci_terms)+")"
+            if combined:
+                conditions.append("((m.name IS NOT NULL AND "+meal_term+") OR (l.name IS NULL AND EXISTS (SELECT 1 FROM `tabVPTUTQ Event Guest` eg WHERE eg.event=e.name AND COALESCE(eg.is_current,1)=1 AND "+r.where_sql(e_terms)+")))")
+                params.extend((*ci_params,*e_params))
+            else:
+                conditions.append(meal_term);params.extend(ci_params)
     return r.where_sql(conditions), tuple(params)
 
 
@@ -309,13 +318,14 @@ def _invites(conferences, filters, actor, *, role, include_people=False):
     total = 0
     for chunk, marks in _chunks(conferences):
         condition, params = "", []
-        if r.roster_filtered(filters):
+        if r.legacy_roster_filtered(filters):
             more, values = r.invitation_conditions(filters, actor)
             condition = """ AND EXISTS (
                 SELECT 1 FROM `tabVPTUTQ Event Meal` el
                 INNER JOIN `tabVPTUTQ Event Guest` eg ON eg.event=el.event AND eg.zalo_user=ci.zalo_user
                 WHERE el.conference=ci.conference AND """ + r.where_sql(more) + ")"
             params.extend(values)
+        extra,extra_params=org.append_filters(filters,alias="ci",native=True);condition+=extra;params.extend(extra_params)
         if role == r.KITCHEN:
             # Recheck the grant in the roster-derived count read too. No names,
             # IDs or answer JSON from other assignments leave this function.
@@ -323,7 +333,7 @@ def _invites(conferences, filters, actor, *, role, include_people=False):
                 INNER JOIN `tabVPTUTQ Meal Assignment` ma ON ma.event_meal=l.name
                 WHERE l.conference=ci.conference AND ma.zalo_user=%s AND ma.enabled=1)"""
             params.append(actor)
-        columns = ",ci.guest_name,ci.guest_name_source,ci.position,ci.agency_name,ci.responded_on,guest_current.real_name AS map_real_name,guest_current.full_name AS map_zalo_name" if include_people else ""
+        columns = ",ci.guest_name,ci.guest_name_source,ci.position,ci.agency_name,ci.unit_name,ci.department_name,ci.agency_ref,ci.unit_ref,ci.department_ref,ci.job_title_ref,ci.responded_on,guest_current.real_name AS map_real_name,guest_current.full_name AS map_zalo_name" if include_people else ""
         join = " LEFT JOIN `tabZalo User Map` guest_current ON guest_current.name=ci.zalo_user" if include_people else ""
         rows = frappe.db.sql(f"""SELECT ci.conference,ci.name AS invite_id,ci.answers{columns}
             FROM `tabConference Invitation` ci{join} WHERE ci.conference IN ({marks}) {condition}
@@ -367,6 +377,7 @@ def _event_count_map(events, filters, actor):
     grouped = {event: [] for event in events}
     for chunk, marks in _chunks(events):
         conditions, params = r.invitation_conditions(filters, actor)
+        extra,extra_params=org.conditions(filters,alias="eg");conditions.extend(extra);params.extend(extra_params)
         rows = frappe.db.sql(f"""SELECT eg.event,eg.response_state,COUNT(*) AS quantity
             FROM `tabVPTUTQ Event Guest` eg WHERE eg.event IN ({marks})
             AND {r.where_sql(conditions)} GROUP BY eg.event,eg.response_state""",
@@ -414,7 +425,7 @@ def _roster(rows, invites, seals):
                 "conference_code":_text(row.get("conference_code")),"conference_name":_text(row.get("conference_name")),
                 "meal_id":meal_id,"meal_date":_stamp(row.get("meal_date")),"meal_period":_text(row.get("meal_period")),
                 "invitation_id":invite["invite_id"],"guest_name":_text(invite.get("guest_name")),**person_names.snapshot(invite,{"real_name":invite.get("map_real_name"),"full_name":invite.get("map_zalo_name")}),
-                "position":_text(invite.get("position")),"organization":_text(invite.get("agency_name")),
+                **org.public_bits(invite,native=True),
                 "registration_state":r.answer(invite.get("answers"),meal_id),
                 "closed_registration_state":sealed.get(invite["invite_id"]),
                 "responded_on":_stamp(invite.get("responded_on")),"service_status":service,
@@ -484,15 +495,15 @@ def _report(filters, user, page=1, page_size=25, *, export=False):
 
 @frappe.whitelist(allow_guest=True, methods=["GET"])
 def report(kind="event", scope="all", creator_id="", event_id="", guest_id="", group_id="",
-           response="all", start="", end="", page=1, page_size=25, search=""):
+           response="all", start="", end="", page=1, page_size=25, search="",agency_id="",unit_id="",department_id="",position_id="",metadata_status="all"):
     user = identity.read_user()
     filters = _filter(user, kind=kind, scope=scope, creator_id=creator_id, event_id=event_id,
-                      guest_id=guest_id, group_id=group_id, response=response, start=start, end=end, search=search)
+                      guest_id=guest_id, group_id=group_id, response=response, start=start, end=end, search=search,agency_id=agency_id,unit_id=unit_id,department_id=department_id,position_id=position_id,metadata_status=metadata_status)
     return _report(filters, user, page, page_size)
 
 
 @frappe.whitelist(allow_guest=True, methods=["GET"])
-def filter_options(option, search="", page=1, page_size=25):
+def filter_options(option, search="", page=1, page_size=25,agency_id="",unit_id="",department_id="",position_id="",metadata_status="all"):
     """Scoped report filters from actual event records, not the live OA directory.
 
     The Admin role already has read access to these events/snapshots. No other
@@ -503,6 +514,8 @@ def filter_options(option, search="", page=1, page_size=25):
     identity.read_user(admin_only=True)
     if option not in ("creator", "guest"):
         a.fail("Danh mục lọc báo cáo không hợp lệ.")
+    filters=org.filters(agency_id,unit_id,department_id,position_id,metadata_status)
+    if option=="creator" and org.filtered(filters):a.fail("Danh mục lọc báo cáo không hợp lệ.")
     page, size, offset = a.checked(r.d.pagination, page, page_size)
     needle = a.checked(r.d.like_term, search)
     if option == "creator":
@@ -521,12 +534,13 @@ def filter_options(option, search="", page=1, page_size=25):
     else:
         # Keep the newest matching snapshot and raw metadata. Only CURRENT
         # invitations may join the exact map; withdrawn records remain frozen.
-        rows,pager = a.sql_page("""
-            SELECT id,full_name,guest_name_source,position,organization,department,
+        scope,values=org.append_filters(filters,alias="eg",current=False)
+        rows,pager = a.sql_page(f"""
+            SELECT id,full_name,guest_name_source,position,organization,unit,department,agency_ref,unit_ref,department_ref,job_title_ref,
                  current_real_name,current_zalo_name FROM (
               SELECT eg.zalo_user AS id,
                  COALESCE(NULLIF(eg.guest_name,''),'Khách mời') AS full_name,eg.guest_name_source,
-                 eg.position,eg.organization,eg.department,
+                 eg.position,eg.organization,eg.unit,eg.department,eg.agency_ref,eg.unit_ref,eg.department_ref,eg.job_title_ref,
                  u.real_name AS current_real_name,u.full_name AS current_zalo_name,
                  ROW_NUMBER() OVER (PARTITION BY eg.zalo_user
                      ORDER BY e.starts_on DESC,e.name DESC,eg.name DESC) AS row_rank
@@ -537,26 +551,26 @@ def filter_options(option, search="", page=1, page_size=25):
                 (COALESCE(eg.guest_name,'') LIKE %s ESCAPE '!' OR
                  COALESCE(eg.position,'') LIKE %s ESCAPE '!' OR
                  COALESCE(eg.organization,'') LIKE %s ESCAPE '!' OR
+                 COALESCE(eg.unit,'') LIKE %s ESCAPE '!' OR
                  COALESCE(eg.department,'') LIKE %s ESCAPE '!' OR
                  COALESCE(u.real_name,'') LIKE %s ESCAPE '!' OR
-                 COALESCE(u.full_name,'') LIKE %s ESCAPE '!')
+                 COALESCE(u.full_name,'') LIKE %s ESCAPE '!'){scope}
             ) matched WHERE row_rank=1
             ORDER BY full_name,id
-        """,([needle]*6),page,size)
+        """,(*([needle]*7),*values),page,size)
     return dict(pager,items=[{"id":row["id"],"full_name":_text(row["full_name"]),
                           **({"display_name":row["full_name"],"name_source":row.get("name_source") or "unknown"} if option=="creator" else
                               person_names.snapshot({"guest_name":row["full_name"],"guest_name_source":row.get("guest_name_source")},
                                   {"real_name":row.get("current_real_name"),"full_name":row.get("current_zalo_name")})),
-                          "position":_text(row.get("position")),"organization":_text(row.get("organization")),
-                          "department":_text(row.get("department"))} for row in rows])
+                          **(org.public_bits(row) if option=="guest" else {"position":"","organization":"","department":""})} for row in rows])
 
 
 @frappe.whitelist(allow_guest=True, methods=["GET"])
 def meal_guests(conference_id, meal_id, kind="meal", scope="all", creator_id="", event_id="",
-                guest_id="", group_id="", response="all", start="", end="", search="", page=1, page_size=25):
+                guest_id="", group_id="", response="all", start="", end="", search="", page=1, page_size=25,agency_id="",unit_id="",department_id="",position_id="",metadata_status="all"):
     user = identity.read_user()
     filters = _filter(user, kind=kind, scope=scope, creator_id=creator_id, event_id=event_id,
-                      guest_id=guest_id, group_id=group_id, response=response, start=start, end=end, search=search)
+                      guest_id=guest_id, group_id=group_id, response=response, start=start, end=end, search=search,agency_id=agency_id,unit_id=unit_id,department_id=department_id,position_id=position_id,metadata_status=metadata_status)
     if kind not in ("meal", "combined"):
         identity.deny()
     conference_id = a.checked(r.d.identifier, conference_id)
@@ -585,7 +599,7 @@ _EVENT_EXPORT = (
     ("event_code", "Mã sự kiện"), ("title", "Tên sự kiện"), ("event_type", "Loại sự kiện"),
     ("organizer", "Đơn vị tổ chức"), ("creator_name", "Người tạo"), ("starts_on", "Bắt đầu"),
     ("ends_on", "Kết thúc"), ("display_name", "Họ và tên khách mời"), ("position", "Chức vụ"),
-    ("organization", "Đơn vị"), ("department", "Phòng ban"), ("response_state", "Phản hồi"),
+    ("organization", "Cơ quan"), ("organization_provenance", "Nguồn thông tin cơ quan"), ("unit", "Đơn vị"), ("department", "Phòng ban"), ("response_state", "Phản hồi"),
     ("substitute_name", "Người dự thay"), ("substitute_organization", "Đơn vị người dự thay"),
     ("responded_on", "Thời gian phản hồi"), ("actual_attendance", "Điểm danh thực tế"),
     ("invitation_id", "Mã lời mời"), ("recorded_name_if_different", "Tên ghi nhận khi mời (nếu khác)"),
@@ -608,7 +622,7 @@ _COMBINED_EXPORT = _MEAL_EXPORT[:2] + (
 _ROSTER_EXPORT = (
     ("event_code", "Mã sự kiện"), ("title", "Tên sự kiện"), ("conference_name", "Bữa hội nghị"),
     ("conference_code", "Mã hội nghị"), ("meal_date", "Ngày ăn"), ("meal_period", "Bữa"),
-    ("display_name", "Họ và tên khách mời"), ("position", "Chức vụ"), ("organization", "Đơn vị"),
+    ("display_name", "Họ và tên khách mời"), ("position", "Chức vụ"), ("organization", "Cơ quan"), ("organization_provenance", "Nguồn thông tin cơ quan"), ("unit", "Đơn vị"), ("department", "Phòng ban"),
     ("registration_state", "Đăng ký ăn"), ("closed_registration_state", "Đăng ký trong danh sách chốt"),
     ("responded_on", "Thời gian phản hồi"), ("service_status", "Trạng thái phục vụ của bữa"),
     ("actual_served", "Đã phục vụ khách thực tế"), ("invitation_id", "Mã lời mời"),("recorded_name_if_different", "Tên ghi nhận khi mời (nếu khác)"),
@@ -665,6 +679,7 @@ def _workbook(kind, data):
             cell.font = Font(bold=True, color="FFFFFF")
             cell.fill = PatternFill("solid", fgColor="9C1420")
         for row in rows:
+            row=dict(row,organization_provenance=org.organization_provenance(row))
             values = [(_display(key, row.get(key)) if row.get("meal_id") or kind == "event" or roster or
                        key not in {"venue_category", "service_status", "served_count"} else None) for key, _ in columns]
             # Legacy imported control bytes cannot be represented in XML.
@@ -711,7 +726,7 @@ def _workbook(kind, data):
 @frappe.whitelist(allow_guest=True, methods=["POST"])
 def export_report():
     user, body = a.post_payload(admin_only=False)
-    if set(body) not in (set(r.FILTER_KEYS), set(r.FILTER_KEYS) | {"search"}):
+    if not set(r.FILTER_KEYS)<=set(body) or not set(body)<=set(r.FILTER_KEYS)|{"search",*r.CATALOG_KEYS}:
         a.fail("Thông tin yêu cầu không hợp lệ.")
     filters = _filter(user, **body)
     data = _report(filters, user, export=True)

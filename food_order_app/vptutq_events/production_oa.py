@@ -7,6 +7,7 @@ single-use token lifecycle. No arbitrary URL, redirect, environment proxy,
 test provider call, or raw response/error logging is performed.
 """
 from dataclasses import dataclass
+from datetime import datetime
 from hashlib import sha256
 import ipaddress
 import json as jsonlib
@@ -43,6 +44,9 @@ class Settings:
     app_id: str
     max_lateness_seconds: int
     oa_id: str
+    transport: str = "zalo-v2"
+    government_button_mode: str|None = None
+    government_cutover: datetime|None = None
 
 
 def account_key(settings):
@@ -77,8 +81,9 @@ def _numeric_uid(value):
 def approved_settings():
     """A separate explicit owner-approved setting, not inherited send enable."""
     conf = frappe.conf
+    transport=conf.get("vptutq_event_notice_transport")
     if (conf.get("vptutq_event_notice_provider_approved") is not True
-            or conf.get("vptutq_event_notice_transport") != "zalo-v2"
+            or transport not in ("zalo-v2","zalo-v2-government-reply")
             or getattr(frappe.flags, "in_test", False)
             or getattr(frappe.local, "request", None) is not None
             or conf.get("vptutq_disposable_test_scope") or conf.get("vptutq_demo")
@@ -97,7 +102,20 @@ def approved_settings():
     if (not _safe_string(name) or not _safe_string(app_id) or oa_id is None
             or type(lateness) is not int or not 1 <= lateness <= 300):
         return None
-    result = Settings(site, origin, name, app_id, lateness, oa_id)
+    if transport=="zalo-v2-government-reply":
+        if (not secure_oa.required(conf) or conf.get("vptutq_government_reply_approved") is not True
+                or conf.get("vptutq_government_reply_exclusive") is not True
+                or type(conf.get("vptutq_government_oa_type")) is not int or conf.get("vptutq_government_oa_type")!=4
+                or conf.get("vptutq_government_button_mode") not in ("oa.query.hide","oa.query.show")):
+            return None
+        raw=conf.get("vptutq_government_reply_from")
+        try:
+            cutover=datetime.strptime(raw,"%Y-%m-%d %H:%M:%S")
+            if cutover.strftime("%Y-%m-%d %H:%M:%S")!=raw:return None
+        except (ValueError,TypeError):return None
+        result=Settings(site,origin,name,app_id,lateness,oa_id,transport,conf.get("vptutq_government_button_mode"),cutover)
+    else:
+        result = Settings(site, origin, name, app_id, lateness, oa_id)
     if secure_oa.required(conf) and not secure_oa.matches(frappe, result):
         return None
     return result
@@ -203,7 +221,7 @@ class _FixedHttp:
         self.session=session;self.settings=settings
 
     def __call__(self,method,url,*,headers,timeout,json=None,files=None):
-        if (approved_settings()!=self.settings or method!="POST" or url not in (MESSAGE_URL,UPLOAD_URL)
+        if (getattr(self.settings,"transport","zalo-v2")!="zalo-v2" or approved_settings()!=self.settings or method!="POST" or url not in (MESSAGE_URL,UPLOAD_URL)
                 or timeout!=15 or not isinstance(headers,dict) or set(headers)!={"access_token"}
                 or not _safe_string(headers["access_token"],8192)):
             return WireResult(None)
@@ -387,6 +405,9 @@ def dispatch_configured(run,*,offline=None,reconcile=None):
         except Exception:
             frappe.db.rollback()
             return {"delivery_enabled":False,"worker_completed":False,"reason":"notice_evaluation_interrupted"}
+    if getattr(settings,"transport","zalo-v2")=="zalo-v2-government-reply":
+        from .government_worker import run_configured
+        return run_configured(settings,offline=offline,reconcile=reconcile)
     try:
         with requests.Session() as session:
             if not secure_oa.configure_session(frappe,session,settings):return disabled("provider_configuration_unavailable")

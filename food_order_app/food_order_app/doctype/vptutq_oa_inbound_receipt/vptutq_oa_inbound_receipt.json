@@ -26,7 +26,12 @@
   "status",
   "reason",
   "before_response",
-  "after_response"
+  "after_response",
+  "action_binding",
+  "conference",
+  "conference_invitation",
+  "conference_meal",
+  "action_choice"
  ],
  "fields": [
   {
@@ -176,6 +181,54 @@
    "label": "Trạng thái sau khi ghi",
    "fieldtype": "Long Text",
    "read_only": 1
+  },
+  {
+   "fieldname": "action_binding",
+   "label": "Bằng chứng xác nhận",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "hidden": 1,
+   "print_hide": 1,
+   "no_copy": 1,
+   "options": "VPTUTQ OA Action Binding"
+  },
+  {
+   "fieldname": "conference",
+   "label": "Phiên cơm hội nghị",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "hidden": 1,
+   "print_hide": 1,
+   "no_copy": 1,
+   "options": "Meal Conference"
+  },
+  {
+   "fieldname": "conference_invitation",
+   "label": "Lời mời cơm hội nghị",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "hidden": 1,
+   "print_hide": 1,
+   "no_copy": 1,
+   "options": "Conference Invitation"
+  },
+  {
+   "fieldname": "conference_meal",
+   "label": "Bữa ăn",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1,
+   "print_hide": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "action_choice",
+   "label": "Phương án",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1,
+   "print_hide": 1,
+   "no_copy": 1
   }
  ],
  "permissions": [

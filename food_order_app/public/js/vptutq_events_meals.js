@@ -61,21 +61,24 @@
         U.modal("Lịch sử thông báo bữa cơm: "+meal.title,history,button("Đóng",U.closeModal),{dirty:()=>Boolean(history.querySelector('textarea[name="retry_reason"]')?.value.trim())});
     }
     const identityName=p=>p?.display_name||window.VPTUTQUI?.personName?.(p)||"Chưa có họ tên";
-    function personLabel(p){return [identityName(p),p.position,p.organization,p.department].filter(Boolean).join(" · ");}
+    const Org=window.VPTUTQOrgSelector;
+    const orgOptions=params=>U.call("org_options",params);
+    function personLabel(p){return [identityName(p),p.position,p.organization,p.unit,p.department].filter(Boolean).join(" · ");}
     function peopleDialog(titleText,people,initial,apply){
         const result=new Set(initial),source=new Map(people.map(p=>[p.id,p]));
         let page=1,size=SIZE;
         const search=input("meal_guest_search","",{maxlength:120,placeholder:"Họ tên, đơn vị, phòng ban"});
         const header=el("div",{class:"ev-summary"}),list=el("div",{class:"ev-select-list"}),foot=el("div",{});
         const initialKey=JSON.stringify([...initial].sort());
-        const m=U.modal(titleText,el("div",{},header,field("Tìm khách mời",search),list,foot),
+        const org=Org.filter({getOptions:orgOptions,onChange:()=>load(true)});
+        const m=U.modal(titleText,el("div",{},header,field("Tìm khách mời",search),org.node,list,foot),
             actions(button("Hủy",U.closeModal),button("Xác nhận",()=>{apply(result);U.closeModal(true);},true)),{dirty:()=>JSON.stringify([...result].sort())!==initialKey});
         function updateCount(){header.textContent=result.size+"/"+people.length+" người được chọn";}
         function load(reset=false){
             if(reset)page=1;
             updateCount();
             const needle=search.value.trim().toLocaleLowerCase("vi");
-            const all=people.filter(p=>personLabel(p).toLocaleLowerCase("vi").includes(needle));
+            const all=people.filter(p=>Org.matchesPerson(p,org.params())&&personLabel(p).toLocaleLowerCase("vi").includes(needle));
             const max=Math.max(1,Math.ceil(all.length/size));page=Math.max(1,Math.min(page,max));
             const visible=all.slice((page-1)*size,page*size);
             clear(list);
@@ -86,13 +89,13 @@
             if(!visible.length)list.append(empty("Không tìm thấy khách mời."));
             for(const p of visible)list.append(check(identityName(p),result.has(p.id),e=>{
                 e.target.checked?result.add(p.id):result.delete(p.id);updateCount();pageAll.querySelector("input").checked=visible.every(x=>result.has(x.id));
-            },false,[p.position,p.organization,p.department].filter(Boolean).join(" · ")));
+            },false,[p.position,p.organization,p.unit,p.department].filter(Boolean).join(" · ")));
             clear(foot);foot.append(pager({page,page_size:size,total_records:all.length,total_pages:max,has_next:page<max},n=>{page=n;load()},n=>{size=n;page=1;load()}));
         }
         search.addEventListener("input",()=>load(true));
         load();
     }
-    function mealEditor({agencies,eventMetadata,guestIds,resolvePeople,changed=()=>U.setDirty(true)}){
+    function mealEditor({eventMetadata,guestIds,resolvePeople,changed=()=>U.setDirty(true)}){
         const entries=[];
         let currentIds=[],currentIdSet=new Set(),choosing=false;
         const area=el("div",{}), errors=el("p",{role:"status","aria-live":"polite"}), add=button("＋ Thêm bữa cơm",()=>addEntry());
@@ -101,7 +104,7 @@
             const entry={guests:new Set(currentIds),allGuests:true,notify:new Set(),notifyAll:false,times:[],touched:new Set()};
             const fields={
                 title:input("title","",{maxlength:140,required:true}),
-                organizer_agency:select("organizer_agency",[["","Chọn đơn vị tổ chức"],...agencies.map(a=>[a.id,a.name])],""),
+                organizer_agency:el("input",{name:"organizer_agency",type:"hidden"}),
                 meal_period:select("meal_period",[["Sáng","Sáng"],["Trưa","Trưa"],["Tối","Tối"]],"Trưa"),
                 venue:input("venue","",{maxlength:140,required:true}),
                 venue_category:select("venue_category",[["Kitchen","Tại bếp"],["External","Ngoài bếp"]],"Kitchen"),
@@ -111,7 +114,21 @@
                 deadline:input("deadline","",{type:"datetime-local",step:1,required:true}),
                 open_registration:el("input",{type:"checkbox",name:"open_registration"})
             };
-            fields.organizer_agency.required=true;
+            const organizerArea=el("div",{});
+            let selector, inheritedKey="";
+            function updateOrganizer(id,label){
+                if(entry.touched.has("organizer_agency"))return;
+                const key=JSON.stringify([id,label]);
+                if(key===inheritedKey)return;
+                inheritedKey=key;
+                selector?.destroy();
+                selector=Org.create({levels:[{key:"organizer",label:"Đơn vị tổ chức *"}],getOptions:orgOptions,
+                    initial:{organizer:{id,label:id?label:"",legacy:""}},
+                    onChange:values=>{fields.organizer_agency.value=values.organizer.id;entry.touched.add("organizer_agency");changed();}});
+                fields.organizer_agency.value=id;
+                organizerArea.replaceChildren(selector.node,fields.organizer_agency);
+            }
+            entry.updateOrganizer=updateOrganizer;
             for(const k of ["title","organizer_agency","venue"])for(const event of ["input","change"])fields[k].addEventListener(event,()=>entry.touched.add(k));
             const number=el("h2",{}),counts=el("strong",{}),noticeCount=el("span",{class:"ev-subtle"}),noticeAll=el("input",{type:"checkbox"}),timeArea=el("div",{});
             entry.fields=fields;entry.number=number;
@@ -149,7 +166,7 @@
                 const row=el("div",{class:"ev-actions"},field("Thời điểm gửi",n),button("Bỏ mốc",()=>{entry.times=entry.times.filter(x=>x!==n);row.remove();changed();}));
                 entry.times.push(n);timeArea.append(row);changed();
             }
-            const block=card("",number,el("div",{class:"ev-grid"},field("Tên bữa cơm *",fields.title),field("Đơn vị tổ chức *",fields.organizer_agency),
+            const block=card("",number,el("div",{class:"ev-grid"},field("Tên bữa cơm *",fields.title),organizerArea,
                 field("Bữa ăn",fields.meal_period),field("Địa điểm *",fields.venue),field("Phân loại địa điểm",fields.venue_category),
                 field("Bắt đầu ăn *",fields.meal_starts_on),field("Kết thúc ăn *",fields.meal_ends_on),
                 field("Bắt đầu nhận đăng ký (nếu có)",fields.registration_starts_on),field("Hạn đăng ký *",fields.deadline)),
@@ -165,11 +182,11 @@
         function renumber(){entries.forEach((e,i)=>e.number.textContent="Bữa cơm "+(i+1));}
         function refresh(){
             currentIdSet=new Set(guestIds());currentIds=[...currentIdSet];
-            const meta=eventMetadata(), agencyMatches=agencies.filter(a=>a.name===String(meta.organizer||"").trim());
+            const meta=eventMetadata();
             for(const e of entries){
                 if(!e.touched.has("title"))e.fields.title.value=String(meta.title||"").slice(0,140);
                 if(!e.touched.has("venue"))e.fields.venue.value=String(meta.venue||"").slice(0,140);
-                if(!e.touched.has("organizer_agency"))e.fields.organizer_agency.value=agencyMatches.length===1?agencyMatches[0].id:"";
+                e.updateOrganizer(String(meta.organizer_agency||""),String(meta.organizer||""));
                 e.sync();
             }
         }
@@ -201,15 +218,15 @@
         if(!U.admin)return;
         const token=U.start();
         U.status("Đang tải sự kiện và danh sách khách mời…");
-        let event,guests,agencies;
+        let event,guests;
         try{
-            [event,guests,agencies]=await Promise.all([U.call("event_detail",{event_id:eventId}),U.call("event_meal_candidates",{event_id:eventId}),U.call("meal_agencies")]);
+            [event,guests]=await Promise.all([U.call("event_detail",{event_id:eventId}),U.call("event_meal_candidates",{event_id:eventId})]);
             if(!U.alive(token))return;
             if(!event.can_edit_basic||event.state==="Ended")throw new U.RequestError("Bạn không có quyền tạo thêm bữa cơm cho sự kiện này.",true);
-            if(!Array.isArray(guests.items)||!Array.isArray(agencies)||!agencies.length||!guests.items.length)throw new U.RequestError("Chưa có danh mục đơn vị hoặc khách mời hợp lệ để tạo bữa cơm.",true);
+            if(!Array.isArray(guests.items)||!guests.items.length)throw new U.RequestError("Chưa có khách mời hợp lệ để tạo bữa cơm.",true);
         }catch(e){if(U.alive(token)){U.show(el("div",{},title("Tạo cơm hội nghị",""),info(e.message),button("Quay lại sự kiện",onCancel)));U.status("");}return;}
         const allGuests=guests.items,allIds=allGuests.map(p=>p.id);
-        const editor=mealEditor({agencies,eventMetadata:()=>event,guestIds:()=>allIds,resolvePeople:async()=>allGuests});
+        const editor=mealEditor({eventMetadata:()=>event,guestIds:()=>allIds,resolvePeople:async()=>allGuests});
         let requestId=crypto.randomUUID(),locked=null,ambiguous=false,form;
         const errors=el("p",{role:"status","aria-live":"polite"}),save=button("Lưu các bữa cơm",()=>submit(),true);
         async function submit(){

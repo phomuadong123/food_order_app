@@ -117,4 +117,4 @@ class BrandHeaders(unittest.TestCase):
         self.assertEqual(values["title"],"Hệ thống quản lý hội nghị")
         self.assertEqual(values["short"],"Đặt cơm hằng ngày")
         for path in (BRAND_HEADER,*LEGACY_HEADERS):
-            self.assertIn("/assets/food_order_app/css/vptutq_theme.css?v=13",read(path))
+            self.assertIn("/assets/food_order_app/css/vptutq_theme.css?v=14",read(path))

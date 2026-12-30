@@ -7,7 +7,7 @@ import frappe
 from frappe.utils import get_datetime, now_datetime
 
 from food_order_app.conference import access, notifications
-from food_order_app import person_names
+from food_order_app import person_names, organization_catalog as org
 from food_order_app.lunch_extensions.vote_auth import require_vote_csrf
 from food_order_app.vptutq_events import linked_scope
 from food_order_app.vptutq_events import domain as paging_rules
@@ -36,7 +36,7 @@ CATALOGS = {
 }
 CONFERENCE_FIELDS = ("conference_code", "conference_name", "organizer", "description", "starts_on",
                      "ends_on", "venue", "registration_starts_on", "deadline", "coordinator", "contact", "message", "notes")
-INVITE_FIELDS = ("name", "guest", "zalo_user", "guest_name", "guest_name_source", "position", "agency_name", "agency", "delivery",
+INVITE_FIELDS = ("name", "guest", "zalo_user", "guest_name", "guest_name_source", "position", "agency_name", "agency", "unit_name","department_name", "agency_ref","unit_ref","department_ref","job_title_ref", "delivery",
                  "answers", "responded_on", "response_source", "response_note")
 INVITABLE = (DRAFT, SCHEDULED, OPEN)
 
@@ -146,10 +146,12 @@ def _public_event(event):
     info=_actor_info(event.actor,data.pop("_actor_name_source",None))
     guest_source=data.pop("_guest_name_source",None)
     recipient_source=data.pop("_recipient_name_source",None)
+    if data.get("source")=="Zalo OA":
+        data.pop("oa_receipt_ref",None)  # native-only provider receipt witness
     if data.get("transport"):
         safe = {key: data.get(key) for key in ("recipient", "transport", "kind")}
         from food_order_app import secure_oa
-        if data["transport"]=="zalo" and secure_oa.required(getattr(frappe,"conf",{})):
+        if data["transport"] in ("zalo","zalo-v2-government-reply") and secure_oa.required(getattr(frappe,"conf",{})):
             # _detail only retrieves these records for the existing office role.
             # No provider IDs, credential/capability URLs or raw payload.
             safe["kind"] = data.get("kind") if data.get("kind") in ("all", "selected", "pending", "new", "tracking") else None
@@ -192,16 +194,17 @@ def response_group(answers, meals):
 
 
 def _summary(meals, invites):
-    totals = {"invited": len(invites), "yes": 0, "no": 0, "pending": 0, "partial": 0, "incomplete": 0}
+    totals = {"invited": 0, "yes": 0, "no": 0, "pending": 0, "partial": 0, "incomplete": 0}
     meal_counts = [dict(meal, quantity=0) for meal in meals]
     for invite in invites:
+        totals["invited"] += 1
         answers = invite["answers"]
         totals[response_group(answers, meals)] += 1
         totals["incomplete"] += int(not all(meal["name"] in answers for meal in meals))
         for meal in meal_counts:
             meal["quantity"] += int(answers.get(meal["name"]) == "yes")
-    replied = len(invites) - totals["pending"]
-    return dict(totals=totals, meals=meal_counts, response_rate=round(100 * replied / len(invites), 1) if invites else 0)
+    replied = totals["invited"] - totals["pending"]
+    return dict(totals=totals, meals=meal_counts, response_rate=round(100 * replied / totals["invited"], 1) if totals["invited"] else 0)
 
 
 @frappe.whitelist(allow_guest=True, methods=["GET"])
@@ -211,9 +214,14 @@ def capabilities():
 
 
 @frappe.whitelist(allow_guest=True, methods=["GET"])
-def catalog(kind):
+def catalog(kind,option_kind="organizer",agency_id="",unit_id="",search="",page=None,page_size=25):
     access.no_store()
+    if kind=="organization":
+        access.check_management("kitchen")
+        _check(page is not None,"Vui lòng chọn trang danh mục.")
+        return org._options(option_kind,agency_id,unit_id,search,page,page_size)
     access.check_management("office")
+    _check(page is None and not agency_id and not unit_id and not search,"Danh mục không hợp lệ.")
     _check(kind in CATALOGS, "Danh mục không hợp lệ.")
     table, fields = CATALOGS[kind]
     rows=frappe.get_all(table,fields=("name",*fields),order_by=f"{fields[1]} asc")
@@ -248,7 +256,10 @@ def catalog(kind):
 def _save_catalog(kind, values, name=None):
     _check(kind in CATALOGS, "Danh mục không hợp lệ.")
     table, fields = CATALOGS[kind]
+    if kind=="agency":org.lock_catalog()
     doc = frappe.get_doc(table, name, for_update=True) if name else frappe.new_doc(table)
+    if kind=="agency" and name:
+        _check((doc.get("catalog_kind") or "Agency")=="Agency" and not doc.get("parent_agency"),"Chỉ sửa cơ quan gốc trong danh mục cũ.")
     for field in fields:
         if field in values and field != "zalo_user":
             value = values[field]
@@ -369,25 +380,94 @@ def _conferences_page(user,page,page_size,search,state,start,end):
 
 
 @frappe.whitelist(allow_guest=True, methods=["GET"])
-def detail(name):
+def detail(name,compact=0):
     access.no_store()
     user = access.check_management("kitchen")
     scope = linked_scope.require(user, name, "read")
-    result = _detail(_conference(name), access.capabilities(user)["office"])
+    _check(type(compact) in (str,int) and str(compact) in ("0","1"),"Yêu cầu không hợp lệ.")
+    office=access.capabilities(user)["office"]
+    result = _detail(_conference(name),office,compact=True) if str(compact)=="1" else _detail(_conference(name),office)
     if scope["linked"]:
+        if str(compact)=="1":result.pop("invited_user_ids",None)
         result.update(linked_event_meal=True, can_manage=scope["edit"], can_service=scope["service"],
                       can_notify=False, can_adjust_closed=bool(scope["edit"] and result["can_adjust_closed"]))
     return result
 
 
-def _detail(conf, office):
+@frappe.whitelist(allow_guest=True,methods=["GET"])
+def invited_people(conference,page=1,page_size=25,search="",agency_id="",unit_id="",department_id="",position_id="",metadata_status="all",response="all",delivery="",meal_id=""):
+    access.no_store()
+    user=access.check_management("kitchen")
+    scope=linked_scope.require(user,conference,"read")
+    conf=_conference(conference)
+    meals=_meals(conf)
+    from food_order_app.vptutq_events import api as events
+    page,size,_=events.checked(paging_rules.pagination,page,page_size)
+    needle=events.checked(paging_rules.like_term,search)
+    if response=="":response="all"
+    _check(response in ("all","yes","no","pending","partial"),"Bộ lọc phản hồi không hợp lệ.")
+    delivery=events.checked(paging_rules.text,delivery,maximum=100)
+    _check(not meal_id or meal_id in {m["name"] for m in meals},"Bữa ăn không thuộc hội nghị.")
+    filt=org.filters(agency_id,unit_id,department_id,position_id,metadata_status)
+    catalog_scope,params=org.append_filters(filt,alias="ci",native=True)
+    terms=["ci.conference=%s","(COALESCE(ci.guest_name,'') LIKE %s ESCAPE '!' OR COALESCE(u.real_name,'') LIKE %s ESCAPE '!' OR COALESCE(u.full_name,'') LIKE %s ESCAPE '!' OR COALESCE(ci.agency_name,'') LIKE %s ESCAPE '!' OR COALESCE(ci.unit_name,'') LIKE %s ESCAPE '!' OR COALESCE(ci.department_name,'') LIKE %s ESCAPE '!' OR COALESCE(ci.position,'') LIKE %s ESCAPE '!')"]
+    args=[conf.name,*([needle]*7)]
+    if delivery:terms.append("BINARY ci.delivery=BINARY %s");args.append(delivery)
+    answer="CASE WHEN JSON_VALID(ci.answers) THEN JSON_UNQUOTE(JSON_EXTRACT(ci.answers,CONCAT('$.',JSON_QUOTE(cm.name)))) ELSE NULL END"
+    children="FROM `tabConference Meal` cm WHERE cm.parent=ci.conference AND cm.parenttype='Meal Conference' AND cm.parentfield='meals'"
+    yes=f"EXISTS (SELECT 1 {children} AND ({answer})='yes')"
+    allno=f"(EXISTS (SELECT 1 {children}) AND NOT EXISTS (SELECT 1 {children} AND COALESCE(({answer}),'')<>'no'))"
+    any_answer=f"EXISTS (SELECT 1 {children} AND COALESCE(({answer}),'')<>'')"
+    if response!="all":terms.append(f"CASE WHEN {yes} THEN 'yes' WHEN {allno} THEN 'no' WHEN {any_answer} THEN 'partial' ELSE 'pending' END=%s");args.append(response)
+    if meal_id:
+        terms.append("EXISTS (SELECT 1 "+children+f" AND cm.name=%s AND ({answer})='yes')");args.append(meal_id)
+    # Only the exact native invite fields already exposed by an authorized
+    # conference detail; no contact/demographic/provider IDs or token fields.
+    fields=", ".join("ci.`"+f+"`" for f in INVITE_FIELDS)
+    query=f"SELECT {fields},u.real_name AS current_real,u.full_name AS current_zalo FROM `tabConference Invitation` ci LEFT JOIN `tabZalo User Map` u ON u.name=ci.zalo_user WHERE "+" AND ".join(terms)+catalog_scope+" ORDER BY ci.agency_name,ci.guest_name,ci.name"
+    rows,pager=query_page(frappe.db,query,(*args,*params),page,size)
+    items=[]
+    office=access.capabilities(user)["office"]
+    for row in rows:
+        item=dict(row);item["answers"]=_data(item.get("answers"),{})
+        current={"real_name":item.pop("current_real",None),"full_name":item.pop("current_zalo",None)}
+        item.update(person_names.snapshot(item,current),**org.public_bits(item,native=True))
+        if not office:item.pop("response_note",None)
+        items.append(item)
+    return dict(pager,items=items,has_previous=pager["page"]>1)
+
+
+def _compact_roster(conf, office, meals):
+    # No map/profile hydration or invitation payload in compact detail. Only
+    # already-authorized exact IDs for the structural office picker.
+    ids=[];states=set();send={"all":0,"new":0}
+    def rows():
+        after=""
+        while True:
+            records=frappe.db.sql("SELECT name,zalo_user,answers,delivery FROM `tabConference Invitation` WHERE conference=%s AND name>%s ORDER BY name LIMIT 250",(conf.name,after),as_dict=True)
+            for row in records:
+                if office:
+                    if row.zalo_user:ids.append(row.zalo_user)
+                    _check(len(ids)<=paging_rules.MAX_SELECTION,"Danh sách khách mời vượt giới hạn lựa chọn.")
+                    if row.delivery:states.add(row.delivery)
+                    send["all"]+=int(not notifications.already_dispatched(row.delivery))
+                    send["new"]+=int(row.delivery=="Chưa gửi")
+                yield {"answers":_data(row.answers,{})}
+            if len(records)<250:return
+            after=records[-1].name
+    result={"roster_compact":True,"summary":_summary(meals,rows())}
+    if office:result.update(invited_user_ids=ids,send_counts=send,delivery_states=sorted(states))
+    return result
+
+
+def _detail(conf, office, *, compact=False):
     meals = _meals(conf)
-    invites = [dict(row, answers=_data(row.answers, {})) for row in _invites(conf)]
+    invites = [] if compact else [dict(row, answers=_data(row.answers, {})) for row in _invites(conf)]
     # Roster is current, in an already-authorized conference. Resolve the
     # exact map only for the scoped rows; immutable closure remains recorded.
     maps={}
     closure=_data(conf.closure,{})
-    frozen_rows=closure.get("invites",[]) if isinstance(closure,dict) else []
+    frozen_rows=closure.get("invites",[]) if not compact and isinstance(closure,dict) else []
     if not isinstance(frozen_rows,list):frozen_rows=[]
     keys=tuple(dict.fromkeys(i.get("zalo_user") for i in [*invites,*frozen_rows] if isinstance(i,dict) and i.get("zalo_user")))
     # Avoid an N+1 query when a large conference roster is opened.
@@ -397,24 +477,30 @@ def _detail(conf, office):
         maps.update({row.name:row for row in rows})
     for invite in invites:
         invite.update(person_names.snapshot(invite,maps.get(invite.get("zalo_user"))))
+        invite.update(org.public_bits(invite,native=True))
     if isinstance(closure,dict):
         closure=dict(closure)
         if "closed_by" in closure:
             closure["closed_by"]=_actor_info(closure["closed_by"],closure.pop("_closed_by_name_source",None))["actor_name"]
         if "adjusted_by" in closure:
             closure["adjusted_by"]=_actor_info(closure["adjusted_by"],closure.pop("_adjusted_by_name_source",None))["actor_name"]
-        if isinstance(closure.get("invites"),list):
-            closure["invites"]=[dict(row,**person_names.snapshot(row,maps.get(row.get("zalo_user")))) for row in closure["invites"]]
+        if compact:closure.pop("invites",None)
+        elif isinstance(closure.get("invites"),list):
+            closure["invites"]=[dict(row,**person_names.snapshot(row,maps.get(row.get("zalo_user"))),**org.public_bits(row,native=True)) for row in closure["invites"]]
     events = frappe.get_all(EVENT, filters={"conference": conf.name},
                             fields=("action", "actor", "creation", "details", "invitation"),
                             order_by="creation desc, name") if office else []
-    return dict(name=conf.name, **{field: conf.get(field) for field in CONFERENCE_FIELDS},
-                status=_state(conf), invites=invites, meals=meals, summary=_summary(meals, invites),
+    roster=_compact_roster(conf,office,meals) if compact else {}
+    result=dict(name=conf.name, **{field: conf.get(field) for field in CONFERENCE_FIELDS},
+                organizer_label=org.node_label(conf.organizer),status=_state(conf), invites=invites, meals=meals, summary=roster.pop("summary") if compact else _summary(meals, invites),
                 events=[_public_event(event) for event in events],
                 can_notify=bool(office and notifications.transport_mode()),
                 closure=closure, service=_data(conf.service, {}),
                 can_adjust_closed=bool(office and _can_adjust_closed(conf)),
                 tracking_url=access.auth_path(conf.name))
+    if compact:
+        result.pop("invites");result.update(roster)
+    return result
 
 
 def _meal_date(value):
@@ -436,6 +522,8 @@ def save_conference(values, name=None):
 def _save_conference(values, name=None, *, actor=None, guest_snapshots=None):
     values = frappe.parse_json(values)
     conf = _conference(name, True) if name else frappe.new_doc(CONFERENCE)
+    if not name or values.get("organizer")!=conf.organizer:
+        org.organizer(values.get("organizer"),lock=True)
     _check(not name or conf.status == DRAFT, "Chỉ chỉnh sửa nội dung hội nghị ở trạng thái bản nháp.")
     _check(not name or not any(row.answers for row in _invites(conf)),
            "Hội nghị đã có phản hồi và không thể thay đổi danh sách bữa.")
@@ -486,15 +574,17 @@ def _add_guests(conf, names, *, actor=None, guest_snapshots=None):
         key = sha256(f"{conf.name}:zalo:{user.name}".encode()).hexdigest()
         if guest_snapshots is None:
             name_snapshot=person_names.snapshot_values(person_names.fields(user))
-            position,agency_name=user.official_name,user.department
+            overlay=frappe.db.get_value(org.PROFILE,{"zalo_user":user.name},("name","position","organization","unit","department",*org.REFS.values()),as_dict=True)
+            metadata=org.current_profile_bits(user,overlay)
         else:
             snapshot = guest_snapshots.get(user.name)
             _check(snapshot, "Khách mời không thuộc danh sách sự kiện.")
             name_snapshot={"guest_name":snapshot.guest_name,"guest_name_source":person_names.get(snapshot,"guest_name_source")}
-            position = snapshot.position
-            agency_name = snapshot.organization or snapshot.department
+            metadata=org.public_bits(snapshot)
+        refs={db:metadata["catalog"][k] or None for k,db in org.REFS.items()}
         invite = _insert(INVITE, conference=conf.name, zalo_user=user.name, invitation_key=key,
-                **name_snapshot, position=position, agency_name=agency_name,
+                **name_snapshot, position=metadata["position"], agency_name=metadata["organization"],
+                unit_name=metadata["unit"],department_name=metadata["department"],**refs,
                 delivery="Chưa gửi")
         _event(conf, "Thêm khách mời", dict(guest_name=invite.guest_name,_guest_name_source=person_names.get(invite,"guest_name_source")), invite.name, actor=actor)
         added += 1
@@ -502,9 +592,54 @@ def _add_guests(conf, names, *, actor=None, guest_snapshots=None):
 
 
 @frappe.whitelist(allow_guest=True, methods=["GET"])
-def zalo_users():
+def zalo_users(search="",page=None,page_size=25,agency_id="",unit_id="",department_id="",position_id="",metadata_status="all",select_all=0,selected_ids=None):
     access.no_store()
     access.check_management("office")
+    filt=org.filters(agency_id,unit_id,department_id,position_id,metadata_status)
+    _check(type(select_all) in (str,int) and str(select_all) in ("0","1"),"Danh sách lựa chọn không hợp lệ.")
+    selected=None
+    if selected_ids is not None:
+        _check(not search and page is None and str(select_all)=="0" and not org.filtered(filt),"Yêu cầu danh sách không hợp lệ.")
+        try:
+            selected=json.loads(selected_ids) if isinstance(selected_ids,str) and len(selected_ids)<=16000 else selected_ids
+        except (ValueError,TypeError):selected=None
+        _check(isinstance(selected,list) and len(selected)<=100 and all(isinstance(x,str) and 0<len(x)<=140 and x==x.strip() for x in selected) and len(set(selected))==len(selected),"Danh sách lựa chọn không hợp lệ.")
+        if not selected:return {"items":[],"unavailable_ids":[]}
+    if page is not None or str(select_all)=="1" or selected is not None:
+        from food_order_app.vptutq_events import api as events, follower_membership as membership
+        from food_order_app.conference.demo import demo_site, PRESENTATION_NAMES, PRESENTATION_GUESTS
+        page,size,_=events.checked(paging_rules.pagination,page or 1,page_size)
+        needle=events.checked(paging_rules.like_term,search)
+        follower,params=membership.predicate()
+        scope,values=org.append_filters(filt,alias="p",current=True)
+        local_scope="";local_params=[]
+        if frappe.flags.vptutq_presentation:
+            ids=sorted(set(PRESENTATION_NAMES)|{row[0] for row in PRESENTATION_GUESTS})
+            local_scope=" AND BINARY u.zalo_id IN ("+",".join(["%s"]*len(ids))+")";local_params.extend(ids)
+        elif demo_site():
+            ids=sorted(PRESENTATION_NAMES);marks=",".join(["%s"]*len(ids))
+            local_scope=" AND (BINARY u.zalo_id IN ("+marks+") OR (BINARY u.zalo_id NOT LIKE %s AND BINARY u.zalo_id NOT LIKE %s AND BINARY u.zalo_id NOT LIKE %s))"
+            local_params.extend([*ids,"demo-verified-KM%","demo-fail-KM%","vptutq-demo-datcom%"])
+        source=f"""FROM `tabZalo User Map` u {events._DIRECTORY_JOIN} WHERE COALESCE(u.zalo_id,'')<>''
+            AND (u.is_active=1 OR ({follower})) AND {events._DIRECTORY_FILTER}{scope}{local_scope}"""
+        parameters=(*params,*([needle]*6),*values,*local_params)
+        if selected is not None:
+            marks=",".join(["%s"]*len(selected))
+            rows=frappe.db.sql(f"SELECT {events._directory_columns(follower)} "+source+f" AND BINARY u.name IN ({marks})",(*params,*parameters,*selected),as_dict=True)
+            by_id={}
+            for row in rows:
+                item=events._public_person(row);item.update(name=row.name,available=True,agency_name=item["organization"]);by_id[row.name]=item
+            return {"items":[by_id[x] for x in selected if x in by_id],"unavailable_ids":[x for x in selected if x not in by_id]}
+        if str(select_all)=="1":
+            rows=frappe.db.sql("SELECT u.name "+source+" ORDER BY u.real_name,u.full_name,u.name LIMIT %s",(*parameters,paging_rules.MAX_SELECTION+1),as_dict=True)
+            _check(len(rows)<=paging_rules.MAX_SELECTION,"Danh sách lựa chọn vượt giới hạn. Vui lòng thu hẹp bộ lọc.")
+            return {"ids":[row.name for row in rows],"total_records":len(rows)}
+        rows,pager=query_page(frappe.db,f"SELECT {events._directory_columns(follower)} "+source+" ORDER BY u.real_name,u.full_name,u.name",(*params,*parameters),page,size)
+        items=[]
+        for row in rows:
+            item=events._public_person(row);item.update(name=row.name,available=True,agency_name=item["organization"]);items.append(item)
+        return dict(pager,items=items,has_previous=pager["page"]>1)
+    _check(not search and not org.filtered(filt),"Vui lòng chọn trang danh sách.")
     from food_order_app.conference.demo import allowed_presentation_guest, visible_guest
 
     from food_order_app.vptutq_events import follower_membership as membership
@@ -516,9 +651,13 @@ def zalo_users():
     else:
         users = frappe.get_all(access.MAP, fields=access.PROFILE, or_filters={"is_active": 1, "oa_follower": 1},
                                order_by="real_name, full_name, name")
-    return [dict(name=user.name, full_name=access.name_of(user),**person_names.fields(user), position=user.official_name,
-                 agency_name=user.department) for user in users if access.eligible(user) and visible_guest(user)
-            and (not frappe.flags.vptutq_presentation or allowed_presentation_guest(user))]
+    result=[]
+    for user in users:
+        if not access.eligible(user) or not visible_guest(user) or (frappe.flags.vptutq_presentation and not allowed_presentation_guest(user)):continue
+        overlay=frappe.db.get_value(org.PROFILE,{"zalo_user":user.name},("name","position","organization","unit","department",*org.REFS.values()),as_dict=True)
+        metadata=org.current_profile_bits(user,overlay)
+        result.append(dict(name=user.name,full_name=access.name_of(user),**person_names.fields(user),**metadata,agency_name=metadata["organization"]))
+    return result
 
 
 @frappe.whitelist(allow_guest=True, methods=["POST"])
@@ -649,19 +788,41 @@ def tracking_count():
     return len(notifications.manager_recipients())
 
 
-def _save_answers(conf, invite, answers, source, note="", *, replace_answers=False):
+def _save_answers(conf, invite, answers, source, note="", *, replace_answers=False, oa_witness=None):
     valid = {meal.name for meal in conf.meals}
     _check(isinstance(answers, dict) and answers and answers.keys() <= valid
            and all(value in ("yes", "no") for value in answers.values()), "Chọn xác nhận cho ít nhất một bữa ăn.")
+    if oa_witness is not None:
+        _require(set(answers)=={oa_witness.get("child")} and not replace_answers)
     before = _data(invite.answers, {})
     if not replace_answers:
         answers = {**before, **answers}
-    if before == answers:
+    if before == answers and oa_witness is None:
         return False
-    _event(conf, "Ghi nhận phản hồi", dict(before=before, after=answers,
-                                          source=source, note=note, guest_name=invite.guest_name,_guest_name_source=person_names.get(invite,"guest_name_source"),
-                                          meals=_meals(conf)), invite.name)
-    invite.update(dict(answers=frappe.as_json(answers), responded_on=now_datetime(),
+    details=dict(before=before, after=answers,source=source,note=note,
+                 guest_name=invite.guest_name,_guest_name_source=person_names.get(invite,"guest_name_source"),meals=_meals(conf))
+    actual_actor=None
+    responded=now_datetime()
+    if oa_witness is not None:
+        # The private verified OA worker supplies an exact, already locked
+        # actual actor and one child witness; no public RPC accepts this arg.
+        _require(getattr(frappe.local,"request",None) is None and source=="Zalo OA")
+        _require(oa_witness["actor"].name==invite.zalo_user and oa_witness["child"] in valid and _state(conf)==OPEN)
+        occurred=oa_witness["occurred"];fetched=oa_witness["fetched"]
+        _require(occurred is not None and fetched is not None and occurred<=fetched<=responded and responded<get_datetime(conf.deadline))
+        actual_actor=f"Zalo: {access.name_of(oa_witness['actor'])} ({oa_witness['actor'].name})"
+        details.update(response_child=oa_witness["child"],provider_occurred_on=str(occurred),
+                       fetched_on=str(fetched),processed_on=str(responded),oa_receipt_ref=oa_witness["receipt"])
+        # Independent child response must never regress the overall witness
+        # if a different child was updated later. The per-child audit retains
+        # the genuine provider occurrence.
+        responded=max(occurred,get_datetime(invite.responded_on)) if invite.responded_on else occurred
+    if actual_actor is None:
+        _event(conf,"Ghi nhận phản hồi",details,invite.name)
+        responded=now_datetime()
+    else:
+        _event(conf,"Ghi nhận phản hồi",details,invite.name,actor=actual_actor)
+    invite.update(dict(answers=frappe.as_json(answers), responded_on=responded,
                        response_source=source, response_note=note))
     invite.save(ignore_permissions=True)
     return True

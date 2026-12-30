@@ -19,7 +19,13 @@
   "answers",
   "responded_on",
   "response_source",
-  "response_note"
+  "response_note",
+  "agency_ref",
+  "unit_ref",
+  "department_ref",
+  "job_title_ref",
+  "unit_name",
+  "department_name"
  ],
  "fields": [
   {
@@ -112,6 +118,56 @@
    "fieldname": "response_note",
    "label": "Ghi chú",
    "fieldtype": "Small Text"
+  },
+  {
+   "fieldname": "agency_ref",
+   "label": "Cơ quan",
+   "fieldtype": "Link",
+   "options": "Conference Agency",
+   "read_only": 1,
+   "no_copy": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "unit_ref",
+   "label": "Đơn vị",
+   "fieldtype": "Link",
+   "options": "Conference Agency",
+   "read_only": 1,
+   "no_copy": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "department_ref",
+   "label": "Phòng ban",
+   "fieldtype": "Link",
+   "options": "Conference Agency",
+   "read_only": 1,
+   "no_copy": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "job_title_ref",
+   "label": "Chức vụ",
+   "fieldtype": "Link",
+   "options": "VPTUTQ Job Title",
+   "read_only": 1,
+   "no_copy": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "unit_name",
+   "label": "Đơn vị khi mời",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "department_name",
+   "label": "Phòng ban khi mời",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "no_copy": 1
   }
  ],
  "autoname": "hash",

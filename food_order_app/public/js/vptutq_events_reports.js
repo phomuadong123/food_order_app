@@ -2,6 +2,9 @@
 (function(){
     "use strict";
     const U=window.VPTUTQEvents;
+    const Org=window.VPTUTQOrgSelector;
+    const orgOptions=params=>U.call("org_options",params);
+    const personOrg=p=>["agency","unit","department","position"].map(k=>Org.metadata(p,k)).filter(v=>v!=="—").join(" · ")||"—";
     function personCell(p){const name=p.display_name||window.VPTUTQUI?.personName?.(p)||"Chưa có họ tên";return p.recorded_name_if_different?el("div",{},name,el("small",{},"Tên khi mời: "+p.recorded_name_if_different)):name;}
     if(!U||!["reports","history"].includes(U.page))return;
     const {el,clear,button,actions,title,card,field,input,select,check,badge,info,empty,table,pager,metrics,date,responseBadge}=U;
@@ -18,9 +21,10 @@
         let mode=kind==="group"?"mine":kind==="event"?"all":"";
         let q="",page=1,seq=0,size=SIZE;
         const shell=el("div",{}),area=el("div",{});
+        const guestOrg=kind==="guest"?Org.filter({getOptions:orgOptions,onChange:()=>{page=1;load();}}):null;
         const search=input("query","",{maxlength:120,placeholder:kind==="group"?"Tên nhóm":kind==="event"?"Tên sự kiện hoặc đơn vị":"Họ tên, đơn vị"});
         const modeSelect=kind==="group"?select("mode",[["mine","Nhóm của tôi"],["shared","Nhóm dùng chung"]],mode):null;
-        shell.append(el("div",{class:"ev-filter"},modeSelect?field("Danh mục",modeSelect):null,field("Tìm kiếm",search),button("Tìm",()=>{q=search.value.trim();page=1;mode=modeSelect?modeSelect.value:mode;load();})),area);
+        shell.append(el("div",{class:"ev-filter"},modeSelect?field("Danh mục",modeSelect):null,field("Tìm kiếm",search),button("Tìm",()=>{q=search.value.trim();page=1;mode=modeSelect?modeSelect.value:mode;load();})),guestOrg?.node,area);
         if(modeSelect)modeSelect.addEventListener("change",()=>{mode=modeSelect.value;page=1;load();});
         const m=U.modal(kind==="group"?"Chọn nhóm khách mời":kind==="event"?"Chọn sự kiện":kind==="creator"?"Chọn người tạo sự kiện":"Chọn khách mời trong lịch sử",shell,actions(button("Bỏ lựa chọn",()=>{onSelect(null);U.closeModal();}),button("Đóng",U.closeModal)));
         async function load(){
@@ -29,14 +33,14 @@
                 let result;
                 if(kind==="group")result=await U.call("groups",{tab:mode,search:q,page,page_size:size});
                 else if(kind==="event")result=await U.call("list_events",{owner:"all",search:q,page,page_size:size});
-                else result=await U.call("filter_options",{option:kind,search:q,page,page_size:size});
+                else result=await U.call("filter_options",{option:kind,search:q,page,page_size:size,...(guestOrg?guestOrg.params():{})});
                 if(n!==seq||!area.isConnected)return;
                 page=result.page;clear(area);
                 if(!result.items.length)area.append(empty());
                 for(const item of result.items){
                     let name=kind==="group"||kind==="event"?item.title:item.display_name||window.VPTUTQUI?.personName?.(item)||"Chưa có họ tên";
                     const sub=kind==="group"?((item.own?"Nhóm của tôi":"Nhóm dùng chung")+" · "+item.member_count+" thành viên"):
-                        kind==="event"?[item.organizer,date(item.starts_on)].filter(Boolean).join(" · "):[item.position,item.organization,item.department].filter(Boolean).join(" · ");
+                        kind==="event"?[item.organizer,date(item.starts_on)].filter(Boolean).join(" · "):kind==="guest"?personOrg(item):[item.position,item.organization,item.department].filter(Boolean).join(" · ");
                     area.append(el("div",{class:"ev-summary"},el("div",{},el("strong",{},name),el("p",{class:"ev-subtle"},sub)),
                         button(currently&&currently.id===item.id?"Đã chọn":"Chọn",()=>{onSelect({id:item.id,label:name});U.closeModal();},false)));
                 }
@@ -60,16 +64,17 @@
             return el("div",{class:"ev-field"},el("span",{},label),actions(value,pick,button("Bỏ",()=>{selected[key]=null;value.textContent="Tất cả";})));
         }
         const selectedControls=U.admin?[chooser("Người tạo","creator","creator"),chooser("Sự kiện","event","event"),chooser("Khách mời","guest","guest"),chooser("Nhóm khách mời","group","group"),field("Phản hồi",response)]:[];
+        const org=U.admin?Org.filter({getOptions:orgOptions}):null;
         const doSearch=button("Xem báo cáo",()=>apply(),true);
         const filter=card("",el("div",{class:"ev-filter"},field("Từ ngày",start),field("Đến ngày",end),field("Tìm kiếm",search),
-            U.admin?field("Người tạo / phạm vi",scope):null,selectedControls,actions(doSearch)));
+            U.admin?field("Người tạo / phạm vi",scope):null,selectedControls,actions(doSearch)),org?.node);
         U.show(el("div",{},title("Báo cáo, thống kê",""),tabrow,filter,status,results));
         let applied=null,seq=0,size=SIZE;
         function currentFilters(){
             if(start.value&&end.value&&start.value>end.value)throw new U.RequestError("Ngày kết thúc phải từ ngày bắt đầu trở đi.",true);
             return {kind,scope:U.admin?scope.value:"all",creator_id:U.admin?selected.creator?.id||"":"",
                 event_id:U.admin?selected.event?.id||"":"",guest_id:U.admin?selected.guest?.id||"":"",
-                group_id:U.admin?selected.group?.id||"":"",response:U.admin?response.value:"all",start:start.value,end:end.value,search:search.value.trim()};
+                group_id:U.admin?selected.group?.id||"":"",response:U.admin?response.value:"all",start:start.value,end:end.value,search:search.value.trim(),...(org?org.params():{})};
         }
         function apply(){
             try{applied=currentFilters();load(1);}catch(e){U.localStatus(status,e.message,true);}
@@ -108,7 +113,7 @@
             let detail;
             if(used.kind==="event")detail=table("Báo cáo sự kiện",["Sự kiện","Khách mời","Chức vụ / Đơn vị","Phản hồi","Dự thay","Thời điểm","Có mặt thực tế"],
                 r.items.map(p=>[el("div",{},el("strong",{},p.title),el("small",{},p.event_code),el("small",{},date(p.starts_on))),personCell(p),
-                    [p.position,p.organization,p.department].filter(Boolean).join(" · ")||"—",responseBadge(p.response_state),
+                    personOrg(p),responseBadge(p.response_state),
                     [p.substitute_name,p.substitute_organization].filter(Boolean).join(" · ")||"—",date(p.responded_on),nullText(p.actual_attendance)]));
             else {
                 const combined=used.kind==="combined";
@@ -133,17 +138,18 @@
     function mealRoster(meal,filters){
         let page=1,seq=0,size=SIZE;
         const holder=el("div",{});
+        let rosterFilters={};const org=Org.filter({getOptions:orgOptions,onChange:params=>{rosterFilters=params;page=1;load();}});
         const m=U.modal("Khách mời bữa cơm: "+(meal.conference_name||"Bữa cơm hội nghị"),el("div",{},
             el("p",{class:"ev-subtle"},(meal.title||"")+" · "+date(meal.meal_starts_on)),
-            info("Đăng ký hiện tại và trạng thái tại thời điểm chốt được hiển thị riêng. Trạng thái phục vụ của bữa không đồng nghĩa từng người đã ăn."),holder),button("Đóng",U.closeModal));
+            info("Đăng ký hiện tại và trạng thái tại thời điểm chốt được hiển thị riêng. Trạng thái phục vụ của bữa không đồng nghĩa từng người đã ăn."),org.node,holder),button("Đóng",U.closeModal));
         async function load(){
             const id=++seq;holder.setAttribute("aria-busy","true");
             try{
-                const r=await U.call("meal_guests",{...filters,conference_id:meal.conference_id,meal_id:meal.meal_id,page,page_size:size});
+                const r=await U.call("meal_guests",{...filters,...rosterFilters,conference_id:meal.conference_id,meal_id:meal.meal_id,page,page_size:size});
                 if(id!==seq||!holder.isConnected)return;
                 page=r.page;clear(holder);
                 holder.append(table("Khách mời từng bữa",["Khách mời","Chức vụ / Đơn vị","Đăng ký hiện tại","Tại thời điểm chốt","Phản hồi lúc","Trạng thái phục vụ bữa","Phục vụ thực tế"],
-                    r.items.map(p=>[personCell(p),[p.position,p.organization].filter(Boolean).join(" · ")||"—",
+                    r.items.map(p=>[personCell(p),personOrg(p),
                         reg[p.registration_state]||"—",reg[p.closed_registration_state]||"—",date(p.responded_on),p.service_status||"—",nullText(p.actual_served)])),
                     pager(r,n=>{page=n;load()},n=>{size=n;page=1;load()}));
             }catch(e){if(id===seq)U.localStatus(m.errors,e.message,true);}

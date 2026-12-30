@@ -10,12 +10,15 @@ COPYRIGHT_LINES = (
 
 
 def vptutq_brand():
+    logo = frappe.conf.get("vptutq_brand_logo") or ""
+    header_logo = frappe.conf.get("vptutq_brand_header_logo")
     return {
         "unit": UNIT,
         "title": TITLE,
         "short": SHORT,
         "copyright_lines": COPYRIGHT_LINES,
-        "logo": frappe.conf.get("vptutq_brand_logo") or "",
+        "logo": logo,
+        "header_logo": header_logo if header_logo == "/files/vptutq-logo-tuyen-quang-824c934b-447.png" else logo,
     }
 
 

@@ -9,9 +9,10 @@ const path=require("node:path");
 const {test}=require("node:test");
 const folder=path.join(__dirname,"../food_order_app/public/js");
 class Node {
-    constructor(tag="div"){this.tagName=tag;this.attrs={};this.children=[];this.dataset={};this.events={};this.value="";this.checked=false;this.required=false;this.isConnected=true;this.disabled=false;}
+    constructor(tag="div"){this.tagName=tag;this.attrs={};this.children=[];this.dataset={};this.events={};this.value="";this.checked=false;this.required=false;this.isConnected=true;this.disabled=false;this.classList={toggle(){}};}
     append(...nodes){this.children.push(...nodes)}
-    replaceChildren(){this.children=[]}
+    replaceChildren(...nodes){this.children=nodes}
+    remove(){this.isConnected=false;}
     setAttribute(k,v){this.attrs[k]=String(v);if(k==="required")this.required=true;if(k==="checked")this.checked=true;}
     removeAttribute(k){delete this.attrs[k]}
     addEventListener(k,fn){this.events[k]=fn}
@@ -44,7 +45,7 @@ test("meal creation preserves required/optional fields and exact seconds before 
         createTextNode:v=>String(v),body:new Node("body"),addEventListener(){},activeElement:null};
     const win={addEventListener(){},confirm:()=>true};
     const ctx={document:doc,window:win,Node,URLSearchParams,FormData,Blob,URL,setTimeout,queueMicrotask,
-        File:globalThis.File,console,crypto:{randomUUID:()=>"11111111-1111-4111-8111-111111111111"}};
+        clearTimeout,File:globalThis.File,console,crypto:{randomUUID:()=>"11111111-1111-4111-8111-111111111111"}};
     vm.createContext(ctx);vm.runInContext(fs.readFileSync(path.join(folder,"vptutq_events_base.js"),"utf8"),ctx);
     const real=win.VPTUTQEvents;
     let form=null,modal=null,errors=[],writes=[],saved=false;
@@ -52,11 +53,12 @@ test("meal creation preserves required/optional fields and exact seconds before 
         show:n=>{form=n;},localStatus:(_node,msg)=>errors.push(msg),closeModal(){},
         modal:(heading,body,footer)=>{modal={heading,body,footer};return {errors:new Node("p")};},
         guarded:async(_btn,fn)=>fn(),call:async(name,args,opts)=>{
-            if(name==="event_detail")return {id:"E",title:"Hội nghị",event_code:"SK-E",state:"Upcoming",can_edit_basic:true,starts_on:"2026-12-27 08:00",ends_on:"2026-12-27 18:00"};
+            if(name==="event_detail")return {id:"E",title:"Hội nghị",event_code:"SK-E",state:"Upcoming",can_edit_basic:true,organizer:"Đơn vị",organizer_agency:"AG",venue:"Nhà ăn",starts_on:"2026-12-27 08:00",ends_on:"2026-12-27 18:00"};
             if(name==="event_meal_candidates")return {items:[{id:"G1",full_name:"Khách"}]};
-            if(name==="meal_agencies")return [{id:"AG",name:"Đơn vị"}];
+            if(name==="org_options")return {page:1,total_pages:1,total_records:1,items:[{id:"AG",label:"Đơn vị"}]};
             assert.equal(name,"create_meals");assert.equal(opts.write,true);writes.push(args);return {items:[{},{}]};
         }};
+    vm.runInContext(fs.readFileSync(path.join(folder,"vptutq_org_selector.js"),"utf8"),ctx);
     vm.runInContext(fs.readFileSync(path.join(folder,"vptutq_events_meals.js"),"utf8"),ctx);
     await win.VPTUTQEventMeals.create("E",()=>{saved=true},()=>{});
     button(form,"＋ Thêm bữa cơm").events.click();
@@ -77,9 +79,9 @@ test("meal creation preserves required/optional fields and exact seconds before 
     await button(form,"Lưu các bữa cơm").events.click();
     assert.equal(modal,null);assert.equal(writes.length,0);assert.match(errors.pop(),/bắt buộc/);
     for(let i=0;i<2;i++){
-        inputNodes(form,"title")[i].value="Bữa "+(i+1);
-        inputNodes(form,"organizer_agency")[i].value="AG";
-        inputNodes(form,"venue")[i].value="Nhà ăn";
+        inputNodes(form,"title")[i].value="Bữa "+(i+1);inputNodes(form,"title")[i].events.input();
+        assert.equal(inputNodes(form,"organizer_agency")[i].value,"AG");
+        inputNodes(form,"venue")[i].value="Nhà ăn";inputNodes(form,"venue")[i].events.input();
         inputNodes(form,"meal_starts_on")[i].value="2026-12-27T12:30:17";
         inputNodes(form,"meal_ends_on")[i].value="2026-12-27T13:30:23";
         inputNodes(form,"deadline")[i].value="2026-12-27T12:20:19";

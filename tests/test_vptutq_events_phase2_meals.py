@@ -8,6 +8,7 @@ from unittest import mock
 from datetime import datetime
 
 from food_order_app.vptutq_events import domain as d
+from test_r78_organization_catalog import load_catalog
 
 ROOT=Path(__file__).parents[1]/"food_order_app"
 
@@ -177,7 +178,7 @@ class MealCreationTests(unittest.TestCase):
                 "deadline":"2027-01-02T18:00","guest_ids":list(self.snapshot)[:19],
                 "notify_ids":["U19"],"notify_times":["2027-01-02T17:00"]}
         self.body={"event_id":"E","request_id":"8221f857-f9a7-4a28-9dc8-20517969f497","meals":[base,second]}
-        self.db=mock.Mock(get_value=mock.Mock(return_value="AG"))
+        self.db=mock.Mock(get_value=mock.Mock(return_value=Row(name="AG",agency_name="Agency",agency_code="AG",active=1,catalog_kind="Agency",parent_agency=None)))
         self.native=types.SimpleNamespace(AGENCY="Conference Agency",
             _save_conference=mock.Mock(side_effect=["C1","C2"]),_transition=mock.Mock())
         self.events=types.SimpleNamespace(_event=mock.Mock(return_value=self.event),
@@ -192,7 +193,7 @@ class MealCreationTests(unittest.TestCase):
         self.read_guests=mock.Mock(return_value=self.snapshot)
         self.read_prior=mock.Mock(return_value=[])
         self.scope=function_source(Path("vptutq_events/meal_service.py"),{"create_meals","_created_rows","request_specs","prepare_specs","_create_meals_for_event"},
-            {"frappe":types.SimpleNamespace(db=self.db),"native":self.native,"events":self.events,
+            {"frappe":types.SimpleNamespace(db=self.db),"org":load_catalog(types.SimpleNamespace(db=self.db)),"native":self.native,"events":self.events,
              "a":self.a,"d":d,"identity":types.SimpleNamespace(name_of=lambda u:"Quản trị",deny=lambda:fail("denied")),
              "get_datetime":lambda s:datetime.fromisoformat(s),"now_datetime":lambda:datetime(2027,1,1,8),
              "_guests":self.read_guests,"_batch_rows":self.read_prior,"MEAL_NOTICE":"VPTUTQ Meal Notice",
@@ -215,6 +216,8 @@ class MealCreationTests(unittest.TestCase):
         self.assertEqual([c.args[0]["deadline"] for c in calls],["2027-01-02 11:00:00","2027-01-02 18:00:00"])
         self.assertEqual([c.args[0]["meals"][0]["meal_date"] for c in calls],["2027-01-02","2027-01-02"])
         self.assertTrue(all(c.kwargs["guest_snapshots"] is self.snapshot for c in calls))
+        self.assertEqual([c.args[1] for c in self.db.get_value.call_args_list],["AG","AG"])
+        self.assertTrue(all(c.kwargs["for_update"] for c in self.db.get_value.call_args_list))
         self.assertEqual(len(self.snapshot),20)
         self.assertEqual([c.args[1] for c in self.native._transition.call_args_list],["open","open"])
         notices=[row for kind,row in self.inserted if kind=="VPTUTQ Meal Notice"]

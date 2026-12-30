@@ -1,0 +1,127 @@
+{
+ "doctype": "DocType",
+ "module": "Food Order App",
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "allow_rename": 0,
+ "name": "VPTUTQ OA Reply Context",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "field_order": [
+  "context_key",
+  "account_key",
+  "incoming_hash",
+  "notice_key",
+  "actor_zalo",
+  "recipient_hash",
+  "occurred_on",
+  "expires_on",
+  "purpose_key",
+  "binding_digest"
+ ],
+ "fields": [
+  {
+   "fieldname": "context_key",
+   "label": "Khóa bối cảnh",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1,
+   "print_hide": 1,
+   "no_copy": 1,
+   "reqd": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "account_key",
+   "label": "Phạm vi OA",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1,
+   "print_hide": 1,
+   "no_copy": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "incoming_hash",
+   "label": "Bằng chứng tin đến",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1,
+   "print_hide": 1,
+   "no_copy": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "notice_key",
+   "label": "Thông báo",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1,
+   "print_hide": 1,
+   "no_copy": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "actor_zalo",
+   "label": "Người nhận",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "hidden": 1,
+   "print_hide": 1,
+   "no_copy": 1,
+   "options": "Zalo User Map",
+   "reqd": 1
+  },
+  {
+   "fieldname": "recipient_hash",
+   "label": "Phạm vi người nhận",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1,
+   "print_hide": 1,
+   "no_copy": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "occurred_on",
+   "label": "Thời gian tin đến",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "expires_on",
+   "label": "Hết hạn phản hồi miễn phí",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "purpose_key",
+   "label": "Mục đích phản hồi",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1,
+   "print_hide": 1,
+   "no_copy": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "binding_digest",
+   "label": "Bằng chứng liên kết",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1,
+   "print_hide": 1,
+   "no_copy": 1,
+   "reqd": 1
+  }
+ ],
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1
+  }
+ ]
+}

@@ -3,8 +3,11 @@ const assert=require("node:assert/strict"),fs=require("node:fs"),vm=require("nod
 const js=path.join(__dirname,"../food_order_app/public/js");
 const source=name=>fs.readFileSync(path.join(js,name),"utf8");
 class Node {
-    constructor(tag){this.tag=tag;this.children=[];this.attrs={};this.events={};this.dataset={};this.value="";this.disabled=false;this.hidden=false;this.textContent="";this.validity={};}
+    constructor(tag){this.tag=tag;this.children=[];this.attrs={};this.events={};this.dataset={};this.value="";this.disabled=false;this.hidden=false;this.textContent="";this.validity={};this.classList={toggle(){}};}
     append(...children){this.children.push(...children);}
+    replaceChildren(...children){this.children=children;}
+    focus(){}
+    remove(){}
     setAttribute(k,v){this.attrs[k]=String(v);}
     removeAttribute(k){delete this.attrs[k];}
     addEventListener(k,v){this.events[k]=v;}
@@ -39,23 +42,24 @@ input.value="2";input.events.keydown({key:"Enter",preventDefault(){}});navigatio
 select.value="25";select.events.change();
 assert.deepEqual(actions,[["page",2],["page",2],["size",25]]);
 console.log("R76 names/actors/pager source PASS");
-const names=["real_name","position","department","organization","phone","email","ethnicity","gender","date_of_birth","zalo_name"];
+const names=["real_name","position","department","organization","unit","phone","email","ethnicity","gender","date_of_birth","zalo_name"];
 const fields=Object.fromEntries(names.map(n=>[n,new Node("input")]));
-const profile={...Object.fromEntries(names.map(n=>[n,""])),zalo_name:"Nickname",display_name:"Tên Zalo: Nickname",name_source:"zalo"};
+const profile={...Object.fromEntries(names.map(n=>[n,""])),zalo_name:"Nickname",display_name:"Tên Zalo: Nickname",name_source:"zalo",catalog:{agency_id:"",unit_id:"",department_id:"",position_id:""}};
 const form=new Node("form"),save=new Node("button"),privatePage=new Node("main"),status=new Node("p"),greet=new Node("span");
 form.hidden=true;form.dataset={dashboardCsrf:"synthetic-dashboard",frappeCsrf:"synthetic-native"};
 form.querySelector=()=>save;form.elements={namedItem:n=>fields[n]};
 form.reportValidity=()=>!Object.values(fields).some(f=>f.custom);
-const elements={"vpt-profile-form":form,"vpt-profile-private":privatePage,"vpt-profile-status":status,"vpt-person":greet};
+const elements={"vpt-profile-form":form,"vpt-profile-private":privatePage,"vpt-profile-status":status,"vpt-person":greet,"vpt-profile-org":new Node("div")};
 for(const id of ["vpt-profile-name-error","vpt-profile-phone-error","vpt-profile-email-error","vpt-profile-date-error"])elements[id]=new Node("small");
 let calls=[],toasts=[],events={},reload=false;
-const context={document:{getElementById:id=>elements[id]},window:{addEventListener:(k,v)=>events[k]=v,VPTUTQUI:{toast:(...args)=>toasts.push(args),validRealName:U.validRealName}},
-    Intl,Date,URLSearchParams,location:{reload(){reload=true;}},fetch:async(url,opts)=>{
+const context={document:{getElementById:id=>elements[id],createElement:t=>new Node(t)},window:{addEventListener:(k,v)=>events[k]=v,VPTUTQUI:{toast:(...args)=>toasts.push(args),validRealName:U.validRealName}},
+    Intl,Date,URLSearchParams,setTimeout,clearTimeout,location:{reload(){reload=true;}},fetch:async(url,opts)=>{
         calls.push({url,opts});
         let result={...profile};
         if(opts.method==="POST"){const changes=JSON.parse(opts.body.get("payload"));Object.assign(result,changes);result.display_name=changes.real_name||"Tên Zalo: Nickname";}
         return {ok:true,json:async()=>({message:result})};
     }};
+vm.runInNewContext(source("vptutq_org_selector.js"),context);
 vm.runInNewContext(source("vptutq_profile.js"),context);
 const tick=()=>new Promise(r=>setImmediate(r));
 (async()=>{

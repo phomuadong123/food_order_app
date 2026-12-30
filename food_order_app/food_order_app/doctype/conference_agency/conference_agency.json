@@ -8,7 +8,9 @@
   "agency_name",
   "abbreviation",
   "active",
-  "notes"
+  "notes",
+  "catalog_kind",
+  "parent_agency"
  ],
  "fields": [
   {
@@ -39,6 +41,23 @@
    "fieldname": "notes",
    "label": "Ghi chú",
    "fieldtype": "Small Text"
+  },
+  {
+   "fieldname": "catalog_kind",
+   "label": "Loại danh mục",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "no_copy": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "parent_agency",
+   "label": "Cơ quan/đơn vị cấp trên",
+   "fieldtype": "Link",
+   "options": "Conference Agency",
+   "read_only": 1,
+   "no_copy": 1,
+   "search_index": 1
   }
  ],
  "autoname": "hash",

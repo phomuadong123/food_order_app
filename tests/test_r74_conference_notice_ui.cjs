@@ -41,7 +41,11 @@ ack.details.notification.verified=false;
 const unverified=fake.render([ack]);
 assert.equal(unverified.rows[0][1],"OA accepted unverified");
 assert(!JSON.stringify(unverified.rows[0][4]).includes("date:t3"));
-assert(src.includes('event.details.transport === "mock" || (event.details.transport === "zalo" && event.details.notification)'));
+assert(src.includes('event.details.transport === "mock" || (["zalo","zalo-v2-government-reply"].includes(event.details.transport) && event.details.notification)'));
+const gov=JSON.parse(JSON.stringify(ack)); gov.details.transport="zalo-v2-government-reply";
+gov.details.notification.meals=[{period:"Lunch",meal_date:"2026-12-30",venue:"Hall",status:"Verified",provider_on:"t5"},{period:"Dinner",meal_date:"2026-12-30",venue:"Hall",status:"Held"}];
+const govBody=JSON.stringify(fake.render([gov]).rows[0][4]);
+for(const text of ["Lunch","Dinner","Verified","Held","date:t5"])assert(govBody.includes(text));
 assert(src.includes("notificationHistory(messages)"));
 console.log("R74 conference notice UI: 4/4 focused renderer checks PASS");
 

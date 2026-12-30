@@ -6,6 +6,7 @@ from zipfile import BadZipFile, ZipFile
 from frappe.utils import get_datetime
 
 from food_order_app.branding import UNIT
+from food_order_app import organization_catalog as org
 from food_order_app.conference import access, api
 
 AGENCY_COLUMNS = (
@@ -68,6 +69,7 @@ def _conference_sheets(book, detail):
     _sheet(book, "Số suất từng bữa", COLUMNS["service"][:5],
            [dict(meal, conference_name=detail["conference_name"]) for meal in meals])
     columns = (("display_name", "Họ và tên"), ("position", "Chức vụ"), ("agency_name", "Cơ quan"),
+               ("organization_provenance", "Nguồn thông tin cơ quan"), ("unit", "Đơn vị"), ("department", "Phòng ban"),
                ("delivery", "Gửi Zalo"), ("responded_on", "Thời gian phản hồi"),
                ("response_source", "Nguồn xác nhận"), ("response_note", "Ghi chú")) + tuple(
                    (meal["name"], f'{meal["meal_period"]} {meal["meal_date"]}') for meal in meals
@@ -79,6 +81,7 @@ def _conference_sheets(book, detail):
         answers = invite["answers"]
         row = dict(invite, **{meal["name"]: {"yes": "Có", "no": "Không"}.get(
             answers.get(meal["name"]), "Chưa phản hồi") for meal in meals})
+        row["organization_provenance"]=org.organization_provenance(invite,native=True)
         rows.append(row)
         groups[api.response_group(answers, meals)][1].append(row)
     _sheet(book, "Danh sách khách mời", columns, rows)
@@ -156,6 +159,7 @@ def import_xlsx(kind, conference=None):
     if kind == "invite":
         api.linked_scope.require(user, conference, "structural", mutation=True)
     api._check(kind in ("agency", "guest", "invite"), "Danh mục không hợp lệ.")
+    api._check(kind != "agency", "Vui lòng dùng chức năng xem trước và nhập danh mục cơ quan mới.")
     file = frappe.request.files.get("file")
     api._check(file and file.filename.lower().endswith(".xlsx"), "Hãy chọn tệp .xlsx.")
     conf = api._conference(conference, True) if kind == "invite" else None

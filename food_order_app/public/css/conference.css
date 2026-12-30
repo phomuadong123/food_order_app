@@ -45,8 +45,9 @@ body { background: #f5f7f6; color: #202925; }
 .vpt-summary dd { margin: 0; font-size: 21px; font-weight: 650; font-variant-numeric: tabular-nums; }
 .vpt-person { color: #34524a; font-weight: 600; margin-block: 12px; }
 .vpt-picker-list { border: 1px solid #d8e1da; border-radius: 5px; }
-.vpt-picker-list label, .vpt-picker-list p { padding: 9px 12px; }
-.vpt-picker-list label + label { border-top: 1px solid #e2e8e2; }
+/* Row spacing only; the sibling native pager owns its compact label layout. */
+.vpt-picker-list > div > label, .vpt-picker-list > div > p, .vpt-picker-list > p { padding: 9px 12px; }
+.vpt-picker-list > div > label + label { border-top: 1px solid #e2e8e2; }
 .vpt-vote-details { display: flex; flex-wrap: wrap; gap: 9px 27px; margin-block: 13px; }
 .vpt-vote-details dt { color: #486156; font-size: 13px; }
 .vpt-vote-details dd { margin: 0; overflow-wrap: anywhere; }
@@ -205,6 +206,8 @@ body { background: #f5f7f6; color: #202925; }
 .vpt-toast .vpt-toast-close:hover { background:#f4f3f0; }
 @media (prefers-reduced-motion:no-preference) { .vpt-toast { animation:vpt-toast-enter .16s ease-out; } @keyframes vpt-toast-enter { from { opacity:0; transform:translateY(6px); } to { opacity:1; transform:none; } } }
 @media(max-width:480px) { .vpt-list-pager { justify-content:flex-start; } .vpt-list-summary { width:100%; margin:0; } .vpt-list-navigation { flex:1 1 100%; } .vpt-list-navigation > * { flex:1 1 56px; } .vpt-list-pager :is(button,a,input,select) { min-height:44px; } }
+/* Picker dialog has less inline space at 320px. Wrap the group, never the word. */
+@media(max-width:480px) { .vpt-picker-list > .vpt-list-pager .vpt-list-navigation > :is(button,a) { white-space:nowrap; overflow-wrap:normal; word-break:normal; padding-inline:8px; min-height:44px; } }
 
 
 /* R75 interaction polish only on the new event and conference web shells.

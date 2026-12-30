@@ -7,7 +7,7 @@ import frappe
 from frappe.utils import get_datetime, now_datetime
 
 from food_order_app.conference import api as native
-from food_order_app import person_names
+from food_order_app import person_names, organization_catalog as org
 
 from . import api as a
 from . import domain as d
@@ -23,7 +23,7 @@ MEAL_NOTICE="VPTUTQ Meal Notice"
 def _guests(event,*,lock=False):
     # Current locking reads after the event lock prevent a stale selected roster.
     rows=frappe.db.sql("""
-        SELECT zalo_user,guest_name,guest_name_source,position,organization,department FROM `tabVPTUTQ Event Guest`
+        SELECT zalo_user,guest_name,guest_name_source,position,organization,unit,department,agency_ref,unit_ref,department_ref,job_title_ref FROM `tabVPTUTQ Event Guest`
         WHERE event=%s AND is_current=1 ORDER BY zalo_user LIMIT %s
     """+(" FOR UPDATE" if lock else ""),(event,d.MAX_SELECTION+1),as_dict=True)
     if len(rows)>d.MAX_SELECTION or len({row.zalo_user for row in rows})!=len(rows):
@@ -40,18 +40,34 @@ def meal_agencies():
     return [{"id":row.name,"name":row.agency_name} for row in rows]
 
 
-def event_meal_candidates(event_id):
+def event_meal_candidates(event_id,search="",page=None,page_size=25,agency_id="",unit_id="",department_id="",position_id="",metadata_status="all"):
     user=identity.read_user(admin_only=True)
     doc=events._event(event_id)
     if not events._edit_allowed(doc,user):
         identity.deny()
-    guests=_guests(doc.name)
+    filters=org.filters(agency_id,unit_id,department_id,position_id,metadata_status)
+    if page is None and (search or org.filtered(filters)):a.fail("Vui lòng chọn trang danh sách.")
+    if page is None:
+        guests=_guests(doc.name);pager={}
+    else:
+        page,size,_=a.checked(d.pagination,page,page_size)
+        needle=a.checked(d.like_term,search)
+        scope,params=org.append_filters(filters,alias="eg")
+        rows,pager=a.sql_page("""SELECT eg.zalo_user,eg.guest_name,eg.guest_name_source,eg.position,eg.organization,eg.unit,eg.department,
+            eg.agency_ref,eg.unit_ref,eg.department_ref,eg.job_title_ref
+            FROM `tabVPTUTQ Event Guest` eg LEFT JOIN `tabZalo User Map` u ON u.name=eg.zalo_user
+            WHERE eg.event=%s AND eg.is_current=1 AND (COALESCE(eg.guest_name,'') LIKE %s ESCAPE '!' OR
+            COALESCE(u.real_name,'') LIKE %s ESCAPE '!' OR COALESCE(u.full_name,'') LIKE %s ESCAPE '!' OR
+            COALESCE(eg.organization,'') LIKE %s ESCAPE '!' OR COALESCE(eg.unit,'') LIKE %s ESCAPE '!' OR
+            COALESCE(eg.department,'') LIKE %s ESCAPE '!' OR COALESCE(eg.position,'') LIKE %s ESCAPE '!')"""+scope+" ORDER BY eg.guest_name,eg.name",
+            (doc.name,*([needle]*7),*params),page,size)
+        guests={row.zalo_user:row for row in rows}
     current=a._people(tuple(guests),require_all=False)
-    return {"items":[{"id":row.zalo_user,"full_name":row.guest_name,
+    return dict(pager,items=[{"id":row.zalo_user,"full_name":row.guest_name,
            **person_names.snapshot(row,{"real_name":current[row.zalo_user].get("real_name"),
                                       "full_name":current[row.zalo_user].get("zalo_name")} if row.zalo_user in current else None),
-           "position":row.position or "","organization":row.organization or "","department":row.department or ""}
-           for row in guests.values()]}
+           **org.public_bits(row)}
+           for row in guests.values()])
 
 
 def _created_rows(rows,*,repeated):
@@ -84,6 +100,8 @@ def prepare_specs(specs,event,allowed):
             value["title"]=event.get("title")
         if value["venue"] in (None,""):
             value["venue"]=event.get("venue")
+        if value["organizer_agency"] in (None,"") and event.get("organizer_agency"):
+            value["organizer_agency"]=event.get("organizer_agency")
         if value["organizer_agency"] in (None,""):
             agencies=frappe.db.sql("""
                 SELECT name FROM `tabConference Agency` WHERE active=1
@@ -141,8 +159,7 @@ def _create_meals_for_event(user,doc,request_id,specs,*,prepared=None,expected_g
         a.fail("Sự kiện đã kết thúc. Chỉ được cập nhật thông tin được phép.")
     # Validate complete batch before any native writes.
     for spec in specs:
-        if not frappe.db.get_value(native.AGENCY,{"name":spec["organizer_agency"],"active":1},"name"):
-            a.fail("Đơn vị tổ chức cơm hội nghị không hợp lệ.")
+        org.organizer(spec["organizer_agency"],lock=True)
         if spec["open_registration"] and get_datetime(spec["deadline"])<=now:
             a.fail("Hạn đăng ký phải còn hiệu lực để mở đăng ký.")
         # Non-following or inactive guests cannot be newly forced into a native

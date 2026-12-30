@@ -11,7 +11,7 @@ from . import domain as d
 from . import identity
 from . import follower_membership as membership
 from food_order_app.pagination import query_page
-from food_order_app import person_names
+from food_order_app import person_names, organization_catalog as org
 
 MAP = "Zalo User Map"
 PROFILE = "VPTUTQ Guest Profile"
@@ -93,19 +93,26 @@ _DIRECTORY_COLUMNS = """
     u.name, COALESCE(NULLIF(TRIM(u.real_name),''), NULLIF(TRIM(u.full_name),''), 'Người dùng') AS full_name,
     u.real_name AS mapped_real_name,u.full_name AS mapped_zalo_name,
     COALESCE(p.name,'') AS metadata_id,
-    CASE WHEN p.name IS NOT NULL THEN COALESCE(p.position,'') ELSE COALESCE(u.official_name,'') END AS position,
-    COALESCE(p.organization,'') AS organization,
-    CASE WHEN p.name IS NOT NULL THEN COALESCE(p.department,'') ELSE COALESCE(u.department,'') END AS department,
+    CASE WHEN p.name IS NOT NULL THEN COALESCE(j.position_name,p.position,'') ELSE COALESCE(u.official_name,'') END AS position,
+    COALESCE(oa.agency_name,p.organization,'') AS organization,
+    COALESCE(ou.agency_name,p.unit,'') AS unit,
+    CASE WHEN p.name IS NOT NULL THEN COALESCE(od.agency_name,p.department,'') ELSE COALESCE(u.department,'') END AS department,
+    p.agency_ref,p.unit_ref,p.department_ref,p.job_title_ref,
     CASE WHEN u.oa_follower=1 AND COALESCE(u.zalo_id,'')<>'' THEN 1 ELSE 0 END AS available
 """
 _DIRECTORY_JOIN = """
     LEFT JOIN `tabVPTUTQ Guest Profile` p ON p.zalo_user=u.name
+    LEFT JOIN `tabConference Agency` oa ON oa.name=p.agency_ref
+    LEFT JOIN `tabConference Agency` ou ON ou.name=p.unit_ref
+    LEFT JOIN `tabConference Agency` od ON od.name=p.department_ref
+    LEFT JOIN `tabVPTUTQ Job Title` j ON j.name=p.job_title_ref
 """
 _DIRECTORY_FILTER = """(
     COALESCE(u.real_name,'') LIKE %s ESCAPE '!' OR COALESCE(u.full_name,'') LIKE %s ESCAPE '!'
-    OR (CASE WHEN p.name IS NOT NULL THEN COALESCE(p.position,'') ELSE COALESCE(u.official_name,'') END) LIKE %s ESCAPE '!'
-    OR COALESCE(p.organization,'') LIKE %s ESCAPE '!'
-    OR (CASE WHEN p.name IS NOT NULL THEN COALESCE(p.department,'') ELSE COALESCE(u.department,'') END) LIKE %s ESCAPE '!'
+    OR (CASE WHEN p.name IS NOT NULL THEN COALESCE(j.position_name,p.position,'') ELSE COALESCE(u.official_name,'') END) LIKE %s ESCAPE '!'
+    OR COALESCE(oa.agency_name,p.organization,'') LIKE %s ESCAPE '!'
+    OR COALESCE(ou.agency_name,p.unit,'') LIKE %s ESCAPE '!'
+    OR (CASE WHEN p.name IS NOT NULL THEN COALESCE(od.agency_name,p.department,'') ELSE COALESCE(u.department,'') END) LIKE %s ESCAPE '!'
 )"""
 _FOLLOWER = "u.oa_follower=1 AND COALESCE(u.zalo_id,'')<>''"
 
@@ -126,8 +133,7 @@ def _directory_observation_join():
 
 def _public_person(row):
     info=person_names.fields({"real_name":person_names.get(row,"mapped_real_name"),"full_name":person_names.get(row,"mapped_zalo_name")})
-    result={"id":row.name,"full_name":row.full_name,**info,"position":row.position or "",
-            "organization":row.organization or "","department":row.department or "",
+    result={"id":row.name,"full_name":row.full_name,**info,**org.public_bits(row),
             "available":bool(row.available)}
     if getattr(row,"pending_link",False):
         result["pending_link"]=True
@@ -156,7 +162,7 @@ def _people(names, *, require_all=True):
 
 
 @frappe.whitelist(allow_guest=True, methods=["GET"])
-def directory(search="", page=1, page_size=25):
+def directory(search="", page=1, page_size=25, agency_id="",unit_id="",department_id="",position_id="",metadata_status="all"):
     identity.read_user(admin_only=True)
     page, size, offset = checked(d.pagination, page, page_size)
     value = checked(d.like_term, search)
@@ -166,8 +172,11 @@ def directory(search="", page=1, page_size=25):
     anchor=membership.now_datetime()
     follower,params=membership.predicate(now=anchor)
     old_follower,old_params=membership.predicate("old",now=anchor)
+    filters=org.filters(agency_id,unit_id,department_id,position_id,metadata_status)
+    scope,filter_params=org.append_filters(filters,alias="p",current=True)
+    pending_scope=" AND 1=0" if any(filters[k] for k in org.REFS) or metadata_status=="legacy" else ""
     rows,pager = sql_page(f"""
-        SELECT name,full_name,mapped_real_name,mapped_zalo_name,position,organization,department,available,pending_link
+        SELECT name,full_name,mapped_real_name,mapped_zalo_name,position,organization,unit,department,agency_ref,unit_ref,department_ref,job_title_ref,available,pending_link
         FROM (
             SELECT {_directory_columns(follower)}, 0 AS pending_link,
                    CASE WHEN o.name IS NULL THEN 0 ELSE 1 END AS append_block,
@@ -175,12 +184,12 @@ def directory(search="", page=1, page_size=25):
             FROM `tabZalo User Map` u
             {_DIRECTORY_JOIN}
             LEFT JOIN `tabVPTUTQ OA Follower` o ON {_directory_observation_join()}
-            WHERE ({follower}) AND {_DIRECTORY_FILTER}
+            WHERE ({follower}) AND {_DIRECTORY_FILTER}{scope}
             UNION ALL
-            SELECT CONCAT('oa-observed:',s.name),s.display_name,NULL,s.display_name,'','','','',
+            SELECT CONCAT('oa-observed:',s.name),s.display_name,NULL,s.display_name,'','','','','',NULL,NULL,NULL,NULL,
                    0,1,1,s.`sequence`
             FROM `tabVPTUTQ OA Follower` s
-            WHERE s.state='Pending' AND COALESCE(s.display_name,'') LIKE %s ESCAPE '!'
+            WHERE s.state='Pending' AND COALESCE(s.display_name,'') LIKE %s ESCAPE '!'{pending_scope}
               AND (s.hold_reason='legacy_identity_conflict' OR NOT EXISTS (
                 SELECT 1 FROM `tabZalo User Map` old
                 WHERE BINARY old.zalo_id=BINARY s.app_uid AND ({old_follower})
@@ -188,7 +197,7 @@ def directory(search="", page=1, page_size=25):
         ) directory_rows
         ORDER BY append_block,CASE WHEN append_block=0 THEN full_name ELSE '' END,
                  append_sequence,name
-    """, (*params,*params,*([value]*6),*old_params), page,size)
+    """, (*params,*params,*([value]*6),*filter_params,value,*old_params), page,size)
     return dict(pager,items=[_public_person(row) for row in rows])
 
 
@@ -222,21 +231,25 @@ def selection_people():
 def save_guest_profile():
     user, body = post_payload()
     required={"guest_id", "position", "organization", "department"}
-    if set(body) not in (required,required|{"real_name"}):
+    if not required<=set(body) or not set(body)<=required|{"real_name","catalog","catalog_clear"} or ("catalog_clear" in body and "catalog" not in body):
         fail("Thông tin yêu cầu không hợp lệ.")
     guest_id = checked(d.identifier, body["guest_id"])
     _people((guest_id,))
-    values = {name: checked(d.text, body[name], maximum=140)
-              for name in ("position", "organization", "department")}
+    target=frappe.get_doc(MAP,guest_id,for_update=True)
+    if not membership.follows(target):identity.deny()
+    values = {name: checked(d.text, body[name], maximum=140) for name in ("position", "organization", "department")}
+    existing=frappe.db.get_value(PROFILE,{"zalo_user":guest_id},("name","position","organization","department","unit",*org.REFS.values()),as_dict=True,for_update=True)
+    if "catalog" in body:
+        try:values=org.assignment(body["catalog"],lock=True,previous=org.current_profile_bits(target,existing),clears=body.get("catalog_clear",[]))
+        except org.Invalid:fail("Chọn thông tin cơ quan, đơn vị, phòng ban và chức vụ hợp lệ.")
+    elif existing and any(person_names.get(existing,x) for x in org.REFS.values()) and any(values[k]!=(person_names.get(existing,k) or "") for k in values):
+        fail("Thông tin đã liên kết danh mục. Vui lòng chọn lại từ danh mục.")
     values["updated_by_zalo"] = user.name
     if "real_name" in body:
         try:real_name=person_names.validate_real_name(body["real_name"])
         except ValueError:fail("Họ và tên không hợp lệ.")
         # Lock and recheck the exact native user. Only this administrative
         # field is changed; no authority, provider nickname or wallet edits.
-        target=frappe.get_doc(MAP,guest_id,for_update=True)
-        if not membership.follows(target):
-            identity.deny()
         previous=person_names.clean(target.get("real_name"))
         if previous!=real_name:
             frappe.db.set_value(MAP,guest_id,"real_name",real_name)
@@ -245,13 +258,17 @@ def save_guest_profile():
                         actor_zalo_user=user.name,details={"changed_fields":["real_name"],"_actor":person_names.actor(user)})
     # Position/organization/department remain a separate metadata overlay.
     # No authority, provider, wallet or daily-ordering fields change.
-    name = frappe.db.get_value(PROFILE, {"zalo_user": guest_id}, "name", for_update=True)
+    name = person_names.get(existing,"name")
     if name:
         row = frappe.get_doc(PROFILE, name, for_update=True)
         row.update(values)
         row.save(ignore_permissions=True)
     else:
         insert(PROFILE, {"zalo_user": guest_id, **values})
+    if "catalog" in body:
+        frappe.db.set_value(MAP,guest_id,{"official_name":values["position"],"department":values["department"]})
+        from food_order_app.lunch_extensions.audit import write_audit
+        write_audit(action="Cập nhật danh mục tổ chức khách mời",outcome="Succeeded",target_zalo_user=guest_id,actor_zalo_user=user.name,details={"changed_fields":sorted(org.REFS),"_actor":person_names.actor(user)})
     return _people((guest_id,))[guest_id]
 
 
@@ -300,20 +317,22 @@ def groups(tab="mine", search="", page=1, page_size=25):
 
 
 @frappe.whitelist(allow_guest=True, methods=["GET"])
-def group_members(group_id, search="", page=1, page_size=25):
+def group_members(group_id, search="", page=1, page_size=25, agency_id="",unit_id="",department_id="",position_id="",metadata_status="all"):
     user = identity.read_user(admin_only=True)
     group = _group_row(group_id, user)
     page, size, offset = checked(d.pagination, page, page_size)
     value = checked(d.like_term, search)
     follower,params=membership.predicate()
+    filters=org.filters(agency_id,unit_id,department_id,position_id,metadata_status)
+    scope,filter_params=org.append_filters(filters,alias="p",current=True)
     rows,pager = sql_page(f"""
         SELECT {_directory_columns(follower)} FROM `tabVPTUTQ Group Member` m
         INNER JOIN `tabVPTUTQ Guest Group` g ON g.name=m.guest_group
         INNER JOIN `tabZalo User Map` u ON u.name=m.zalo_user {_DIRECTORY_JOIN}
         WHERE m.guest_group=%s AND COALESCE(g.archived,0)=0
-              AND (g.creator_zalo=%s OR g.visibility='Shared') AND {_DIRECTORY_FILTER}
+              AND (g.creator_zalo=%s OR g.visibility='Shared') AND {_DIRECTORY_FILTER}{scope}
         ORDER BY full_name,u.name
-    """,(*params,group.name,user.name,*([value]*5)),page,size)
+    """,(*params,group.name,user.name,*([value]*6),*filter_params),page,size)
     group.member_count = frappe.db.count(MEMBER, filters={"guest_group": group.name})
     result = dict(pager,items=[_public_person(row) for row in rows])
     result["group"] = _public_group(group, user)
@@ -427,9 +446,9 @@ def event_detail(event_id):
 
 
 @frappe.whitelist(allow_guest=True, methods=["GET"])
-def event_guests(event_id, search="", response="all", page=1, page_size=25):
+def event_guests(event_id, search="", response="all", page=1, page_size=25,agency_id="",unit_id="",department_id="",position_id="",metadata_status="all"):
     from .event_service import event_guests as execute
-    return execute(event_id, search, response, page, page_size)
+    return execute(event_id,search,response,page,page_size,agency_id,unit_id,department_id,position_id,metadata_status)
 
 
 @frappe.whitelist(allow_guest=True, methods=["GET"])
@@ -475,9 +494,9 @@ def meal_agencies():
 
 
 @frappe.whitelist(allow_guest=True, methods=["GET"])
-def event_meal_candidates(event_id):
+def event_meal_candidates(event_id,search="",page=None,page_size=25,agency_id="",unit_id="",department_id="",position_id="",metadata_status="all"):
     from .meal_service import event_meal_candidates as execute
-    return execute(event_id)
+    return execute(event_id,search,page,page_size,agency_id,unit_id,department_id,position_id,metadata_status)
 
 
 @frappe.whitelist(allow_guest=True, methods=["POST"])

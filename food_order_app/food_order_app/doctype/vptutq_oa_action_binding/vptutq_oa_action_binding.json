@@ -1,0 +1,259 @@
+{
+ "doctype": "DocType",
+ "module": "Food Order App",
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "allow_rename": 0,
+ "name": "VPTUTQ OA Action Binding",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "field_order": [
+  "binding_key",
+  "token_hash",
+  "desktop_hash",
+  "desktop_ref",
+  "action_token",
+  "account_key",
+  "actor_zalo",
+  "recipient_hash",
+  "notice_key",
+  "scope_kind",
+  "event",
+  "event_invitation",
+  "conference",
+  "conference_invitation",
+  "conference_meal",
+  "response_epoch",
+  "choice",
+  "issued_on",
+  "cutoff",
+  "secret_retired",
+  "activated_on",
+  "sent_epoch_ms",
+  "provider_message_hash"
+ ],
+ "fields": [
+  {
+   "fieldname": "binding_key",
+   "label": "Khóa liên kết",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1,
+   "print_hide": 1,
+   "no_copy": 1,
+   "reqd": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "token_hash",
+   "label": "Bằng chứng nút",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1,
+   "print_hide": 1,
+   "no_copy": 1,
+   "reqd": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "desktop_hash",
+   "label": "Bằng chứng phản hồi",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1,
+   "print_hide": 1,
+   "no_copy": 1,
+   "reqd": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "desktop_ref",
+   "label": "Mã phản hồi",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1,
+   "print_hide": 1,
+   "no_copy": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "action_token",
+   "label": "Payload riêng",
+   "fieldtype": "Password",
+   "read_only": 1,
+   "hidden": 1,
+   "print_hide": 1,
+   "no_copy": 1,
+   "permlevel": 1
+  },
+  {
+   "fieldname": "account_key",
+   "label": "Phạm vi OA",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1,
+   "print_hide": 1,
+   "no_copy": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "actor_zalo",
+   "label": "Người phản hồi",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "hidden": 1,
+   "print_hide": 1,
+   "no_copy": 1,
+   "options": "Zalo User Map",
+   "reqd": 1
+  },
+  {
+   "fieldname": "recipient_hash",
+   "label": "Phạm vi người nhận",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1,
+   "print_hide": 1,
+   "no_copy": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "notice_key",
+   "label": "Thông báo",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1,
+   "print_hide": 1,
+   "no_copy": 1,
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "scope_kind",
+   "label": "Loại phản hồi",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "options": "Event\nMeal",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "event",
+   "label": "Sự kiện",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "hidden": 1,
+   "print_hide": 1,
+   "no_copy": 1,
+   "options": "VPTUTQ Event"
+  },
+  {
+   "fieldname": "event_invitation",
+   "label": "Giấy mời",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "hidden": 1,
+   "print_hide": 1,
+   "no_copy": 1,
+   "options": "VPTUTQ Event Guest"
+  },
+  {
+   "fieldname": "conference",
+   "label": "Phiên cơm hội nghị",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "hidden": 1,
+   "print_hide": 1,
+   "no_copy": 1,
+   "options": "Meal Conference"
+  },
+  {
+   "fieldname": "conference_invitation",
+   "label": "Lời mời cơm hội nghị",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "hidden": 1,
+   "print_hide": 1,
+   "no_copy": 1,
+   "options": "Conference Invitation"
+  },
+  {
+   "fieldname": "conference_meal",
+   "label": "Bữa ăn",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1,
+   "print_hide": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "response_epoch",
+   "label": "Phiên bản xác nhận",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1,
+   "print_hide": 1,
+   "no_copy": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "choice",
+   "label": "Phương án",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "options": "THAMDU\nVANG\nDUTHAY\nDONGY\nKHONGDONGY",
+   "reqd": 1
+  },
+  {
+   "fieldname": "issued_on",
+   "label": "Tạo liên kết",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "cutoff",
+   "label": "Hạn phản hồi",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "secret_retired",
+   "label": "Đã xóa payload riêng",
+   "fieldtype": "Check",
+   "read_only": 1,
+   "default": "0"
+  },
+  {
+   "fieldname": "activated_on",
+   "label": "OA tiếp nhận nút",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "sent_epoch_ms",
+   "label": "Thời điểm yêu cầu OA",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1,
+   "print_hide": 1
+  },
+  {
+   "fieldname": "provider_message_hash",
+   "label": "Bằng chứng tin xác nhận",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1,
+   "print_hide": 1
+  }
+ ],
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1
+  }
+ ]
+}

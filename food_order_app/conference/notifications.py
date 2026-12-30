@@ -35,6 +35,23 @@ def transport_mode():
 
     if conference_demo_request() or (demo_site() and getattr(frappe.flags, "vptutq_presentation", None)):
         return "mock"
+    if frappe.conf.get("vptutq_conference_notification_transport")=="zalo-v2-government-reply":
+        from food_order_app import secure_oa
+        conf=frappe.conf
+        if (conf.get("vptutq_event_notice_transport")=="zalo-v2-government-reply"
+                and conf.get("vptutq_event_notice_provider_approved") is True
+                and conf.get("vptutq_government_reply_approved") is True
+                and conf.get("vptutq_government_reply_exclusive") is True
+                and type(conf.get("vptutq_government_oa_type")) is int and conf["vptutq_government_oa_type"]==4
+                and conf.get("vptutq_government_button_mode") in ("oa.query.show","oa.query.hide")
+                and secure_oa.required(conf) and production_origin()):
+            raw=conf.get("vptutq_government_reply_from")
+            try:
+                cutover=datetime.strptime(raw,"%Y-%m-%d %H:%M:%S")
+                if cutover.strftime("%Y-%m-%d %H:%M:%S")==raw and now_datetime()>=cutover:
+                    return "zalo-v2-government-reply"
+            except (TypeError,ValueError):pass
+        return None
     if (frappe.conf.get("vptutq_conference_notification_transport") == "zalo"
             and production_origin()):
         return "zalo"
@@ -115,6 +132,27 @@ def public_delivery_details(data, action):
     if ((reason_key in ("provider_rejected","provider_ack_not_verified") and attempted is None)
             or (reason_key=="conversation_record_verified" and not verified)):
         reason="Ch\u01b0a x\u00e1c nh\u1eadn k\u1ebft qu\u1ea3"
+    if data.get("transport")=="zalo-v2-government-reply":
+        children=data.get("gov_steps")
+        valid=isinstance(children,list) and 1<=len(children)<=20 and all(isinstance(s,dict) for s in children)
+        labels={"planned":"Ch\u01b0a g\u1eedi","waiting_request":"Ch\u1edd y\u00eau c\u1ea7u c\u1ee7a ng\u01b0\u1eddi nh\u1eadn","held":"Ch\u01b0a g\u1eedi","claimed":"Ch\u01b0a x\u00e1c nh\u1eadn k\u1ebft qu\u1ea3","rejected":"B\u1ecb t\u1eeb ch\u1ed1i","uncertain":"Ch\u01b0a x\u00e1c nh\u1eadn k\u1ebft qu\u1ea3","acknowledged":"OA ti\u1ebfp nh\u1eadn, ch\u01b0a \u0111\u1ed1i so\u00e1t","verified":"\u0110\u00e3 \u0111\u1ed1i so\u00e1t g\u1eedi"}
+        rows=[]
+        for child in children if valid else ():
+            state=child.get("state")
+            at=site_time(child.get("attempted_ms"))
+            sent=site_time(child.get("provider_message_time"))
+            proven=state=="verified" and at is not None and sent is not None and sent>=at
+            if state=="verified" and not proven:state="uncertain"
+            rows.append({"meal_date":_notice_text(child.get("meal_date"),20),"period":_notice_text(child.get("period"),60),
+                         "venue":_notice_text(child.get("venue"),140),"status":labels.get(state,labels["uncertain"]),
+                         "attempted_on":str(at) if at else None,"provider_on":str(sent) if proven else None,"verified":proven})
+        verified=bool(verified and rows and all(s["verified"] for s in rows))
+        if not verified and delivery.get("verified") is True:
+            label=labels["uncertain"];reason=labels["uncertain"];provider_time=None
+        return {"recipient":_notice_text(data.get("recipient"),140),"notification":{"status":label,"reason":reason,
+                "content":_notice_text(data.get("message")),"attempted_on":str(attempted) if attempted else None,
+                "provider_on":str(provider_time) if verified else None,"checked_on":str(checked) if checked else None,
+                "verified":verified,"meals":rows}}
     return {"recipient":_notice_text(data.get("recipient"),140) or "Ng\u01b0\u1eddi nh\u1eadn",
             "notification":{"status":label,"reason":reason,"content":_notice_text(data.get("message")),
                 "attempted_on":str(attempted) if attempted else None,
@@ -158,6 +196,9 @@ def deliver_mock(conf, user, recipient, message, invitation=None, kind=None):
 def dispatch(conf, user, recipient, message, invitation=None, *, kind, transport):
     if transport == "mock":
         return deliver_mock(conf, user, recipient, message, invitation, kind)
+    if transport=="zalo-v2-government-reply":
+        from food_order_app.vptutq_events.government_conference import queue
+        return queue(conf,user,recipient,invitation,kind)
     from food_order_app.conference import api
     from food_order_app.release_policy import production_origin
 
@@ -202,6 +243,9 @@ def deliver_queued_notification(event):
     from food_order_app import secure_oa
     secure=secure_oa.required(getattr(frappe,"conf",{}))
     mode=transport_mode()
+    if mode=="zalo-v2-government-reply":
+        from food_order_app.vptutq_events.government_conference import deliver
+        return deliver(event)
     if mode != "zalo" and not secure:
         return {"delivered": False}
     row = frappe.db.get_value(api.EVENT, event,

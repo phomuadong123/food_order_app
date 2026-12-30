@@ -11,6 +11,7 @@ from . import domain as d
 
 KINDS = ("event", "meal", "combined")
 FILTER_KEYS = ("kind", "scope", "creator_id", "event_id", "guest_id", "group_id", "response", "start", "end")
+CATALOG_KEYS=("agency_id","unit_id","department_id","position_id","metadata_status")
 RESPONSE_LABELS = {"Pending": "Chưa phản hồi", "Attend": "Tham dự", "Absent": "Không tham dự", "Substitute": "Dự thay"}
 VENUE_LABELS = {"Kitchen": "Tại bếp", "External": "Ngoài bếp"}
 STATE_LABELS = {"Chưa đến giờ đăng ký": "Chưa đến giờ đăng ký",
@@ -36,7 +37,7 @@ def report_day(value):
 
 
 def filters(kind="event", scope="all", creator_id="", event_id="", guest_id="", group_id="",
-            response="all", start="", end="", search=""):
+            response="all", start="", end="", search="",agency_id="",unit_id="",department_id="",position_id="",metadata_status="all"):
     d.require(isinstance(kind, str) and kind in KINDS, "Loại báo cáo không hợp lệ.")
     d.require(isinstance(scope, str) and scope in ("all", "mine", "others"), "Phạm vi báo cáo không hợp lệ.")
     d.require(isinstance(response, str) and response in ("all", *d.RESPONSE_STATES),
@@ -45,14 +46,21 @@ def filters(kind="event", scope="all", creator_id="", event_id="", guest_id="", 
     d.require(not (start and end and start > end), "Ngày kết thúc phải từ ngày bắt đầu trở đi.")
     # An inclusive date filter becomes a half-open datetime range.
     d.require(end != date.max, "Ngày kết thúc báo cáo không hợp lệ.")
+    d.require(metadata_status in ("all","missing","legacy"),"Bộ lọc danh mục không hợp lệ.")
     return {"kind": kind, "scope": scope, "creator_id": optional_identifier(creator_id),
             "event_id": optional_identifier(event_id), "guest_id": optional_identifier(guest_id),
             "group_id": optional_identifier(group_id), "response": response, "start": start, "end": end,
-            "search": d.text(search, maximum=120)}
+            "search": d.text(search, maximum=120),"agency_id":optional_identifier(agency_id),"unit_id":optional_identifier(unit_id),"department_id":optional_identifier(department_id),"position_id":optional_identifier(position_id),"metadata_status":metadata_status}
 
+
+def legacy_roster_filtered(f):
+    return bool(f["guest_id"] or f["group_id"] or f["response"] != "all")
+
+def catalog_filtered(f):
+    return any(f.get(k) for k in CATALOG_KEYS[:-1]) or f.get("metadata_status","all")!="all"
 
 def roster_filtered(f):
-    return bool(f["guest_id"] or f["group_id"] or f["response"] != "all")
+    return legacy_roster_filtered(f) or catalog_filtered(f)
 
 
 def allowed(role, f):

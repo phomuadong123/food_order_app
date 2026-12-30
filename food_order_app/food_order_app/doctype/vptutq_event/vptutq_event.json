@@ -23,7 +23,8 @@
   "attachment_digest",
   "milestones",
   "creation_key",
-  "payload_digest"
+  "payload_digest",
+  "organizer_agency"
  ],
  "fields": [
   {
@@ -142,6 +143,15 @@
    "fieldtype": "Data",
    "reqd": 1,
    "read_only": 1
+  },
+  {
+   "fieldname": "organizer_agency",
+   "label": "Đơn vị tổ chức trong danh mục",
+   "fieldtype": "Link",
+   "options": "Conference Agency",
+   "read_only": 1,
+   "no_copy": 1,
+   "search_index": 1
   }
  ],
  "permissions": [

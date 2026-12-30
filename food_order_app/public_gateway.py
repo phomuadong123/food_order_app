@@ -35,6 +35,9 @@ GET_METHODS = frozenset({
     'food_order_app.conference.api.conferences',
     'food_order_app.conference.api.daily_totals',
     'food_order_app.conference.api.detail',
+    'food_order_app.conference.api.invited_people',
+    'food_order_app.organization_catalog.options',
+    'food_order_app.organization_catalog.template',
     'food_order_app.conference.api.preview',
     'food_order_app.conference.api.service_plan',
     'food_order_app.conference.api.tracking_count',
@@ -88,6 +91,8 @@ POST_METHODS = frozenset({
     'food_order_app.dashboard.enter',
     'food_order_app.dashboard.logout',
     'food_order_app.dashboard.save_profile',
+    'food_order_app.organization_catalog.preview_import',
+    'food_order_app.organization_catalog.apply_import',
     'food_order_app.lunch_extensions.admin.admin_get_session_context',
     'food_order_app.lunch_extensions.admin.admin_get_session_menu_items',
     'food_order_app.lunch_extensions.admin.admin_list_active_orders',
@@ -147,6 +152,7 @@ APP_STATIC = frozenset({
     '/assets/food_order_app/css/vptutq_events.css',
     '/assets/food_order_app/css/vptutq_home.css',
     '/assets/food_order_app/css/vptutq_profile.css',
+    '/assets/food_order_app/css/vptutq_org_selector.css',
     '/assets/food_order_app/css/vptutq_theme.css',
     '/assets/food_order_app/images/logo.svg',
     '/assets/food_order_app/js/conference.js',
@@ -162,6 +168,7 @@ APP_STATIC = frozenset({
     '/assets/food_order_app/js/vptutq_home.js',
     '/assets/food_order_app/js/vptutq_account.js',
     '/assets/food_order_app/js/vptutq_profile.js',
+    '/assets/food_order_app/js/vptutq_org_selector.js',
     '/assets/food_order_app/js/vptutq_ui.js',
     '/assets/food_order_app/js/vptutq_timeline.js',
     '/css/payment.css',
@@ -289,7 +296,9 @@ def _static_path_allowed(path):
     }:
         return True
     if ((path.startswith("/assets/food_order_app/images/") or path.startswith("/files/"))
-            and path == frappe.conf.get("vptutq_brand_logo")
+            and (path == frappe.conf.get("vptutq_brand_logo")
+                 or (path == "/files/vptutq-logo-tuyen-quang-824c934b-447.png"
+                     and path == frappe.conf.get("vptutq_brand_header_logo")))
             and path.rsplit(".", 1)[-1].lower() in {"svg", "png", "jpg", "jpeg", "webp", "ico"}):
         return True
     return False

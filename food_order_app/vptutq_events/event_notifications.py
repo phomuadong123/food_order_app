@@ -338,8 +338,10 @@ class FrappeNoticeStore:
         # Bind prior actual account when available; never rebind historical ACK.
         context["account_key"]=previous.get("account_key")
         self._evaluation(context,snapshot,int(row.attempt_count or 0),now,outcome,reason,previous.get("acknowledged",()))
-        self._write(ref,{"state":state,"evaluated_on":now,"verification_state":outcome,
-                         "failure_code":"provider_rejected" if failed_retry else reason,"retry_requested_on":None})
+        values={"state":state,"evaluated_on":now,"verification_state":outcome,
+                "failure_code":"provider_rejected" if failed_retry else reason,"retry_requested_on":None}
+        values.update(self.hold_metadata(row,now,reason,unconfigured))
+        self._write(ref,values)
         return None
 
     def evaluate_offline(self,ref,now,reason):
@@ -352,24 +354,41 @@ class FrappeNoticeStore:
         self._not_sent(ref,row,context,snapshot,now,actual_reason,unconfigured=actual_reason==reason)
         return True
 
+    def intended(self,ref,row,profile,parent,native_conf,now):
+        return _intent(ref,row,profile,parent,native_conf,now)
+
+    def planned(self,ref,row,profile,parent,native_conf,now):
+        return _event_plan(row,now,profile,parent) if ref[0]==a.NOTICE else _meal_plan(row,now,profile,parent,native_conf)
+
+    def check_additional_step(self,claim,row,profile,parent,native_conf,step,now):
+        pass
+
+    # Default hooks preserve the legacy worker. Only the separately approved
+    # Government transport may recover an exact zero-attempt, verified request.
+    def hold_metadata(self,row,now,reason,unconfigured):return {}
+    def eligible_begin(self,row,now):return _eligible_due(row,now)
+    def allow_begin(self,row):return row.state=="Planned"
+    def allow_late(self,row,now):return False
+    def begin_progress(self,row):return self._progress(row)
+
     def begin(self,ref,now,*,max_lateness_seconds):
         row,profile,parent,native_conf=self._lock_context(ref)
         now=now_datetime()
-        if not _eligible_due(row,now):
+        if not self.eligible_begin(row,now):
             frappe.db.rollback();return None
-        context,snapshot=_intent(ref,row,profile,parent,native_conf,now)
-        if row.state!="Planned":
+        context,snapshot=self.intended(ref,row,profile,parent,native_conf,now)
+        if not self.allow_begin(row):
             return self._not_sent(ref,row,context,snapshot,now,"cancelled_source_unavailable" if row.state=="Cancelled" else "past_milestone")
         try:
-            if not row.retry_requested_on and (now-get_datetime(row.due_on)).total_seconds()>max_lateness_seconds:
+            if not row.retry_requested_on and (now-get_datetime(row.due_on)).total_seconds()>max_lateness_seconds and not self.allow_late(row,now):
                 _hold("past_milestone")
-            plan=_event_plan(row,now,profile,parent) if ref[0]==a.NOTICE else _meal_plan(row,now,profile,parent,native_conf)
+            plan=self.planned(ref,row,profile,parent,native_conf,now)
             if snapshot["source"]!="current_intent":
                 _hold("invalid_notice_context")
             if self._plan_validator:
                 hold_reason=self._plan_validator(plan)
                 if hold_reason:_hold(hold_reason)
-            previous=self._progress(row)
+            previous=self.begin_progress(row)
             acknowledged=tuple(previous.get("acknowledged",[]))
             if acknowledged or previous.get("receipts"):
                 _require(previous.get("account_key"),"provider_account_unbound")
@@ -436,6 +455,7 @@ class FrappeNoticeStore:
                          and now<get_datetime(parent.meal_ends_on),"registration_window_closed")
                 _require(frappe.db.get_value(native.INVITE,{"name":row.invitation,"conference":native_conf.name,
                     "zalo_user":row.recipient_zalo},"name",for_update=True),"recipient_scope")
+            self.check_additional_step(claim,row,profile,parent,native_conf,step,now)
         except Hold as exc:
             self._hold_claim(claim,progress,step,now,str(exc));return "held"
         except Exception:
@@ -460,6 +480,9 @@ class FrappeNoticeStore:
         # legacy ACK-only success is possible even through this path.
         return self.finish_outcome(claim,step,Outcome(outcome),now)
 
+    def on_step_ack(self,claim,step,outcome,now):
+        pass
+
     def finish_outcome(self,claim,step,outcome,now):
         row,progress=self._active(claim)
         if not row:return False
@@ -474,7 +497,15 @@ class FrappeNoticeStore:
         if attempted:values["attempted_on"]=attempted
         mid=outcome.message_id if outcome.state==ACK and outcome.recipient==claim.plan.recipient else None
         accepted=now if mid else None
+        gov_reason=getattr(outcome,"government_reason",None)
+        if (isinstance(gov_reason,str) and gov_reason.startswith("gov_") and len(gov_reason)<=80
+                and all(c.isascii() and (c.islower() or c=="_") for c in gov_reason)):
+            before,after=getattr(outcome,"quota_before",None),getattr(outcome,"quota_after",None)
+            if all(x is None or type(x) is int and 0<=x<=8 for x in (before,after)):
+                progress.setdefault("gov_step_evidence",{})[step]={"reason":gov_reason,"quota_before":before,"quota_after":after}
+        else:gov_reason=None
         if outcome.state==ACK:
+            self.on_step_ack(claim,step,outcome,now)
             progress["acknowledged"].append(step);progress["active_step"]=None
             result="OA accepted unverified"
             values.update(verification_state=result)
@@ -497,7 +528,7 @@ class FrappeNoticeStore:
             result="Unknown"
             values.update(state="Needs review",failure_code="provider_uncertain",verification_state=result)
         audit.append(context,phase="Result",attempt_no=claim.attempt,step=step,observed_on=now,
-                     outcome=result,reason=values["failure_code"],content_sha=d.digest(step_content),
+                     outcome=result,reason=gov_reason or values["failure_code"],content_sha=d.digest(step_content),
                      provider_message_id=mid,attempted_on=attempted,
                      upload_attempted_on=upload_attempted,accepted_on=accepted)
         if outcome.state!=ACK:

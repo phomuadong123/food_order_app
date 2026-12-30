@@ -13,6 +13,7 @@ import sys
 import types
 import unittest
 from unittest.mock import Mock,patch
+from test_r78_organization_catalog import load_catalog
 
 ROOT=Path(__file__).resolve().parents[1]/"food_order_app"
 NOW=datetime(2026,12,29,10)
@@ -52,7 +53,9 @@ class SQL:
               hold_reason TEXT,linked_map TEXT,observed_at TEXT,sequence INT,display_name TEXT);
             CREATE TABLE `tabVPTUTQ OA Membership Proof`(name TEXT,observation TEXT,account_scope TEXT,
               oa_uid TEXT,app_uid TEXT,membership_state TEXT,checked_at TEXT);
-            CREATE TABLE `tabVPTUTQ Guest Profile`(name TEXT,zalo_user TEXT,position TEXT,organization TEXT,department TEXT);
+            CREATE TABLE `tabVPTUTQ Guest Profile`(name TEXT,zalo_user TEXT,position TEXT,organization TEXT,department TEXT,unit TEXT,agency_ref TEXT,unit_ref TEXT,department_ref TEXT,job_title_ref TEXT);
+            CREATE TABLE `tabConference Agency`(name TEXT,agency_name TEXT);
+            CREATE TABLE `tabVPTUTQ Job Title`(name TEXT,position_name TEXT);
             CREATE TABLE `tabVPTUTQ Group Member`(zalo_user TEXT,guest_group TEXT);
             CREATE TABLE `tabVPTUTQ Guest Group`(name TEXT,archived INT,creator_zalo TEXT,visibility TEXT);
         """)
@@ -178,7 +181,7 @@ class Membership(unittest.TestCase):
         self.user("foreign","125");self.observation("wrong","125","458",scope="other",seq=3)
         self.user("nonfollow","126")
         source=ast.parse((ROOT/"vptutq_events/api.py").read_text(encoding="utf8"))
-        ctx={"membership":self.m,"frappe":self.f,"identity":Row(read_user=lambda **kw:Row(name="admin")),
+        ctx={"membership":self.m,"frappe":self.f,"org":load_catalog(self.f),"identity":Row(read_user=lambda **kw:Row(name="admin")),
             "d":Row(pagination=lambda page,size:(page,size,0),like_term=lambda x:"%"+x+"%",MAX_SELECTION=100),
             "checked":lambda f,*args:f(*args),"fail":lambda x:(_ for _ in ()).throw(ValueError(x))}
         for n in source.body:

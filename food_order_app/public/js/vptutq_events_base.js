@@ -21,12 +21,12 @@
     let dialogBusy = false;
     let modalDirty = null;
     let dialogReturn = null;
-    const gets = new Set(["directory", "follower_sync_history", "groups", "group_members", "group_selection",
+    const gets = new Set(["org_options","org_template","directory", "follower_sync_history", "groups", "group_members", "group_selection",
         "list_events", "event_detail", "event_edit_data", "event_guests", "event_notices", "event_audit",
         "download_invitation", "meal_agencies", "event_meal_candidates", "event_meals", "event_meal_notices", "event_notice_logs", "event_meal_notice_logs", "event_inbound_logs", "report", "personal_history", "meal_guests", "filter_options"]);
-    const posts = new Set(["save_guest_profile", "sync_followers", "save_group", "archive_group", "selection_people",
+    const posts = new Set(["org_preview_import","org_apply_import","save_guest_profile", "sync_followers", "save_group", "archive_group", "selection_people",
         "create_event", "update_event", "update_basic", "respond", "create_meals", "update_meal_basic", "retry_notice", "export_report"]);
-    const mutations = new Set(["save_guest_profile","sync_followers","save_group","archive_group","create_event","update_event","update_basic","respond","create_meals","update_meal_basic","retry_notice"]);
+    const mutations = new Set(["org_apply_import","save_guest_profile","sync_followers","save_group","archive_group","create_event","update_event","update_basic","respond","create_meals","update_meal_basic","retry_notice"]);
     const reportMethods = new Set(["report", "export_report", "personal_history", "meal_guests", "filter_options"]);
     const own = Object.prototype.hasOwnProperty;
     class RequestError extends Error {
@@ -101,6 +101,8 @@
         return "";
     }
     function url(method) {
+        const org={org_options:"options",org_template:"template",org_preview_import:"preview_import",org_apply_import:"apply_import"};
+        if(Object.hasOwn(org,method))return "/api/method/food_order_app.organization_catalog."+org[method];
         return "/api/method/food_order_app.vptutq_events." + (method==="event_inbound_logs"?"inbound_polling.":reportMethods.has(method)?"reporting.":"api.") + method;
     }
     async function call(method, args = {}, options = {}) {
@@ -114,13 +116,16 @@
         let path = url(method);
         if (write) {
             const body = options.file ? new FormData() : new URLSearchParams();
-            body.set("payload", JSON.stringify(args));
+            const orgImport=["org_preview_import","org_apply_import"].includes(method);
+            if(!orgImport)body.set("payload", JSON.stringify(args));
+            else if(method==="org_apply_import")body.set("preview_digest",String(args.preview_digest||""));
             body.set("dashboard_csrf", dashboardCSRF);
             if (frappeCSRF) body.set("csrf_token", frappeCSRF);
             if (options.file) {
-                if (!["create_event","update_event"].includes(method) || !(options.file instanceof File)) throw new RequestError("Tệp không hợp lệ.", true);
-                body.set("invitation", options.file);
+                if (![ "create_event","update_event","org_preview_import","org_apply_import" ].includes(method) || !(options.file instanceof File)) throw new RequestError("Tệp không hợp lệ.", true);
+                body.set(orgImport?"file":"invitation", options.file);
             }
+            if(orgImport&&!options.file)throw new RequestError("Vui lòng chọn tệp Excel.",true);
             request.body = body;
         } else {
             const query = new URLSearchParams();
@@ -285,12 +290,15 @@
         if (!dialog.open) dialogReturn = document.activeElement;
         modalDirty=typeof options.dirty==="function"?options.dirty:null;
         clear(dialog);
-        const head=el("div",{class:"ev-dialog-head"},el("h2",{id:"vpt-event-dialog-title"},heading),
-            button("Đóng",()=>closeModal()));
+        const titleNode=el("h2",{id:"vpt-event-dialog-title",tabindex:"-1"},heading);
+        const head=el("div",{class:"ev-dialog-head"},titleNode,
+            button("×",()=>closeModal(),false,{class:"vpt-dismiss","aria-label":"Đóng hộp thoại"}));
         const errors=el("p",{role:"status","aria-live":"polite"});
-        const foot=el("div",{class:"ev-dialog-footer"},footer || button("Đóng",()=>closeModal()));
+        const onlyClose=!footer||(footer.tagName==="BUTTON"&&footer.textContent==="Đóng");
+        const foot=el("div",{class:"ev-dialog-footer"},onlyClose?null:footer);
         dialog.append(head,el("div",{class:"ev-dialog-body"},errors,body),foot);
         if (!dialog.open) dialog.showModal();
+        titleNode.focus({preventScroll:true});
         return {errors,foot};
     }
     async function guarded(buttonNode, task, errorNode = null) {

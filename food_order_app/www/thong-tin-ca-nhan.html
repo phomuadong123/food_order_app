@@ -4,8 +4,9 @@
 {% block navbar %}{% endblock %}
 {% block footer %}{% endblock %}
 {% block content %}
-<link rel="stylesheet" href="/assets/food_order_app/css/conference.css?v=6">
+<link rel="stylesheet" href="/assets/food_order_app/css/conference.css?v=8">
 <link rel="stylesheet" href="/assets/food_order_app/css/vptutq_profile.css?v=1">
+<link rel="stylesheet" href="/assets/food_order_app/css/vptutq_org_selector.css?v=1">
 <meta name="referrer" content="{{ 'same-origin' if native_handoff_document else 'no-referrer' }}">
 <div class="vpt-shell vpt-profile-shell" id="vpt-profile-private">
   {% include "templates/includes/vptutq_header.html" %}
@@ -20,15 +21,13 @@
         <div class="vpt-profile-grid">
           <label>Họ và tên<input name="real_name" maxlength="140" type="text" autocomplete="off" aria-describedby="vpt-profile-name-error"><small id="vpt-profile-name-error" class="vpt-profile-field-error" aria-live="polite"></small></label>
           <label>Tên Zalo<input name="zalo_name" type="text" readonly tabindex="0"></label>
-          <label>Chức vụ<input name="position" maxlength="140" type="text"></label>
-          <label>Phòng ban<input name="department" maxlength="140" type="text"></label>
-          <label>Cơ quan / đơn vị<input name="organization" maxlength="140" type="text"></label>
           <label>Số điện thoại liên hệ<input name="phone" type="tel" maxlength="32" inputmode="tel" aria-describedby="vpt-profile-phone-error"><small id="vpt-profile-phone-error" class="vpt-profile-field-error" aria-live="polite"></small></label>
           <label>Email<input name="email" type="email" maxlength="254" inputmode="email" aria-describedby="vpt-profile-email-error"><small id="vpt-profile-email-error" class="vpt-profile-field-error" aria-live="polite"></small></label>
           <label>Dân tộc<input name="ethnicity" maxlength="80" type="text"></label>
           <label>Giới tính<select name="gender"><option value="">Chưa cung cấp</option><option value="Nam">Nam</option><option value="Nữ">Nữ</option><option value="Khác">Khác</option><option value="Không muốn cung cấp">Không muốn cung cấp</option></select></label>
           <label>Ngày sinh<input name="date_of_birth" type="date" min="1900-01-01" aria-describedby="vpt-profile-date-error"><small id="vpt-profile-date-error" class="vpt-profile-field-error" aria-live="polite"></small></label>
         </div>
+        <div id="vpt-profile-org" style="margin-top:16px"></div>
         <div class="vpt-profile-actions"><button class="vpt-primary" type="submit">Lưu thông tin</button></div>
       </form>
       <noscript><p>Vui lòng bật JavaScript để cập nhật hồ sơ của bạn.</p></noscript>
@@ -41,6 +40,7 @@
 </div>
 {% if profile_available %}
 <script defer src="/assets/food_order_app/js/vptutq_ui.js?v=2"></script>
-<script defer src="/assets/food_order_app/js/vptutq_profile.js?v=1"></script>
+<script defer src="/assets/food_order_app/js/vptutq_org_selector.js?v=1"></script>
+<script defer src="/assets/food_order_app/js/vptutq_profile.js?v=2"></script>
 {% endif %}
 {% endblock %}

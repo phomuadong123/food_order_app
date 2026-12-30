@@ -114,9 +114,13 @@ class BoundaryTests(unittest.TestCase):
         self.release.production_origin.return_value = None
         self.refuse("/trang-chu")
 
-    def test_exact_customer_101_method_pairs_and_document_asset_paths(self):
-        self.assertEqual(len(self.g.GET_METHODS), 46)
-        self.assertEqual(len(self.g.POST_METHODS), 55)
+    def test_exact_customer_106_method_pairs_and_document_asset_paths(self):
+        self.assertEqual(len(self.g.GET_METHODS), 49)
+        self.assertEqual(len(self.g.POST_METHODS), 57)
+        for name in ("food_order_app.conference.api.invited_people","food_order_app.organization_catalog.options","food_order_app.organization_catalog.template"):
+            self.assertIn(name,self.g.GET_METHODS);self.refuse("/api/method/"+name,"POST")
+        for name in ("food_order_app.organization_catalog.preview_import","food_order_app.organization_catalog.apply_import"):
+            self.assertIn(name,self.g.POST_METHODS);self.refuse("/api/method/"+name,"GET")
         # R66 added exactly one follower history GET and manual sync POST.
         self.assertIn("food_order_app.vptutq_events.api.follower_sync_history", self.g.GET_METHODS)
         self.assertIn("food_order_app.vptutq_events.api.sync_followers", self.g.POST_METHODS)
@@ -131,7 +135,7 @@ class BoundaryTests(unittest.TestCase):
         self.assertIn(profile,self.g.GET_METHODS);self.assertIn(save_profile,self.g.POST_METHODS)
         self.refuse("/api/method/"+profile,"POST");self.refuse("/api/method/"+save_profile,"GET")
         self.assertIn("/thong-tin-ca-nhan",self.g.DOCUMENT_PATHS)
-        for static in ("/assets/food_order_app/js/vptutq_account.js","/assets/food_order_app/js/vptutq_profile.js","/assets/food_order_app/css/vptutq_profile.css"):
+        for static in ("/assets/food_order_app/js/vptutq_account.js","/assets/food_order_app/js/vptutq_profile.js","/assets/food_order_app/css/vptutq_profile.css","/assets/food_order_app/js/vptutq_org_selector.js","/assets/food_order_app/css/vptutq_org_selector.css"):
             self.assertIn(static,self.g.APP_STATIC);self.refuse(static,"POST")
         for method, names in (("GET", self.g.GET_METHODS), ("POST", self.g.POST_METHODS)):
             for name in names:
@@ -156,6 +160,32 @@ class BoundaryTests(unittest.TestCase):
         self.f.conf[self.g.STATIC_PATHS_KEY] += ["/assets/frappe/../../private/files/secret.svg", "/files/arbitrary.html"]
         self.refuse("/assets/frappe/../../private/files/secret.svg")
         self.refuse("/files/arbitrary.html")
+
+    def test_exact_optional_header_high_resolution_alias_requires_both_config_gates(self):
+        alias="/files/vptutq-logo-tuyen-quang-824c934b-447.png"
+        old="/files/vptutq-logo-tuyen-quang-0e65e796-52.png"
+        unknown="/files/another-header.png"
+        self.f.conf["vptutq_brand_logo"]=old
+        self.f.conf[self.g.STATIC_PATHS_KEY]=[old,alias,unknown]
+        self.allow(old,"GET");self.allow(old,"HEAD")
+        self.refuse(alias,"GET")
+        self.f.conf["vptutq_brand_header_logo"]=alias
+        self.allow(alias,"GET");self.allow(alias,"HEAD")
+        self.refuse(alias,"POST");self.refuse(alias,"PUT")
+        self.refuse(alias,"GET",query=[("cmd",MENU)])
+        self.refuse(alias,"GET",host="foreign.example")
+        self.refuse(alias,"GET",scheme="http")
+        self.refuse("/files/other.png","GET")
+        self.f.conf[self.g.STATIC_PATHS_KEY]=[old,unknown]
+        self.refuse(alias,"GET")
+        self.f.conf[self.g.STATIC_PATHS_KEY]=[old,alias,unknown]
+        self.f.conf["vptutq_brand_header_logo"]=unknown
+        self.refuse(alias,"GET");self.refuse(unknown,"GET")
+        self.f.conf["vptutq_brand_header_logo"]=alias
+        self.refuse("/api/resource/User");self.refuse("/app");self.refuse("/login")
+        self.allow("/api/method/food_order_app.organization_catalog.options","GET")
+        self.refuse("/api/method/food_order_app.organization_catalog.options","POST")
+        self.allow(old,"GET")
 
     def test_generic_rpc_demo_desk_and_service_routes_denied_publicly(self):
         six = (

@@ -88,6 +88,30 @@ def _candidates(account,now,tail,scope=None):
     return rows
 
 
+def _government_candidates(account,now,tail,scope):
+    """Only activated, current/recent exact action bindings, not all followers."""
+    rows=frappe.db.sql("""
+        SELECT u.name,COALESCE(o.oa_uid,u.zalo_id) AS zalo_id,MIN(b.issued_on) AS floor,c.last_polled_on
+        FROM `tabVPTUTQ OA Action Binding` b
+        JOIN `tabZalo User Map` u ON u.name=b.actor_zalo
+        LEFT JOIN `tabVPTUTQ OA Follower` o ON o.linked_map=u.name AND o.state='Linked'
+        LEFT JOIN `tabVPTUTQ OA Poll Checkpoint` c ON c.account_key=%s AND c.recipient_zalo=u.name
+          AND c.recipient_uid_hash=SHA2(COALESCE(o.oa_uid,u.zalo_id),256)
+        WHERE b.account_key=%s AND b.activated_on IS NOT NULL AND b.cutoff>=%s
+          AND b.recipient_hash=SHA2(COALESCE(o.oa_uid,u.zalo_id),256)
+          AND u.oa_follower=1 AND COALESCE(u.zalo_id,'')<>''
+          AND (o.name IS NULL OR (o.account_scope=%s AND o.app_uid=u.zalo_id))
+          AND (o.name IS NOT NULL OR EXISTS (SELECT 1 FROM `tabVPTUTQ OA Follower` h
+               WHERE h.state='Historical' AND h.account_scope=%s AND h.oa_uid=u.zalo_id AND h.app_uid=u.zalo_id))
+          AND (c.lease_until IS NULL OR c.lease_until<=%s)
+          AND (c.next_poll_on IS NULL OR c.next_poll_on<=%s)
+        GROUP BY u.name,COALESCE(o.oa_uid,u.zalo_id),c.last_polled_on
+        ORDER BY c.last_polled_on ASC,u.name ASC LIMIT %s
+    """,(account,account,now-timedelta(hours=tail),scope,scope,now,now,MAX_RECIPIENTS),as_dict=True)
+    frappe.db.rollback()
+    return rows
+
+
 def _actor(name,uid,account=None):
     return oa_identity.inbound_actor(name,uid,account=account)
 
@@ -96,7 +120,7 @@ CHECK_FIELDS=("name","cursor_key","account_key","recipient_zalo","recipient_uid_
               "committed_floor","committed_head","pending_state","lease_key","lease_until","next_poll_on","state")
 
 
-def _claim(account,candidate,tail):
+def _claim(account,candidate,tail,*,government=False):
     if not isinstance(candidate.zalo_id,str) or len(candidate.zalo_id)>200:
         return None
     actor=_actor(candidate.name,candidate.zalo_id,account)
@@ -112,6 +136,12 @@ def _claim(account,candidate,tail):
         WHERE i.zalo_user=%s AND i.guest_visible=1 AND e.ends_on>=%s
     """,(actor.name,now-timedelta(hours=tail)))
     floor=rows[0][0] if len(rows)==1 else None
+    if government:
+        scopes=frappe.db.sql("""SELECT MIN(issued_on) FROM `tabVPTUTQ OA Action Binding`
+            WHERE account_key=%s AND actor_zalo=%s AND recipient_hash=%s AND activated_on IS NOT NULL AND cutoff>=%s""",
+            (account,actor.name,_hash(candidate.zalo_id),now-timedelta(hours=tail)))
+        extra=scopes[0][0] if len(scopes)==1 else None
+        if extra is not None:floor=min(get_datetime(floor),get_datetime(extra)) if floor is not None else extra
     if floor is None:
         frappe.db.rollback();return None
     uid_hash=_hash(candidate.zalo_id)
@@ -262,6 +292,15 @@ def _transition(scan,page,offset,floor):
     return "next",None,next_scan
 
 
+def _response_bucket(message):
+    code=inbound._message_code(message)
+    if code:return code
+    from .government_reply_contract import parse_action
+    # Conservative: same sender/time across any Gov actions is ambiguous,
+    # including different choices, even if opaque tokens differ.
+    return "GOV_ACTION" if parse_action(message) is not None else None
+
+
 def _process_rows(claim,settings,page,action,reason,approved):
     # Process oldest first within each observed page; out-of-order older
     # messages discovered on subsequent pages are still explicitly held by
@@ -272,7 +311,7 @@ def _process_rows(claim,settings,page,action,reason,approved):
     # between distinct messages. Mark same-code same-time collisions before
     # interpreting either; full-page boundary timestamps may have unseen
     # same-time rows, so a boundary-ambiguous candidate is held, never chosen.
-    times=Counter((row["time"],inbound._message_code(row["message"])) for row in page["items"] if eligible(row))
+    times=Counter((row["time"],_response_bucket(row["message"])) for row in page["items"] if eligible(row))
     # Nonterminal full page has exact five-row lookahead; defer overlap
     # tail until next page, preventing a same-timestamp boundary selection.
     if action=="next":
@@ -280,18 +319,18 @@ def _process_rows(claim,settings,page,action,reason,approved):
         # If a proven same-code/time collision straddles the stride, hold
         # BOTH visible peers now. Otherwise the tail's next-page view might
         # lose the held head and incorrectly reinterpret it as unique.
-        collisions={(r["time"],inbound._message_code(r["message"])) for r in head
-                    if eligible(r) and inbound._message_code(r["message"]) and
-                    times[(r["time"],inbound._message_code(r["message"]))]>1}
+        collisions={(r["time"],_response_bucket(r["message"])) for r in head
+                    if eligible(r) and _response_bucket(r["message"]) and
+                    times[(r["time"],_response_bucket(r["message"]))]>1}
         tail_peers=[r for r in page["items"][STRIDE:] if eligible(r) and
-                    (r["time"],inbound._message_code(r["message"])) in collisions]
+                    (r["time"],_response_bucket(r["message"])) in collisions]
         process_items=head+tail_peers
     else:
         process_items=page["items"]
     for row in reversed(process_items):
         if not eligible(row):
             continue
-        code=inbound._message_code(row["message"])
+        code=_response_bucket(row["message"])
         boundary=(not page["short"] and reason!="scope_floor_complete"
                   and row["time"]==page["items"][-1]["time"])
         ambiguous=bool(code and (times[(row["time"],code)]>1 or boundary))
@@ -372,21 +411,45 @@ def scheduled_inbound():
         frappe.db.rollback();return {"inbound_enabled":False,"reason":"provider_configuration_unavailable","provider_calls":0}
     if settings is None:
         return {"inbound_enabled":False,"provider_calls":0}
+    account_probe_calls=0
     try:
         tail=_tail_hours()
         if tail is None or frappe.db.get_single_value("System Settings","time_zone")!="Asia/Ho_Chi_Minh":
             frappe.db.rollback();return {"inbound_enabled":False,"reason":"poll_scope_unavailable","provider_calls":0}
         frappe.db.rollback()
         budget=time.monotonic()+POLL_BUDGET_SECONDS;counts=Counter();account=_account(settings)
+        government=getattr(settings,"transport","zalo-v2")=="zalo-v2-government-reply"
+        if government:
+            from .government_worker import FixedGovHttp,g
+            from .production_oa import _token
+            import requests
+            token=_token(settings)
+            if not token:raise ValueError("Gov account unavailable")
+            with requests.Session() as session:
+                http=FixedGovHttp(session,settings,token)
+                try:result,_=http("GET",g.ACCOUNT_URL)
+                finally:account_probe_calls=http.calls
+            if not g.same_account(result,settings.oa_id):raise ValueError("Gov account mismatch")
         candidates=_candidates(account,now_datetime(),tail,oa_identity.follower_scope(settings))
+        if government:
+            candidates=list(candidates)+list(_government_candidates(account,now_datetime(),tail,oa_identity.follower_scope(settings)))
+            merged={}
+            for row in candidates:
+                # Current actor check later holds any identity collision; do
+                # not select one of two different OA addresses silently.
+                key=(row.name,row.zalo_id)
+                merged[key]=row
+            candidates=sorted(merged.values(),key=lambda r:(r.last_polled_on or datetime.min,r.name,r.zalo_id))[:MAX_RECIPIENTS]
     except Exception:
-        frappe.db.rollback();return {"inbound_enabled":False,"reason":"poll_scope_unavailable","provider_calls":0}
+        # No conversation reads occurred yet, but the exact account probe may
+        # have invoked the wire and then failed or returned a mismatch.
+        frappe.db.rollback();return {"inbound_enabled":False,"reason":"poll_scope_unavailable","provider_calls":account_probe_calls}
     for candidate in candidates:
         claim=None
         try:
             if time.monotonic()>=budget or approved_settings()!=settings:
                 break
-            claim=_claim(account,candidate,tail)
+            claim=_claim(account,candidate,tail,government=True) if government else _claim(account,candidate,tail)
             if claim:
                 counts.update(_poll(claim,settings,conversation_page,budget,approved_settings))
         except Exception:
@@ -397,7 +460,9 @@ def scheduled_inbound():
                 try:_finish(claim,"Needs review","poll_interrupted")
                 except Exception:frappe.db.rollback()
             counts["interrupted"]+=1
-    return {"inbound_enabled":True,"outcomes":dict(counts)}
+    result={"inbound_enabled":True,"outcomes":dict(counts)}
+    if government:result["account_probe_calls"]=account_probe_calls  # excludes later conversation-page reads
+    return result
 
 
 def _date_bound(value):

@@ -18,6 +18,8 @@ from unittest.mock import patch
 from datetime import datetime
 
 from food_order_app import vptutq_events
+import food_order_app as package
+from test_r78_organization_catalog import load_catalog
 from food_order_app.vptutq_events import domain, report_access as rules
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -57,7 +59,7 @@ class Database:
             organizer TEXT,starts_on TEXT,ends_on TEXT,creator_zalo TEXT,response_deadline TEXT);
         CREATE TABLE `tabVPTUTQ Event Guest` (name TEXT,event TEXT,zalo_user TEXT,guest_name TEXT,
             position TEXT,organization TEXT,department TEXT,response_state TEXT,substitute_name TEXT,
-            substitute_organization TEXT,responded_on TEXT,is_current INT,guest_visible INT,withdrawn_on TEXT,withdrawn_snapshot TEXT,guest_name_source TEXT);
+            substitute_organization TEXT,responded_on TEXT,is_current INT,guest_visible INT,withdrawn_on TEXT,withdrawn_snapshot TEXT,guest_name_source TEXT,unit TEXT,agency_ref TEXT,unit_ref TEXT,department_ref TEXT,job_title_ref TEXT);
         CREATE TABLE `tabMeal Conference` (name TEXT,conference_code TEXT,conference_name TEXT,status TEXT,deadline TEXT,
             registration_starts_on TEXT,closure TEXT,service TEXT);
         CREATE TABLE `tabConference Meal` (name TEXT,parent TEXT,parenttype TEXT,parentfield TEXT,
@@ -65,7 +67,7 @@ class Database:
         CREATE TABLE `tabVPTUTQ Event Meal` (name TEXT,event TEXT,conference TEXT,venue_category TEXT,
             meal_starts_on TEXT,meal_ends_on TEXT);
         CREATE TABLE `tabConference Invitation` (name TEXT,conference TEXT,zalo_user TEXT,answers TEXT,
-            guest_name TEXT,position TEXT,agency_name TEXT,responded_on TEXT,guest_name_source TEXT);
+            guest_name TEXT,position TEXT,agency_name TEXT,responded_on TEXT,guest_name_source TEXT,unit_name TEXT,department_name TEXT,agency_ref TEXT,unit_ref TEXT,department_ref TEXT,job_title_ref TEXT);
         CREATE TABLE `tabVPTUTQ Meal Assignment` (event_meal TEXT,zalo_user TEXT,enabled INT);
         CREATE TABLE `tabVPTUTQ Event Notice` (event TEXT,invitation TEXT,recipient_zalo TEXT,kind TEXT,
             state TEXT,completed_on TEXT);
@@ -76,7 +78,7 @@ class Database:
     def insert(self, table, values):
         if table in ("VPTUTQ Event Guest","Conference Invitation"):
             given=values[3 if table=="VPTUTQ Event Guest" else 4]
-            values=(*values,"real" if isinstance(given,str) and given and given[0] in "=+-@" else None)
+            values=(*values,"real" if isinstance(given,str) and given and given[0] in "=+-@" else None, *((None,)*(5 if table=="VPTUTQ Event Guest" else 6)))
         self.connection.execute(f"INSERT INTO `tab{table}` VALUES ({','.join('?' for _ in values)})", values)
 
     def sql(self, statement, params=(), as_dict=False):
@@ -88,7 +90,7 @@ class Database:
         statement=statement.replace("CAST(e.starts_on AS DATETIME(6))","NATIVE_DATETIME6(e.starts_on)")
         snap="REPLACE(JSON_UNQUOTE(JSON_EXTRACT(eg.withdrawn_snapshot,'$.metadata.starts_on')),'T',' ')"
         statement=statement.replace("CAST("+snap+" AS DATETIME(6))","NATIVE_DATETIME6("+snap+")")
-        rows = self.connection.execute(statement.replace("%s", "?"), tuple(params)).fetchall()
+        rows = self.connection.execute(re.sub(r"\bBINARY\s+","",statement).replace("%s", "?"), tuple(params)).fetchall()
         return [dict(row) if as_dict else tuple(row) for row in rows]
 
     def get_value(self, doctype, name, columns, as_dict=False):
@@ -141,6 +143,8 @@ class Database:
         for g in ("G01","G02","G20"):
             self.insert("VPTUTQ Group Member",("SH",g))
         self.insert("VPTUTQ Group Member",("PRIVATE","G03"))
+        self.connection.execute("UPDATE `tabVPTUTQ Event Guest` SET agency_ref='A',unit_ref='U',department_ref='D',job_title_ref='P',unit='Unit' WHERE zalo_user='G01'")
+        self.connection.execute("UPDATE `tabConference Invitation` SET agency_ref='A',unit_ref='U',department_ref='D',job_title_ref='P',unit_name='Unit',department_name='Dept' WHERE zalo_user='G01'")
 
 
 def api_module(db, actor):
@@ -176,7 +180,7 @@ def api_module(db, actor):
     module = importlib.util.module_from_spec(spec)
     with patch.dict(sys.modules, {"frappe":fake_frappe,"frappe.utils":utils,
           fake_a.__name__:fake_a,fake_i.__name__:fake_i}), patch.object(vptutq_events,"api",fake_a,create=True), \
-          patch.object(vptutq_events,"identity",fake_i,create=True):
+          patch.object(vptutq_events,"identity",fake_i,create=True), patch.object(package,"organization_catalog",load_catalog(fake_frappe),create=True):
         spec.loader.exec_module(module)
     return module
 
@@ -215,6 +219,17 @@ class ReportingTests(unittest.TestCase):
                          [1,20,8,3,2,7])
         self.assertTrue(all(x["actual_attendance"] is None for x in rows))
         self.assertEqual(len([x for x in rows if x["substitute_name"]]),2)
+
+    def test_catalogue_exact_filters_and_metrics(self):
+        event=self.report.report(event_id="E1",agency_id="A",unit_id="U",department_id="D",position_id="P")
+        self.assertEqual(event["total_rows"],1);self.assertEqual(event["items"][0]["unit"],"Unit")
+        self.assertEqual(event["summary"]["event_invited_count"],1)
+        meal=self.report.report(kind="meal",agency_id="A",department_id="D")
+        self.assertEqual({x["meal_id"] for x in meal["items"]},{"M1","M3"})
+        self.assertTrue(all(x["invited_count"]==1 for x in meal["items"]))
+        self.assertEqual(self.report.report(kind="event",agency_id="not-matching")["total_rows"],0)
+        self.set_actor("K","Quản trị bếp")
+        with self.assertRaises(Denied):self.report.report(kind="meal",agency_id="A")
 
     def test_current_group_and_exact_guest_response_filter(self):
         self.set_actor("O2","Admin")
@@ -496,6 +511,22 @@ class ReportingTests(unittest.TestCase):
         self.assertEqual(self.report.filter_options("guest",search="x' OR 1=1 --")["items"],[])
         with self.assertRaises(domain.Invalid):
             self.report.filter_options("directory")
+
+    def test_guest_filter_options_hierarchy_frozen_snapshot_and_scope(self):
+        # Exact existing synthetic G01 refs vs other legacy snapshots.
+        q=dict(agency_id="A",unit_id="U",department_id="D",position_id="P")
+        chosen=self.report.filter_options("guest",**q,page_size=1)
+        self.assertEqual(chosen["total_records"],1)
+        self.assertEqual([(x["id"],x["unit"],x["catalog"]) for x in chosen["items"]],[("G01","Unit",q)])
+        self.assertEqual(set(chosen["items"][0]["catalog_state"].values()),{"catalog"})
+        self.assertEqual(self.report.filter_options("guest",agency_id="not-A")["items"],[])
+        self.assertEqual(self.report.filter_options("guest",agency_id="a")["items"],[])
+        self.assertEqual(self.report.filter_options("guest",search="Unit")["items"][0]["id"],"G01")
+        self.assertNotIn("G01",{x["id"] for x in self.report.filter_options("guest",metadata_status="legacy",page_size=100)["items"]})
+        with self.assertRaises(domain.Invalid):self.report.filter_options("creator",agency_id="A")
+        for role in ("User","Quản trị bếp"):
+            self.set_actor("G01",role)
+            with self.assertRaises(Denied):self.report.filter_options("guest",**q)
 
     @staticmethod
     def withdrawal_snapshot(title,starts_on,state="Pending",responded_on=""):

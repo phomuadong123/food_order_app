@@ -12,6 +12,7 @@ import unicodedata
 import unittest
 
 from food_order_app import person_names as names
+from test_r78_organization_catalog import load_catalog
 
 ROOT=Path(__file__).resolve().parents[1]
 
@@ -72,7 +73,7 @@ def load_service(db,principal):
             return out
         return json.loads(value,object_pairs_hook=pairs)
     access=types.SimpleNamespace(no_store=lambda:None,role=lambda u:"",mark_native_handoff_document=lambda:True)
-    q={"frappe":frappe,"auth":auth,"person_names":names,"access":access,"event_api":types.SimpleNamespace(parse_object=parse),
+    q={"frappe":frappe,"auth":auth,"person_names":names,"access":access,"org":load_catalog(frappe,access,auth),"event_api":types.SimpleNamespace(parse_object=parse),
        "write_audit":lambda **kw:audit.append(kw),"date":date,"now_datetime":lambda:datetime(2026,12,29,12),
        "re":re,"unicodedata":unicodedata,"production_origin":lambda:"https://example.test"}
     tree=ast.parse((ROOT/"food_order_app/personal_profile.py").read_text(encoding="utf8"))

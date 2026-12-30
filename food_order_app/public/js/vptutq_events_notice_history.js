@@ -24,6 +24,7 @@
     const str=v=>typeof v==="string"?v:"";
     const count=v=>Number.isInteger(v)&&v>=0?v:"—";
     const lookup=(map,key,fallback)=>Object.hasOwn(map,key)?map[key]:fallback;
+    Object.assign(REASONS,{gov_no_relevant_reply:"Ch\u01b0a c\u00f3 y\u00eau c\u1ea7u ph\u00f9 h\u1ee3p t\u1eeb ng\u01b0\u1eddi nh\u1eadn",gov_quota_insufficient:"Kh\u00f4ng c\u00f2n \u0111\u1ee7 h\u1ea1n m\u1ee9c mi\u1ec5n ph\u00ed",gov_scope_changed:"Th\u00f4ng tin phi\u00ean ho\u1eb7c quy\u1ec1n ng\u01b0\u1eddi nh\u1eadn \u0111\u00e3 thay \u0111\u1ed5i",gov_request_ambiguous:"Ch\u01b0a x\u00e1c \u0111\u1ecbnh duy nh\u1ea5t phi\u00ean y\u00eau c\u1ea7u",gov_file_acceptance_unverified:"Ch\u01b0a \u0111\u1ed1i so\u00e1t \u0111\u01b0\u1ee3c t\u1ec7p \u0111\u00e3 g\u1eedi",gov_response_unknown:"Ch\u01b0a x\u00e1c nh\u1eadn k\u1ebft qu\u1ea3 g\u1eedi"});
     const reasonText=v=>!str(v)?"—":lookup(REASONS,v,str(v).startsWith("verification_")?"Xác minh chưa thành công hoặc cần đối soát":"Cần đối soát kết quả");
     function time(value,missing="—"){
         if(typeof value!=="string"||!value)return missing;
@@ -70,7 +71,10 @@
     }
     function safeButtons(message){
         if(!message||typeof message!=="object"||message.attachment?.type!=="template"||!Array.isArray(message.attachment.payload?.buttons))return [];
-        return message.attachment.payload.buttons.filter(b=>b&&b.type==="oa.query.show"&&typeof b.title==="string"&&typeof b.payload==="string"&&/^SK-[A-F0-9]{16} (?:THAMDU|VANG|DUTHAY)$/.test(b.payload))
+        const projected=message.attachment.payload.buttons;
+        const govTitles=["Tham d\u1ef1","Kh\u00f4ng tham d\u1ef1","D\u1ef1 thay","\u0110\u1ed3ng \u00fd","Kh\u00f4ng \u0111\u1ed3ng \u00fd"];
+        if(projected.length>0&&projected.every(b=>b&&b.type==="gov.native.action"&&govTitles.includes(b.title)&&Object.keys(b).length===2))return projected.map(b=>({title:b.title,command:""}));
+        return projected.filter(b=>b&&b.type==="oa.query.show"&&typeof b.title==="string"&&typeof b.payload==="string"&&/^SK-[A-F0-9]{16} (?:THAMDU|VANG|DUTHAY)$/.test(b.payload))
             .map(b=>({title:b.title,command:b.payload}));
     }
     function renderStep(v,index){
@@ -79,7 +83,7 @@
         const file=renderFile(v.file),message=v.message&&typeof v.message==="object"?v.message:null,buttons=safeButtons(message);
         return el("section",{class:"ev-notice-step"},el("strong",{},index?index+". "+name:name),
             typeof message?.text==="string"&&message.text?el("div",{class:"ev-line ev-notice-content"},message.text):null,
-            buttons.length?el("div",{},el("strong",{},"Nút xác nhận theo nội dung đã lập"),el("ul",{},buttons.map(b=>el("li",{},b.title+" — "+b.command)))):null,file);
+            buttons.length?el("div",{},el("strong",{},"Nút xác nhận theo nội dung đã lập"),el("ul",{},buttons.map(b=>el("li",{},b.command?b.title+" — "+b.command:b.title)))):null,file);
     }
     function renderSnapshot(content){
         if(!content||typeof content!=="object"||Array.isArray(content))return null;

@@ -10,7 +10,7 @@ import unicodedata
 import frappe
 from frappe.utils import now_datetime
 
-from food_order_app import dashboard_auth as auth, person_names
+from food_order_app import dashboard_auth as auth, person_names, organization_catalog as org
 from food_order_app.conference import access
 from food_order_app.vptutq_events import api as event_api
 from food_order_app.lunch_extensions.audit import write_audit
@@ -81,7 +81,7 @@ def _rows(actor, *, lock=False):
     native=frappe.db.get_value(MAP,actor,("name","real_name","full_name","official_name","department"),
                               as_dict=True,for_update=lock)
     if not native:auth._deny()
-    overlay=frappe.db.get_value(GUEST_PROFILE,{"zalo_user":actor},("name","position","organization","department"),as_dict=True,for_update=lock)
+    overlay=frappe.db.get_value(GUEST_PROFILE,{"zalo_user":actor},("name","position","organization","department","unit",*org.REFS.values()),as_dict=True,for_update=lock)
     private=frappe.db.get_value(PRIVATE,{"zalo_user":actor},("name",*PRIVATE_FIELDS),as_dict=True,for_update=lock)
     return native,overlay,private
 
@@ -89,9 +89,7 @@ def _rows(actor, *, lock=False):
 def _public(rows):
     native,overlay,private=rows
     result=person_names.fields(native)
-    result.update(position=person_names.clean(overlay.position if overlay else native.official_name),
-                  department=person_names.clean(overlay.department if overlay else native.department),
-                  organization=person_names.clean(overlay.organization if overlay else None))
+    result.update(org.current_profile_bits(native,overlay))
     for key in PRIVATE_FIELDS:
         value=private.get(key) if private else None
         result[key]=str(value) if key=="date_of_birth" and value else person_names.clean(value)
@@ -107,30 +105,45 @@ def _put(table, actor, existing, values):
 
 
 def save(principal, payload):
-    desired=validate(payload,now_datetime().date())
+    if not isinstance(payload,dict) or not payload or not set(payload)<=EDITABLE|{"catalog","catalog_clear"} or ("catalog_clear" in payload and "catalog" not in payload):_invalid()
+    regular={k:v for k,v in payload.items() if k not in ("catalog","catalog_clear")}
+    desired=validate(regular,now_datetime().date()) if regular else {}
     actor=principal.user.name
     rows=_rows(actor,lock=True)
     native,overlay,private=rows
     before=_public(rows)
+    catalogue=None
+    if "catalog" in payload:
+        try:catalogue=org.assignment(payload["catalog"],lock=True,previous=before,clears=payload.get("catalog_clear",[]))
+        except org.Invalid:_invalid()
+        for k in ("position","organization","department"):desired.pop(k,None)
+    elif any(before["catalog"].values()) and any(k in desired and desired[k]!=before[k] for k in ("position","organization","department")):
+        _invalid()
     changes={k:v for k,v in desired.items() if before[k]!=v}
-    if not changes:return before
-    native_changes={MAP_FIELDS[k]:v for k,v in changes.items() if k in MAP_FIELDS}
-    if native_changes:frappe.db.set_value(MAP,actor,native_changes)
     metadata={k:v for k,v in changes.items() if k in ("position","organization","department")}
+    if catalogue is not None:
+        # Compare physical fields as well as the projected labels. Only an
+        # explicitly submitted catalogue choice changes stored legacy labels.
+        metadata={k:v for k,v in catalogue.items() if (person_names.get(overlay,k) or "")!=(v or "")}
+    native_changes={MAP_FIELDS[k]:v for k,v in changes.items() if k in MAP_FIELDS}
+    if catalogue is not None:
+        for k in ("position","department"):
+            if (person_names.get(native,MAP_FIELDS[k]) or "")!=catalogue[k]:native_changes[MAP_FIELDS[k]]=catalogue[k]
+    sensitive={k:(None if k=="date_of_birth" and not v else v) for k,v in changes.items() if k in PRIVATE_FIELDS}
+    if not changes and not metadata and not native_changes:return before
+    if native_changes:frappe.db.set_value(MAP,actor,native_changes)
     if metadata:
-        # Existing business directory overlay stays coherent; no sensitive
-        # contact/demographic fields enter it or ordinary reports.
-        if not overlay:metadata={k:changes.get(k,before[k]) for k in ("position","organization","department")}
+        if not overlay:
+            if catalogue is not None:metadata=dict(catalogue)
+            else:metadata={k:changes.get(k,before[k]) for k in ("position","organization","department")}
         metadata["updated_by_zalo"]=actor
         _put(GUEST_PROFILE,actor,overlay,metadata)
-    sensitive={k:(None if k=="date_of_birth" and not v else v) for k,v in changes.items() if k in PRIVATE_FIELDS}
     _put(PRIVATE,actor,private,sensitive)
-    # Only field *names*, no old/new contact/demographic/name values. The
-    # actor's authorized map link remains immutable evidence of the action.
+    changed_fields=set(changes)|{k for k in metadata if k!="updated_by_zalo"}
+    if catalogue is not None and native_changes:changed_fields.add("catalog")
     write_audit(action="Cập nhật hồ sơ cá nhân",outcome="Succeeded",actor_zalo_user=actor,target_zalo_user=actor,
-                details={"changed_fields":sorted(changes),"_actor":person_names.actor(native)})
+                details={"changed_fields":sorted(changed_fields),"_actor":person_names.actor(native)})
     return _public(_rows(actor))
-
 
 def get():
     access.no_store()

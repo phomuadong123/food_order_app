@@ -281,3 +281,111 @@ body:not(:has(.vpt-vote-layout)) .vote-btn.vote-btn-secondary:not(:disabled):not
 @media (prefers-reduced-motion:no-preference) {
     .vpt-brand .vpt-account-trigger,.vpt-brand .vpt-account-logout button { transition:background-color .15s,color .15s; }
 }
+
+/* R79: compact office brand identity and account panel. Header-only; legacy VNPT
+ * Vote/Payment and Frappe Desk layouts retain their own stylesheet rules. */
+.vpt-shell .vpt-brand > .vpt-wrap {
+    display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center;
+    min-height:0; gap:10px 20px; padding-block:12px; box-sizing:border-box;
+}
+.vpt-shell .vpt-brand .vpt-brand-identity {
+    display:flex; align-items:center; gap:12px; min-width:0; max-width:100%;
+}
+.vpt-shell .vpt-brand .vpt-brand-identity > img {
+    width:48px; height:48px; max-width:none; max-height:none;
+    flex:0 0 48px; object-fit:contain; display:block;
+}
+.vpt-shell .vpt-brand .vpt-brand-heading { display:flex; flex-direction:column; gap:3px; min-width:0; }
+.vpt-shell .vpt-brand .vpt-brand-heading > span {
+    color:#fff; font:500 14px/1.35 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    letter-spacing:.005em; overflow-wrap:normal; white-space:normal;
+}
+.vpt-shell .vpt-brand .vpt-brand-heading > strong {
+    color:#fff; margin:0; font:600 19px/1.28 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    letter-spacing:.005em; overflow-wrap:normal; white-space:normal;
+}
+.vpt-shell .vpt-brand .vpt-brand-account { gap:5px 8px; justify-self:end; }
+.vpt-brand .vpt-account-trigger { font-size:13px; font-weight:500; padding:5px 7px; }
+.vpt-brand .vpt-brand-account .vpt-account-role { font-size:11px; font-weight:600; padding:3px 8px; }
+.vpt-brand .vpt-account-panel a,.vpt-brand .vpt-account-panel .vpt-account-logout button {
+    display:flex; align-items:center; justify-content:flex-start; width:100%;
+    padding:10px 12px; min-height:40px; border:0; border-radius:6px;
+    background:#fff; color:var(--vpt-ink); font:500 14px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    text-align:left; white-space:normal; cursor:pointer;
+}
+.vpt-brand .vpt-account-panel .vpt-account-logout button { color:var(--vpt-brand-deep); }
+.vpt-brand .vpt-account-panel :is(a,.vpt-account-logout button):is(:hover,[aria-current="page"]) {
+    color:var(--vpt-brand-deep); background:#fff0ed;
+}
+.vpt-brand .vpt-account-panel .vpt-account-logout button:focus-visible { outline:2px solid var(--vpt-brand-deep); outline-offset:-2px; }
+@media(max-width:720px) {
+    .vpt-shell .vpt-brand > .vpt-wrap { grid-template-columns:minmax(0,1fr); gap:5px; padding-block:9px 8px; }
+    .vpt-shell .vpt-brand .vpt-brand-identity { gap:9px; }
+    .vpt-shell .vpt-brand .vpt-brand-identity > img { width:44px;height:44px;flex-basis:44px; }
+    .vpt-shell .vpt-brand .vpt-brand-heading > span { font-size:clamp(11px,3.1vw,13px);line-height:1.3; }
+    .vpt-shell .vpt-brand .vpt-brand-heading > strong { font-size:clamp(14px,3.9vw,16px);line-height:1.3; }
+    .vpt-shell .vpt-brand .vpt-brand-account { justify-self:stretch; justify-content:flex-start; min-width:0; width:100%; gap:4px 7px; }
+    .vpt-shell .vpt-brand .vpt-account-trigger { min-height:36px; }
+    .vpt-shell .vpt-brand > .vpt-wrap > .vpt-brand-person { margin:0;width:auto;text-align:left;line-height:1.35; }
+}
+/* Native dialog: concise header and one unambiguous close control. */
+.vpt-shell:is(.vpt-events,.vpt-conference) .vpt-main dialog {
+    border-radius:11px; box-shadow:0 16px 42px #20283232;
+}
+.vpt-shell:is(.vpt-events,.vpt-conference) .vpt-main dialog :is(.vpt-dialog-head,.ev-dialog-head) {
+    flex-wrap:nowrap; gap:10px; padding:10px 14px; align-items:center;
+}
+.vpt-shell:is(.vpt-events,.vpt-conference) .vpt-main dialog :is(.vpt-dialog-head,.ev-dialog-head) h2 {
+    margin:0;font-size:18px;font-weight:600;line-height:1.35;min-width:0;overflow-wrap:anywhere;
+}
+.vpt-shell:is(.vpt-events,.vpt-conference) .vpt-main dialog :is(.vpt-dialog-head,.ev-dialog-head) h2:focus {
+    outline:none;
+}
+.vpt-shell:is(.vpt-events,.vpt-conference) .vpt-main dialog .vpt-dismiss {
+    display:inline-flex; align-items:center; justify-content:center;
+    width:36px; min-width:36px; height:36px; min-height:36px; padding:0;
+    flex:0 0 36px; border:1px solid #e5e0d7; border-radius:7px;
+    background:#fff; color:#465468; font:400 22px/1 "Segoe UI",Arial,sans-serif;
+    box-shadow:none; transform:none;
+}
+.vpt-shell:is(.vpt-events,.vpt-conference) .vpt-main dialog .vpt-dismiss:hover:not(:disabled) {
+    background:#f6f7f8;color:var(--vpt-brand-deep);border-color:#d8dce0;transform:none;
+}
+.vpt-shell:is(.vpt-events,.vpt-conference) .vpt-main dialog .vpt-dismiss:focus:not(:focus-visible) { outline:none; }
+.vpt-shell:is(.vpt-events,.vpt-conference) .vpt-main dialog .vpt-dismiss:focus-visible {
+    outline:2px solid #596d83;outline-offset:2px;box-shadow:none;
+}
+.vpt-shell:is(.vpt-events,.vpt-conference) .vpt-main dialog :is(a,button).vpt-primary {
+    color:#fff;background:var(--vpt-brand-red);border-color:var(--vpt-brand-red);
+}
+.vpt-shell:is(.vpt-events,.vpt-conference) .vpt-main dialog :is(a,button).vpt-primary:hover:not(:disabled) {
+    color:#fff;background:var(--vpt-brand-deep);border-color:var(--vpt-brand-deep);
+}
+.vpt-shell:is(.vpt-events,.vpt-conference) .vpt-main dialog .vpt-dialog-choice {
+    display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;align-items:stretch;
+}
+.vpt-shell:is(.vpt-events,.vpt-conference) .vpt-main dialog .vpt-dialog-choice > :is(button,a) {
+    display:flex;align-items:center;justify-content:center;min-height:44px;width:100%;
+    font-weight:500;line-height:1.35;text-align:center;white-space:normal;padding:10px 12px;
+}
+.vpt-shell:is(.vpt-events,.vpt-conference) .vpt-main dialog .vpt-dialog-body > p:first-child { margin:0 0 12px;line-height:1.5; }
+.vpt-shell:is(.vpt-events,.vpt-conference) .vpt-main dialog :is(.vpt-dialog-footer,.ev-dialog-footer):empty { display:none; }
+@media(max-width:480px) {
+    .vpt-shell:is(.vpt-events,.vpt-conference) .vpt-main dialog .vpt-dialog-choice {
+        grid-template-columns:minmax(0,1fr);
+    }
+    .vpt-shell:is(.vpt-events,.vpt-conference) .vpt-main dialog :is(.vpt-dialog-head,.ev-dialog-head) { padding:9px 12px; }
+    .vpt-shell:is(.vpt-events,.vpt-conference) .vpt-main dialog :is(.vpt-dialog-body,.ev-dialog-body) { padding:12px; }
+}
+
+/* Lighter reading typography on the meeting application only. */
+.vpt-shell:is(.vpt-events,.vpt-conference,.vpt-home,.vpt-profile-shell) .vpt-main {
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    font-weight:400; line-height:1.5;
+}
+.vpt-shell:is(.vpt-events,.vpt-conference,.vpt-home,.vpt-profile-shell) .vpt-main :is(h1,h2,h3,th,.vpt-home-card-title) {
+    font-weight:600;
+}
+.vpt-shell:is(.vpt-events,.vpt-conference,.vpt-home,.vpt-profile-shell) .vpt-main :is(button,a.vpt-link-button,a.vpt-primary) {
+    font-weight:500;
+}
