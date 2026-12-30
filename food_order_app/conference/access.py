@@ -34,6 +34,12 @@ def name_of(user):
     return presentation_name(user) or person_names.value(user)
 
 
+def greeting_name_of(user):
+    from food_order_app.conference.demo import presentation_name
+
+    return presentation_name(user) or person_names.greeting(user)
+
+
 def principal(*, lock=False):
     vote = get_current_vote_principal(conference=True)
     user = profile(vote.zalo_user, lock=lock) if vote else None

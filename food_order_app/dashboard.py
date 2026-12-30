@@ -126,7 +126,7 @@ def page_context():
     invite_page,invite_size,invite_search=_invite_options(request)
     invite_pager=_invites(user,invite_page,invite_size,invite_search) if can_invites else page_window(0,1,invite_size)
     invites=invite_pager.pop("items",[])
-    result.update(caps, authenticated=True, person=access.name_of(user),
+    result.update(caps, authenticated=True, person=access.greeting_name_of(user),
                   role=ROLES[_business_role(user)] if can_invites else "Chưa được cấp quyền",
                   # Restore the inherited daily/wallet Home sections for
                   # eligible active roles, alongside Phase 2 event functions.

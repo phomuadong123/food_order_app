@@ -47,6 +47,12 @@ def value(row):
     return fields(row)["display_name"]
 
 
+def greeting(row):
+    """Header-only preferred current name, without provenance labels."""
+    info=fields(row)
+    return info["real_name"] or info["zalo_name"] or UNKNOWN
+
+
 def snapshot_values(info):
     # Store unformatted exact source name and a separate provenance value.
     source=info.get("name_source")

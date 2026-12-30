@@ -853,7 +853,7 @@ def vote(conference):
                 organizer_name=frappe.db.get_value(AGENCY, conf.organizer, "agency_name") if conf.organizer else None,
                 registration_starts_on=conf.registration_starts_on, deadline=conf.deadline,
                 coordinator=conf.coordinator, contact=conf.contact,
-                person=access.name_of(user) if user else _display_actor(frappe.session.user),
+                person=access.greeting_name_of(user) if user else _display_actor(frappe.session.user),
                 position=user.official_name if user else None, agency_name=user.department if user else None,
                 meals=_meals(conf), answers=_data(registration.answers, {}) if registration else {},
                 responded_on=registration.responded_on if registration else None,

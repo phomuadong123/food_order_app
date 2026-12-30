@@ -61,7 +61,8 @@
         orgArea.replaceChildren(orgSelector.node);orgSelector.setDisabled(busy);
         baseline=inputValues();loaded=true;form.hidden=false;
         const greeting=document.getElementById("vpt-person");
-        if(greeting&&data.display_name)greeting.textContent="Xin chào, "+data.display_name;
+        const greetingName=(data.real_name||"").trim()||(data.zalo_name||"").trim()||"Chưa có họ tên";
+        if(greeting)greeting.textContent="Xin chào, "+greetingName;
     }
     function setBusy(value){busy=value;save.disabled=value;for(const name of editable)fields[name].disabled=value;orgSelector?.setDisabled(value);}
     async function orgOptions(params){const r=await fetch("/api/method/food_order_app.organization_catalog.options?"+new URLSearchParams(params),{credentials:"same-origin",cache:"no-store",redirect:"error",headers:{Accept:"application/json"}});if(!r.ok)throw new Error("catalogue unavailable");return (await r.json()).message;}

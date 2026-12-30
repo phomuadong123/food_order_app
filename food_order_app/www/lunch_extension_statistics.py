@@ -58,7 +58,7 @@ def get_context(context):
             (frappe.form_dict.get("zalo_id") or "").strip() if not context.verified_web else "")
         if zalo_id:
             back_args["zalo_id"] = zalo_id
-    context.person = access.name_of(profile) if profile else None
+    context.person = access.greeting_name_of(profile) if profile else None
     context.no_cache = 1
     context.session_name = session
     context.presentation = presentation

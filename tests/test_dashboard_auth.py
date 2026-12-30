@@ -92,7 +92,7 @@ class DashboardTests(TestCase):
         # follower eligibility; secure OA proof SQL is tested separately.
         role=functions("conference/access.py",{"role"},{"MANAGER_ROLES":{"Admin","Quản trị bếp"},
             "eligible":lambda u:bool(u and u.zalo_id and (u.is_active or u.oa_follower))})["role"]
-        self.access=NS(MAP="Zalo User Map",profile=self.profile,name_of=lambda u:u.real_name,no_store=Mock(),target=target,role=role)
+        self.access=NS(MAP="Zalo User Map",profile=self.profile,name_of=lambda u:u.real_name,greeting_name_of=lambda u:u.real_name,no_store=Mock(),target=target,role=role)
         self.vote=NS(TOKEN_COOKIE="lunch_vote_auth",CSRF_COOKIE="lunch_vote_csrf",
                      is_vote_oauth_origin=lambda origin: self.request.host=="vptutq.example.test",
                      _current_session_row=Mock(return_value=None),_new_vote_session=Mock())

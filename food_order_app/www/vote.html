@@ -577,7 +577,9 @@ function formatVoteHistoryDescription(value) {
                     </p>`;
 
                     const greeting = document.getElementById("vpt-vote-person");
-                    const displayName = accountName;
+                    const cleanGreetingName = value => typeof value === "string" ? value.trim() : "";
+                    const displayName = {% if presentation %}{{ (presentation_name or "") | tojson }} || {% endif %}cleanGreetingName(statusRes.message.real_name) ||
+                        cleanGreetingName(statusRes.message.zalo_name) || cleanGreetingName(full_name) || "Chưa có họ tên";
                     greeting.textContent = displayName ? "Xin chào, " + displayName : "";
                     greeting.hidden = !displayName;
                     if (has_order) {

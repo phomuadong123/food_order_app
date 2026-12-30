@@ -20,7 +20,7 @@ def get_context(context):
     context.office = permissions["office"]
     context.full_agency_tools = context.office and not presentation
     context.kitchen = permissions["kitchen"]
-    context.person = access.name_of(user) if user else None
+    context.person = access.greeting_name_of(user) if user else None
     context.show_conference_person = True
     context.technical = permissions["office"] and not user
     context.auth_url = access.auth_path(view=frappe.form_dict.get("view"))

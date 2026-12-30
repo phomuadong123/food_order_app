@@ -63,7 +63,7 @@ vm.runInNewContext(source("vptutq_org_selector.js"),context);
 vm.runInNewContext(source("vptutq_profile.js"),context);
 const tick=()=>new Promise(r=>setImmediate(r));
 (async()=>{
-    await tick();assert.equal(form.hidden,false);assert.equal(fields.real_name.value,"");assert.equal(fields.zalo_name.value,"Nickname");assert.equal(calls.length,1);
+    await tick();assert.equal(form.hidden,false);assert.equal(fields.real_name.value,"");assert.equal(fields.zalo_name.value,"Nickname");assert.equal(greet.textContent,"Xin chào, Nickname");assert.equal(calls.length,1);
     assert.equal(calls[0].url,"/api/method/food_order_app.dashboard.profile");assert.equal(calls[0].opts.cache,"no-store");
     const submit=()=>form.events.submit({preventDefault(){}});
     fields.real_name.value="123";fields.phone.value="abc";fields.email.value="not-email";fields.date_of_birth.validity.rangeUnderflow=true;
@@ -77,6 +77,7 @@ const tick=()=>new Promise(r=>setImmediate(r));
     assert.equal(post.opts.body.get("dashboard_csrf"),"synthetic-dashboard");assert.equal(post.opts.body.get("csrf_token"),"synthetic-native");
     assert.equal(greet.textContent,"Xin chào, Khách Kiểm thử");assert.equal(form.hidden,false);
     await submit();assert.equal(calls.length,2);
+    fields.real_name.value="";await submit();assert.equal(calls.length,3);assert.equal(greet.textContent,"Xin chào, Nickname");
     events.pagehide({persisted:true});assert.equal(privatePage.hidden,true);
     events.pageshow({persisted:true});assert.equal(reload,true);
     console.log("R76 own profile mock validation/POST/privacy PASS");

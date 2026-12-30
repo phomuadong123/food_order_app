@@ -51,7 +51,7 @@ def get_page_context(context, page):
     context.event_admin = role == "Admin"
     context.event_kitchen = role == "Quản trị bếp"
     from food_order_app import person_names
-    context.person = person_names.value(user)
+    context.person = person_names.greeting(user)
     context.show_conference_person = True
     context.event_role_label = "Quản trị" if context.event_admin else "Quản trị bếp" if context.event_kitchen else "Đại biểu"
     context.event_dashboard_csrf = csrf

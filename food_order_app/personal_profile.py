@@ -182,7 +182,7 @@ def header_context(context, *, principal=None, matching=None):
     context.profile_role_label=ROLES.get(access.role(principal.user),"Chưa được cấp quyền")
     context.profile_dashboard_csrf=csrf
     context.profile_frappe_csrf=frappe.sessions.get_csrf_token()
-    context.person=person_names.value(principal.user)
+    context.person=person_names.greeting(principal.user)
     context.show_conference_person=True
     context.native_handoff_document=access.mark_native_handoff_document()
     return True

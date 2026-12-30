@@ -53,7 +53,7 @@ class PublicVoteBoundaryTests(unittest.TestCase):
                 frappe = SimpleNamespace(flags=SimpleNamespace(vptutq_presentation=presentation),
                                          form_dict={}, sessions=SimpleNamespace(get_csrf_token=lambda: None))
                 access = SimpleNamespace(principal=lambda: object(), capabilities=lambda _: {"office": office, "kitchen": True},
-                                         name_of=lambda _: "Test", no_store=lambda: None, auth_path=lambda **_: None)
+                                         name_of=lambda _: "Test", greeting_name_of=lambda _: "Test", no_store=lambda: None, auth_path=lambda **_: None)
                 get_context = function("www/com_hoi_nghi.py", "get_context",
                                        {"frappe": frappe, "brand": lambda: {}, "access": access})
                 get_context(ctx)
