@@ -12,3 +12,15 @@
  .vpt-catalog-admin .vpt-catalog-tabs .ev-tab {width:100%;padding-inline:8px;}
  .vpt-catalog-admin .vpt-catalog-tabs .ev-tab:last-child {grid-column:1/-1;}
 }
+
+/* Lazy expandable organization hierarchy; bounded lists and native keyboard disclosure. */
+.vpt-catalog-tree[hidden],.vpt-catalog-admin [hidden]{display:none!important;}
+.vpt-catalog-tree-list{list-style:none;padding:0;margin:8px 0;}
+.vpt-catalog-tree-item{border:1px solid #e9e2dc;border-radius:9px;margin:6px 0;padding:10px;min-width:0;}
+.vpt-catalog-tree-item summary{cursor:pointer;min-height:44px;overflow-wrap:anywhere;}
+.vpt-catalog-tree-item summary:focus-visible{outline:2px solid var(--vpt-brand-deep,#a50010);outline-offset:2px;}
+.vpt-catalog-tree-label{display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px;max-width:100%;overflow-wrap:anywhere;}
+.vpt-catalog-tree-label small{color:#62564e;}
+.vpt-catalog-tree-children{border-left:2px solid #e6c9bd;padding-left:8px;margin-left:4px;}
+.vpt-catalog-tree-branch{min-width:0;}
+@media(max-width:480px){.vpt-catalog-tree-item{padding:6px;}.vpt-catalog-tree-children{padding-left:4px;margin-left:0;}.vpt-catalog-tree-label{gap:4px;}}

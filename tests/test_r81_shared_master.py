@@ -75,14 +75,17 @@ class MasterTests(unittest.TestCase):
         self.assertEqual(self.m["KINDS"],("agency","unit","department","position","ethnicity"))
 
     def test_management_list_sql_exact_kind_status_and_parent(self):
-        self.o._node=lambda x: {"name":x,"catalog_kind":"Agency" if x=="A" else "Unit","parent_agency":"A"}
+        self.o.tree_nodes=lambda: {
+            "A":{"name":"A","catalog_kind":"Agency","parent_agency":None},
+            "U":{"name":"U","catalog_kind":"Unit","parent_agency":"A"},
+            "D":{"name":"D","catalog_kind":"Department","parent_agency":"U"}}
         q,args=self.m["_query"]("department","A","U","inactive","%")
-        self.assertIn("BINARY n.parent_agency=BINARY %s",q)
+        self.assertIn("BINARY n.name=BINARY %s",q)
         self.assertIn("COALESCE(n.active,0)=%s",q)
-        self.assertEqual(args[-2:],("U",0))
+        self.assertEqual(args[-2:],("D",0))
         q,args=self.m["_query"]("ethnicity","","","all","Kinh")
         self.assertIn("tabVPTUTQ Ethnicity",q);self.assertNotIn("tabVPTUTQ Personal Profile",q)
-        for kind,a,u in [("position","A",""),("ethnicity","","U"),("agency","A",""),("unit","A","U")]:
+        for kind,a,u in [("position","A",""),("ethnicity","","U"),("agency","A","")]:
             with self.assertRaises(Denied):self.m["_query"](kind,a,u,"all","")
         with self.assertRaises(Denied):self.m["_query"]("agency","","","bogus","")
 
@@ -96,6 +99,7 @@ class MasterTests(unittest.TestCase):
     def test_exact_revision_and_immutable_code_parent(self):
         old=row("Unit","U","U","A","Agency")
         self.m["_row_by_id"]=mock.Mock(return_value=old)
+        self.o._node=lambda x:{"name":"A","catalog_kind":"Agency","parent_agency":None,"agency_name":"Agency"} if x=="A" else {}
         rev=self.m["_revision"](old)
         for body in (dict(kind="unit",id="U",revision="bad",code="U",label="Mới",agency_id="A"),dict(kind="unit",id="U",revision=rev,code="NEW",label="Mới",agency_id="A"),dict(kind="unit",id="U",revision=rev,code="U",label="Mới",agency_id="B")):
             with self.assertRaises(Denied):self.m["save"](self.actor,body)

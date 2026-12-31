@@ -52,26 +52,29 @@ def _master(kind):
     if kind=="ethnicity":return org.ETHNICITY,"ethnicity_code","ethnicity_name"
     return org.AGENCY,"agency_code","agency_name"
 
-def _query(kind,agency_id,unit_id,status,search):
-    kind=_kind(kind);agency_id=_id(agency_id);unit_id=_id(unit_id)
+def _query(kind,agency_id,unit_id,status,search,parent_id=""):
+    kind=_kind(kind);agency_id=_id(agency_id);unit_id=_id(unit_id);parent_id=_id(parent_id)
     if status not in ("all","active","inactive"):fail()
     try:needle=domain.like_term(search)
     except domain.Invalid:fail()
-    if kind in ("agency","position","ethnicity") and (agency_id or unit_id) or kind=="unit" and unit_id or unit_id and not agency_id:fail()
+    if kind in ("agency","position","ethnicity") and (agency_id or unit_id or parent_id):fail()
     if kind in ("position","ethnicity"):
         table,code,label=_master(kind);q=f"SELECT name AS id,{code} AS code,{label} AS label,'' AS abbreviation,COALESCE(notes,'') AS notes,COALESCE(active,0) AS active,'{kind.title()}' AS native_kind,'' AS parent_id,'' AS parent_label,'' AS grand_label,'' AS parent_kind,'' AS grand_id FROM `tab{table}` WHERE ({code} LIKE %s ESCAPE '!' OR {label} LIKE %s ESCAPE '!')";params=[needle,needle];active="active"
     else:
         q=NODE+" WHERE COALESCE(NULLIF(n.catalog_kind,''),'Agency')=%s AND (n.agency_code LIKE %s ESCAPE '!' OR n.agency_name LIKE %s ESCAPE '!')";params=[kind.title(),needle,needle];active="n.active"
-        if agency_id:
-            a=org._node(agency_id)
-            if not a or org._kind(a)!="Agency":fail()
-            if kind=="unit":q+=" AND BINARY n.parent_agency=BINARY %s";params.append(agency_id)
-            elif unit_id:
-                u=org._node(unit_id)
-                if not u or org._kind(u)!="Unit" or u.get("parent_agency")!=agency_id:fail()
-                q+=" AND BINARY n.parent_agency=BINARY %s";params.append(unit_id)
-            else:
-                q+=" AND (BINARY n.parent_agency=BINARY %s OR (p.catalog_kind='Unit' AND BINARY p.parent_agency=BINARY %s))";params.extend((agency_id,agency_id))
+        if agency_id or unit_id or parent_id:
+            nodes=org.tree_nodes()
+            if agency_id and (agency_id not in nodes or org._kind(nodes[agency_id])!="Agency"):fail()
+            if unit_id:
+                try:path=org.lineage(nodes.get(unit_id),nodes.get,enabled=False)
+                except org.Invalid:fail()
+                if org._kind(path[-1])!="Unit" or agency_id and path[0]["name"]!=agency_id:fail()
+            if parent_id:
+                if parent_id not in nodes or org._kind(nodes[parent_id]) not in ("Agency","Unit"):fail()
+                q+=" AND BINARY n.parent_agency=BINARY %s";params.append(parent_id)
+            if agency_id or unit_id:
+                ids=org.descendant_ids(nodes,unit_id or agency_id,include_self=bool(unit_id and kind=="unit"),kinds=(kind.title(),))
+                clause,args=org.exact_ids("n.name",ids);q+=" AND "+clause;params.extend(args)
     if status!="all":q+=f" AND COALESCE({active},0)=%s";params.append(int(status=="active"))
     return q+" ORDER BY label,id",tuple(params)
 
@@ -86,9 +89,18 @@ def _row_by_id(kind,id):
 def _revision(row):
     return org._digest(["master-v1",*[row.get(k) for k in ("id","native_kind","code","label","abbreviation","notes","active","parent_id")]])
 
-def _descendants(id):
-    # Include active grandchild even when a legacy intermediate unit is disabled.
-    return bool(frappe.db.sql("""SELECT 1 FROM `tabConference Agency` n LEFT JOIN `tabConference Agency` p ON BINARY p.name=BINARY n.parent_agency WHERE n.active=1 AND (BINARY n.parent_agency=BINARY %s OR BINARY p.parent_agency=BINARY %s) LIMIT 1""",(id,id)))
+def _descendants(id,nodes=None):
+    # Check every reachable active child, even below corrupt/disabled legacy rows.
+    nodes=org.tree_nodes() if nodes is None else nodes;children={}
+    for name,row in nodes.items():children.setdefault(row.get("parent_agency"),[]).append(name)
+    pending=list(children.get(id,()));seen={id}
+    while pending:
+        name=pending.pop()
+        if name in seen:continue
+        seen.add(name)
+        if org._enabled(nodes[name]):return True
+        pending.extend(children.get(name,()))
+    return False
 
 def _usage(kind,id):
     groups=REF_TABLES.get("agency" if kind in ("agency","unit","department") else kind,())
@@ -98,36 +110,49 @@ def _usage(kind,id):
         total+=int(frappe.db.sql(q,tuple(id for _ in fields))[0][0])
     return total
 
-def _present(row,detail=True):
+def _present(row,detail=True,nodes=None):
     r=dict(row);kind=r["native_kind"].lower();active=bool(r["active"]);parent=r["parent_id"]
-    agency=parent if kind=="unit" else (r["grand_id"] if r["parent_kind"]=="Unit" else parent) if kind=="department" else ""
-    unit=parent if kind=="department" and r["parent_kind"]=="Unit" else ""
-    ancestry=" / ".join(x for x in (r["grand_label"],r["parent_label"],r["label"]) if x)
+    agency=unit=parent_kind="";ancestry=r["label"];hierarchy_valid=True
+    if kind in ("agency","unit","department"):
+        node={"name":r["id"],"agency_name":r["label"],"catalog_kind":r["native_kind"],"parent_agency":parent,"active":r["active"]}
+        try:
+            path=org.lineage(node,nodes.get if nodes is not None else org._node,enabled=False)
+            ancestry=" / ".join(x["agency_name"] for x in path)
+            if len(path)>1:
+                agency=path[0]["name"];parent_kind=org._kind(path[-2]).lower()
+                unit=parent if parent_kind=="unit" else ""
+        except org.Invalid:
+            hierarchy_valid=False;ancestry=" / ".join(x for x in (r.get("grand_label"),r.get("parent_label"),r["label"]) if x)
     item={k:r[k] for k in ("id","code","label","abbreviation","notes","parent_id")}
-    item.update(kind=kind,active=active,agency_id=agency,unit_id=unit,ancestry=ancestry,revision=_revision(r),can_edit=True,
-                can_disable=not (active and kind in ("agency","unit") and _descendants(r["id"])))
+    item.update(kind=kind,active=active,agency_id=agency,unit_id=unit,parent_kind=parent_kind,ancestry=ancestry,hierarchy_valid=hierarchy_valid,revision=_revision(r),can_edit=True,
+                can_disable=not (active and kind in ("agency","unit") and _descendants(r["id"],nodes)))
     if detail and kind!="ethnicity":item["usage_count"]=_usage(kind,r["id"])
     return item
 
-def list_items(kind="agency",agency_id="",unit_id="",status="all",search="",page=1,page_size=25):
+def list_items(kind="agency",agency_id="",unit_id="",status="all",search="",page=1,page_size=25,parent_id=""):
     try:page,size,_=domain.pagination(page,page_size)
     except domain.Invalid:fail()
-    q,args=_query(kind,agency_id,unit_id,status,search)
+    q,args=_query(kind,agency_id,unit_id,status,search,parent_id)
     rows,pager=query_page(frappe.db,q,args,page,size)
-    return dict(pager,has_previous=pager["page"]>1,items=[_present(r) for r in rows])
+    nodes=org.tree_nodes() if kind in ("agency","unit","department") else None
+    return dict(pager,has_previous=pager["page"]>1,items=[_present(r,nodes=nodes) for r in rows])
 
-def _parent(kind,agency_id,unit_id):
+def _parent(kind,agency_id="",unit_id="",parent_id=None):
     agency_id=_id(agency_id);unit_id=_id(unit_id)
-    if kind not in ("unit","department"):
+    if parent_id is not None:
+        parent_id=_id(parent_id)
         if agency_id or unit_id:fail()
+    else:parent_id=unit_id or agency_id
+    if kind not in ("unit","department"):
+        if parent_id:fail()
         return ""
     try:
-        a=org.valid_node(agency_id,lock=True);org.need(org._kind(a)=="Agency","invalid")
-        if kind=="unit":
-            org.need(not unit_id,"invalid");return agency_id
-        if unit_id:
-            u=org.valid_node(unit_id,lock=True);org.need(org._kind(u)=="Unit" and u.get("parent_agency")==agency_id,"invalid")
-        return unit_id or agency_id
+        path=org.valid_path(parent_id,lock=True)
+        org.need(org._kind(path[-1]) in ("Agency","Unit") and len(path)<=org.MAX_DEPTH,"invalid_hierarchy")
+        if agency_id and path[0]["name"]!=agency_id:raise org.Invalid("invalid_hierarchy")
+        if unit_id and org._kind(path[-1])!="Unit":raise org.Invalid("invalid_hierarchy")
+        if not unit_id and agency_id and org._kind(path[-1])!="Agency":raise org.Invalid("invalid_hierarchy")
+        return parent_id
     except org.Invalid:fail("inactive_parent")
 
 def _uniqueness(kind,id,code,label,parent):
@@ -145,9 +170,10 @@ def _audit(actor,action,item,fields):
     write_audit(action=action,outcome="Succeeded",actor_zalo_user=actor.name,details={"catalog_kind":item["kind"],"catalog_id":item["id"],"changed_fields":sorted(fields),"_actor":person_names.actor(actor)})
 
 def save(actor,body):
-    req={"kind","code","label"};allowed=req|{"id","revision","abbreviation","notes","agency_id","unit_id"}
+    req={"kind","code","label"};allowed=req|{"id","revision","abbreviation","notes","agency_id","unit_id","parent_id"}
     if type(body) is not dict or not req<=set(body)<=allowed:fail()
-    kind=_kind(body["kind"]);id=_id(body.get("id",""));agency=_id(body.get("agency_id",""));unit=_id(body.get("unit_id",""))
+    kind=_kind(body["kind"]);id=_id(body.get("id",""));agency=_id(body.get("agency_id",""));unit=_id(body.get("unit_id",""));parent_id=_id(body["parent_id"]) if "parent_id" in body else None
+    if parent_id is not None and (agency or unit):fail()
     try:code=org.code(body["code"]);label=org.clean(body["label"],maximum=80 if kind=="ethnicity" else 140,required=True);abbreviation=org.clean(body.get("abbreviation",""));notes=org.clean(body.get("notes",""),maximum=400)
     except org.Invalid:fail()
     if kind in ("position","ethnicity") and abbreviation:fail()
@@ -156,11 +182,13 @@ def save(actor,body):
     if old:
         if body.get("revision")!=_revision(old):fail("stale")
         # Existing parent retained exactly, even if historical parent is now inactive.
-        if code!=old["code"] or agency!=_present(old,False)["agency_id"] or unit!=_present(old,False)["unit_id"]:fail("immutable")
+        if parent_id is not None:
+            if code!=old["code"] or parent_id!=old["parent_id"]:fail("immutable")
+        elif code!=old["code"] or agency!=_present(old,False)["agency_id"] or unit!=_present(old,False)["unit_id"]:fail("immutable")
         parent=old["parent_id"]
     else:
         if body.get("revision",""):fail()
-        parent=_parent(kind,agency,unit)
+        parent=_parent(kind,agency,unit,parent_id)
     _uniqueness(kind,id,code,label,parent)
     table,cf,lf=_master(kind);values={cf:code,lf:label,"notes":notes}
     if table==org.AGENCY:values.update(abbreviation=abbreviation)
@@ -192,23 +220,23 @@ def set_state(actor,body):
             _uniqueness(kind,id,code,label,row["parent_id"])
             if kind=="agency" and row["parent_id"]:fail("inactive_parent")
             if kind in ("unit","department"):
-                if _parent(kind,item["agency_id"],item["unit_id"])!=row["parent_id"]:fail("inactive_parent")
+                if _parent(kind,parent_id=row["parent_id"])!=row["parent_id"]:fail("inactive_parent")
         elif kind in ("agency","unit") and _descendants(id):fail("active_descendants")
         frappe.db.set_value(_master(kind)[0],id,"active",int(active));item=_present(_row_by_id(kind,id));_audit(actor,"Thay đổi trạng thái danh mục dùng chung",item,["active"])
     else:item=_present(row)
     return {"item":item}
 
-def export(kind,agency_id,unit_id,status,search):
-    if kind=="all" and (agency_id or unit_id):fail()
+def export(kind,agency_id,unit_id,status,search,parent_id=""):
+    if kind=="all" and (agency_id or unit_id or parent_id):fail()
     kinds=KINDS if kind=="all" else (_kind(kind),)
     wb=Workbook();wb.remove(wb.active);total=0
     for k in kinds:
-        q,args=_query(k,agency_id,unit_id,status,search)
+        q,args=_query(k,agency_id,unit_id,status,search,parent_id)
         rows=frappe.db.sql(q+" LIMIT %s",args+(5001,),as_dict=True);total+=len(rows)
         if total>5000:fail("export_limit")
         sh=wb.create_sheet(LABELS[k]);headers=("Mã","Tên danh mục","Cấp cha","Tên viết tắt","Trạng thái","Ghi chú");sh.append(headers);sh.freeze_panes="A2"
         for r in rows:
-            values=(r["code"],r["label"]," / ".join(x for x in (r["grand_label"],r["parent_label"]) if x),r["abbreviation"],"Đang sử dụng" if r["active"] else "Ngừng sử dụng",r["notes"])
+            values=(r["code"],r["label"],org.node_label(r["parent_id"]) if r["parent_id"] else "",r["abbreviation"],"Đang sử dụng" if r["active"] else "Ngừng sử dụng",r["notes"])
             sh.append(values)
             for cell in sh[sh.max_row]:cell.data_type="s" # never formula-execute exported labels
     out=BytesIO();wb.save(out);return out.getvalue()

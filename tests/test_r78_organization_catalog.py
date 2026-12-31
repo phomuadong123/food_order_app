@@ -48,15 +48,17 @@ class CatalogTests(unittest.TestCase):
           "OFF":Row(name="OFF",agency_code="OFF",agency_name="Inactive",catalog_kind="Agency",parent_agency=None,active=0)}
         self.titles={"P":Row(name="P",position_code="P",position_name="Role title",active=1)}
         self.org.frappe.db.get_value.side_effect=lambda table,name,*args,**kw:(self.titles if table==self.org.TITLE else self.rows).get(name)
+        self.org.frappe.db.sql.return_value=list(self.rows.values())
     def path(self,agency="A",unit="U",department="D",position="P"):
         return dict(agency_id=agency,unit_id=unit,department_id=department,position_id=position)
     def test_exact_hierarchy_and_title_no_authority(self):
         current=self.org.assignment(self.path(),lock=True)
         self.assertEqual(current,{"agency_ref":"A","unit_ref":"U","department_ref":"D","job_title_ref":"P","organization":"Agency A","unit":"Unit A","department":"Dept A","position":"Role title"})
         self.assertEqual(self.org.assignment(self.path(unit="",department="DA"))["department_ref"],"DA")
+        self.assertEqual(self.org.assignment(self.path(agency="",unit="U"))["agency_ref"],"A")
         self.assertEqual(self.org.assignment(self.path(agency="",unit="",department=""))["position"],"Role title")
         self.assertTrue(all(c.kwargs["for_update"] for c in self.org.frappe.db.get_value.call_args_list[:7]))
-        for bad in (self.path(agency="B"),self.path(unit="",department="D"),self.path(department="X"),self.path(agency="OFF",unit="",department=""),self.path(position="unknown"),self.path(agency="",unit="U"),dict(self.path(),role="Admin")):
+        for bad in (self.path(agency="B"),self.path(unit="",department="D"),self.path(department="X"),self.path(agency="OFF",unit="",department=""),self.path(position="unknown"),dict(self.path(),role="Admin")):
             with self.subTest(bad=bad),self.assertRaises(self.org.Invalid):self.org.assignment(bad)
     def test_case_insensitive_database_lookup_cannot_accept_noncanonical_ids(self):
         self.org.frappe.db.get_value.side_effect=lambda table,name,*args,**kw:(self.titles if table==self.org.TITLE else self.rows).get(name.upper())
@@ -94,7 +96,7 @@ class CatalogTests(unittest.TestCase):
     def book(self,rows):
         book=Workbook();book.remove(book.active)
         for tab,kind,headers in self.org.SHEETS:
-            ws=book.create_sheet(tab);ws.append(headers)
+            ws=book.create_sheet(tab);ws.append(headers[:1]+headers[2:] if kind=="Unit" else headers)
             for row in rows.get(kind,[]):ws.append(row)
         out=BytesIO();book.save(out);return out.getvalue()
     def test_excel_template_and_non_destructive_plan(self):

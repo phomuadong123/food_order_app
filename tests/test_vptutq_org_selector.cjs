@@ -8,8 +8,8 @@ for(const [entry,main] of [
  ["www/xac-nhan-com-hoi-nghi.html","conference.js"]
 ]){
  const html=app(entry);assert(html.includes("vptutq_org_selector.css?v=1"));
- assert(html.indexOf("vptutq_org_selector.js?v=2")>=0);
- assert(html.indexOf("vptutq_org_selector.js?v=2")<html.indexOf(main));
+ assert(html.indexOf("vptutq_org_selector.js?v=3")>=0);
+ assert(html.indexOf("vptutq_org_selector.js?v=3")<html.indexOf(main));
 }
 const admin=app("public/js/vptutq_events_admin.js"),meal=app("public/js/vptutq_events_meals.js"),conference=app("public/js/conference.js");
 assert(admin.includes('organizer_agency:organizer.values().organizer.id'));
@@ -61,6 +61,13 @@ assert.deepEqual(roster.filter(p=>S.matchesPerson(p,{agency_id:"a",unit_id:"u",d
 assert.deepEqual(roster.filter(p=>S.matchesPerson(p,{agency_id:"a",metadata_status:"legacy"})).map(p=>p.id),["legacy"]);
 assert.deepEqual(roster.filter(p=>S.matchesPerson(p,{agency_id:"a",metadata_status:"missing"})).map(p=>p.id),["legacy"]);
 assert.deepEqual([...selected],["in","out"]); // Filtering never mutates selected IDs.
+const descendant={id:"nested",catalog:{agency_id:"a",unit_id:"child",department_id:"d",position_id:"p"},catalog_unit_ancestors:["u","child"]};
+assert(S.matchesPerson(descendant,{agency_id:"a",unit_id:"u"}));
+assert(!S.matchesPerson(descendant,{agency_id:"b",unit_id:"u"}));
+assert(!S.matchesPerson({...descendant,catalog_unit_ancestors:"u"},{unit_id:"u"}));
+const nested=S.createModel([{key:"parent",label:"Cấp cha"}]);nested.set("parent",{id:"u2",label:"Đơn vị con",path_label:"Cơ quan / Đơn vị / Đơn vị con"});
+assert.equal(nested.values().parent.path_label,"Cơ quan / Đơn vị / Đơn vị con");
+assert.equal(nested.values().parent.label,"Đơn vị con");
 const calls=[],choices=[],pending=[];
 const ui=S.create({initial:original,getOptions(args){calls.push(plain(args));return new Promise(resolve=>pending.push(resolve));},onChange:(v,c)=>choices.push([plain(v),plain(c)])});
 const walk=n=>n instanceof N?[n,...n.children.flatMap(walk)]:[];

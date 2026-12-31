@@ -13,7 +13,7 @@
     function normalized(value){
         if(!value||typeof value!=="object")return {id:"",label:"",legacy:""};
         return {id:typeof value.id==="string"?value.id:"",label:typeof value.label==="string"?value.label:"",
-            legacy:typeof value.legacy==="string"?value.legacy:""};
+            legacy:typeof value.legacy==="string"?value.legacy:"",...(typeof value.path_label==="string"&&value.path_label?{path_label:value.path_label}:{})};
     }
     function copy(values){return Object.fromEntries(Object.entries(values).map(([k,v])=>[k,{...v}]));}
     function createModel(levels=defaults,initial={}){
@@ -56,7 +56,7 @@
         const model=createModel(levels,initial),root=element("div",{class:"vpt-org-grid"}),controls=new Map();
         const filter=mode==="filter",blank=filter?"Tất cả":"Chưa chọn";
         let disabled=false,disposed=false;
-        function textFor(choice,key){return choice.id?choice.label+(initial[key]?.inactive&&initial[key].id===choice.id&&!model.changed().includes(key)?" (Ngừng sử dụng)":""):choice.legacy?"Đã ghi: "+choice.legacy:blank;}
+        function textFor(choice,key){return choice.id?(choice.path_label||choice.label)+(initial[key]?.inactive&&initial[key].id===choice.id&&!model.changed().includes(key)?" (Ngừng sử dụng)":""):choice.legacy?"Đã ghi: "+choice.legacy:blank;}
         function refresh(){
             const values=model.values();
             for(const level of levels){
@@ -97,9 +97,9 @@
                 if(!valid(r))throw new Error("Invalid catalogue response");
                 c.loadedParent=parentId;c.page=r.page;
                 const selected=model.values()[c.level.key],rows=[...r.items];
-                if(selected.id&&!rows.some(x=>x.id===selected.id))rows.unshift({id:selected.id,label:selected.label});
+                if(selected.id&&!rows.some(x=>x.id===selected.id))rows.unshift({id:selected.id,label:selected.label,path_label:selected.path_label});
                 c.rows=new Map(rows.map(row=>[row.id,row]));
-                c.list.replaceChildren(optionRow("",blank),...rows.map(row=>optionRow(row.id,row.label)));
+                c.list.replaceChildren(optionRow("",blank),...rows.map(row=>optionRow(row.id,row.path_label||row.label)));
                 c.list.value=selected.id||"";
                 c.status.textContent=r.items.length?"":"Không có kết quả phù hợp.";
                 const P=window.VPTUTQUI?.pager;
@@ -133,7 +133,7 @@
             let timer=null;
             search.addEventListener("input",()=>{clearTimeout(timer);c.seq++;c.page=1;timer=setTimeout(()=>{if(details.open)void load(c);},200);});
             search.addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();clearTimeout(timer);c.page=1;void load(c);}});
-            list.addEventListener("change",()=>{if(!list.value){selectChoice(c,{});return;}const row=c.rows.get(list.value);if(row)selectChoice(c,{id:row.id,label:row.label});});
+            list.addEventListener("change",()=>{if(!list.value){selectChoice(c,{});return;}const row=c.rows.get(list.value);if(row)selectChoice(c,{id:row.id,label:row.label,path_label:row.path_label});});
             clear.addEventListener("click",()=>selectChoice(c,{}));
             details.addEventListener("keydown",e=>{if(e.key==="Escape"&&details.open){e.preventDefault();details.open=false;summary.focus();}});
             clearResults(c);
@@ -154,7 +154,8 @@
         mount();return Object.freeze({node,params,reset(){status.value="all";mount();},destroy(){selector.destroy();node.remove();}});
     }
     function matchesPerson(p,f){
-        for(const key of ["agency_id","unit_id","department_id","position_id"])if(f[key]&&p.catalog?.[key]!==f[key])return false;
+        for(const key of ["agency_id","department_id","position_id"])if(f[key]&&p.catalog?.[key]!==f[key])return false;
+        if(f.unit_id&&p.catalog?.unit_id!==f.unit_id&&!(Array.isArray(p.catalog_unit_ancestors)&&p.catalog_unit_ancestors.includes(f.unit_id)))return false;
         const values=Object.values(p.catalog_state||{});
         return f.metadata_status==="missing"?values.includes("missing"):f.metadata_status==="legacy"?values.includes("legacy"):true;
     }
