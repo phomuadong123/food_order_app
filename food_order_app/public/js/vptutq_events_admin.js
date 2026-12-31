@@ -116,6 +116,7 @@
         }),true);
         const refresh=button("Làm mới dữ liệu",()=>{pollRemaining=12;load();loadSync();});
         const syncLabels={Queued:"Chờ đồng bộ",Running:"Đang đồng bộ",Completed:"Hoàn tất lượt quét",Partial:"Đã ghi nhận một phần",Held:"Chưa đồng bộ được",Busy:"Đang có lượt đồng bộ khác",Failed:"Đồng bộ chưa hoàn tất"};
+        const syncStatus=v=>v&&v.trigger==="Owner verification"?(v.status==="Completed"?"Đã xác minh người quan tâm":"Xác minh người quan tâm"):(syncLabels[v&&v.status]||"—");
         const syncReasons={provider_off:"OA chưa được cấu hình hoặc bật đồng bộ.",provider_configuration_unavailable:"Cấu hình OA chưa khả dụng.",configuration_changed:"Cấu hình OA đã thay đổi.",provider_account_mismatch:"Chưa xác minh đúng tài khoản OA.",rate_limit:"Đạt giới hạn tốc độ của OA. Có thể đồng bộ lại sau.",provider_quota:"Đạt hạn mức OA.",provider_response_unavailable:"Chưa nhận được phản hồi hợp lệ từ OA.",provider_rejected:"OA từ chối truy vấn.",scan_budget:"Đã đạt giới hạn một lượt. Có thể tiếp tục đồng bộ sau.",provider_window_cap:"Danh sách vượt cửa sổ 10.000 của OA, cần đối soát.",unstable_listing:"Danh sách thay đổi trong khi quét. Có thể đồng bộ lại.",timezone_not_vietnam:"Chưa thiết lập múi giờ Việt Nam.",another_sync_running:"Đang có lượt đồng bộ khác.",actor_no_longer_authorized:"Quyền yêu cầu không còn hiệu lực.",account_scope_changed:"Tài khoản OA thay đổi, cần quản trị đối soát."};
         let seq=0,syncSeq=0,pollRemaining=12,pollTimer=null,syncWasActive=false;
         U.show(el("div",{},title("Danh sách khách mời","",
@@ -133,10 +134,10 @@
                 clear(syncArea);
                 syncArea.append(card("Lịch sử đồng bộ OA",
                     el("p",{class:"ev-subtle"},"Tự động lúc 02:00 mỗi ngày · Chỉ bổ sung người mới"),
-                    latest?el("p",{},badge(syncLabels[latest.status]||"Chưa xác định",latest.status==="Completed"?"ok":""),
-                        latest.reason?el("span",{}," · "+(syncReasons[latest.reason]||"Cần kiểm tra lại kết quả.")):null):empty("Chưa có lịch sử đồng bộ."),
+                    latest?el("p",{},badge(syncStatus(latest),latest.status==="Completed"?"ok":""),
+                        latest.reason&&latest.trigger!=="Owner verification"?el("span",{}," · "+(syncReasons[latest.reason]||"Cần kiểm tra lại kết quả.")):null):empty("Chưa có lịch sử đồng bộ."),
                     rows.length?table("Lịch sử đồng bộ",["Thời điểm yêu cầu","Người thực hiện","Trạng thái","Đã kiểm tra","Thêm liên kết","Chờ liên kết"],rows.map(v=>[
-                        date(v.requested_at),v.trigger==="Nightly"?"Lịch tự động":actorName(v),syncLabels[v.status]||"—",v.seen_count||0,v.added_count||0,v.pending_count||0])):null));
+                        date(v.requested_at),v.trigger==="Nightly"?"Lịch tự động":actorName(v),syncStatus(v),v.seen_count||0,v.added_count||0,v.pending_count||0])):null));
                 if(syncWasActive&&!active)load();
                 syncWasActive=Boolean(active);
                 if(active&&pollRemaining>0){pollRemaining--;pollTimer=setTimeout(()=>{if(U.alive(token))loadSync();},5000);}

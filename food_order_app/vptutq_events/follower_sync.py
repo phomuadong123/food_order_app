@@ -81,12 +81,18 @@ def _business_admin(name):
 def _summary(row):
     ans={"status":row.status,"trigger":row.trigger,"requested_at":str(row.requested_at or ""),"finished_at":str(row.finished_at or ""),
          "reason":row.reason if row.reason in SAFE_CODES else ""}
+    if row.trigger=="Owner verification":
+        from food_order_app import person_names
+        source=frappe.db.get_value("Zalo User Map",row.get("business_actor"),("real_name","full_name"),as_dict=True) if row.get("business_actor") else None
+        ans.update(person_names.actor(source))
+        # Explicit targeted label; never describe one owner proof as whole OA scan.
+        if row.reason=="owner_attested_membership":ans["reason"]="owner_attested_membership"
     ans.update({key:int(row.get(key) or 0) for key in COUNT_KEYS})
     return ans
 
 
 def history():
-    rows=frappe.get_all(RUN,fields=("status","trigger","requested_at","finished_at","reason",*COUNT_KEYS),
+    rows=frappe.get_all(RUN,fields=("status","trigger","requested_at","finished_at","reason","business_actor",*COUNT_KEYS),
                         order_by="creation desc,name desc",limit_page_length=12)
     return [_summary(r) for r in rows]
 

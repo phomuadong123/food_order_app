@@ -40,7 +40,7 @@
    "label": "Nguồn đồng bộ",
    "fieldtype": "Select",
    "read_only": 1,
-   "options": "Business\nSystem Manager\nNightly",
+   "options": "Business\nSystem Manager\nNightly\nOwner verification",
    "reqd": 1,
    "in_list_view": 1
   },

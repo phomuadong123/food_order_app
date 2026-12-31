@@ -1,0 +1,178 @@
+{
+  "doctype": "DocType",
+  "name": "VPTUTQ OA Owner Attestation",
+  "module": "Food Order App",
+  "autoname": "hash",
+  "field_order": [
+    "attestation_sha",
+    "official_certificate_sha",
+    "wire_ledger_sha",
+    "result_sha",
+    "grant_sha",
+    "owner_map",
+    "observation",
+    "sync_run",
+    "membership_proof",
+    "provider_observed_at",
+    "proof_expires_at",
+    "account_scope",
+    "recipient_hash"
+  ],
+  "fields": [
+    {
+      "fieldname": "attestation_sha",
+      "label": "attestation_sha",
+      "fieldtype": "Data",
+      "reqd": 1,
+      "unique": 1,
+      "read_only": 1,
+      "no_copy": 1,
+      "search_index": 0
+    },
+    {
+      "fieldname": "official_certificate_sha",
+      "label": "official_certificate_sha",
+      "fieldtype": "Data",
+      "reqd": 1,
+      "unique": 0,
+      "read_only": 1,
+      "no_copy": 1,
+      "search_index": 0
+    },
+    {
+      "fieldname": "wire_ledger_sha",
+      "label": "wire_ledger_sha",
+      "fieldtype": "Data",
+      "reqd": 1,
+      "unique": 0,
+      "read_only": 1,
+      "no_copy": 1,
+      "search_index": 0
+    },
+    {
+      "fieldname": "result_sha",
+      "label": "result_sha",
+      "fieldtype": "Data",
+      "reqd": 1,
+      "unique": 0,
+      "read_only": 1,
+      "no_copy": 1,
+      "search_index": 0
+    },
+    {
+      "fieldname": "grant_sha",
+      "label": "grant_sha",
+      "fieldtype": "Data",
+      "reqd": 1,
+      "unique": 1,
+      "read_only": 1,
+      "no_copy": 1,
+      "search_index": 0
+    },
+    {
+      "fieldname": "owner_map",
+      "label": "owner_map",
+      "fieldtype": "Link",
+      "options": "Zalo User Map",
+      "reqd": 1,
+      "unique": 0,
+      "read_only": 1,
+      "no_copy": 1,
+      "search_index": 0
+    },
+    {
+      "fieldname": "observation",
+      "label": "observation",
+      "fieldtype": "Link",
+      "options": "VPTUTQ OA Follower",
+      "reqd": 1,
+      "unique": 0,
+      "read_only": 1,
+      "no_copy": 1,
+      "search_index": 0
+    },
+    {
+      "fieldname": "sync_run",
+      "label": "sync_run",
+      "fieldtype": "Link",
+      "options": "VPTUTQ OA Sync Run",
+      "reqd": 1,
+      "unique": 1,
+      "read_only": 1,
+      "no_copy": 1,
+      "search_index": 0
+    },
+    {
+      "fieldname": "membership_proof",
+      "label": "membership_proof",
+      "fieldtype": "Link",
+      "options": "VPTUTQ OA Membership Proof",
+      "reqd": 1,
+      "unique": 1,
+      "read_only": 1,
+      "no_copy": 1,
+      "search_index": 0
+    },
+    {
+      "fieldname": "provider_observed_at",
+      "label": "provider_observed_at",
+      "fieldtype": "Datetime",
+      "reqd": 1,
+      "unique": 0,
+      "read_only": 1,
+      "no_copy": 1,
+      "search_index": 0
+    },
+    {
+      "fieldname": "proof_expires_at",
+      "label": "proof_expires_at",
+      "fieldtype": "Datetime",
+      "reqd": 1,
+      "unique": 0,
+      "read_only": 1,
+      "no_copy": 1,
+      "search_index": 0
+    },
+    {
+      "fieldname": "account_scope",
+      "label": "account_scope",
+      "fieldtype": "Data",
+      "reqd": 1,
+      "unique": 0,
+      "read_only": 1,
+      "no_copy": 1,
+      "search_index": 0
+    },
+    {
+      "fieldname": "recipient_hash",
+      "label": "recipient_hash",
+      "fieldtype": "Data",
+      "reqd": 1,
+      "unique": 0,
+      "read_only": 1,
+      "no_copy": 1,
+      "search_index": 0
+    }
+  ],
+  "permissions": [
+    {
+      "role": "System Manager",
+      "read": 1,
+      "write": 0,
+      "create": 0,
+      "delete": 0,
+      "report": 0,
+      "export": 0,
+      "import": 0,
+      "share": 0,
+      "print": 0,
+      "email": 0,
+      "select": 0
+    }
+  ],
+  "track_changes": 0,
+  "allow_import": 0,
+  "allow_rename": 0,
+  "sort_field": "creation",
+  "sort_order": "DESC"
+}
