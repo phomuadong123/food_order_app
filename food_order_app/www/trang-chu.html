@@ -103,7 +103,7 @@
             {{ nav_card('service', 'Phục vụ cơm hội nghị', 'Theo dõi số suất đã chốt và tiến độ phục vụ.') }}
             <li data-home-card><a class="vpt-home-card" href="/bao-cao-su-kien">{{ card_content('daily_reports', 'Báo cáo', 'Tra cứu và xuất báo cáo cơm hội nghị theo quyền.') }}</a></li>
             {% if dashboard.can_office %}
-              {{ nav_card('agency', 'Danh mục cơ quan, đơn vị', 'Quản lý danh mục phục vụ cơm hội nghị.') }}
+              <li data-home-card><a class="vpt-home-card" href="/danh-muc-dung-chung">{{ card_content('agency', 'Danh mục dùng chung', 'Quản lý cơ quan, đơn vị, phòng ban, chức vụ và dân tộc.') }}</a></li>
             {% endif %}
           </ul>
         </section>

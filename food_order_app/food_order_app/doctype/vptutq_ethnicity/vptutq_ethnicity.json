@@ -1,0 +1,55 @@
+{
+ "doctype": "DocType",
+ "name": "VPTUTQ Ethnicity",
+ "module": "Food Order App",
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "field_order": [
+  "ethnicity_code",
+  "ethnicity_name",
+  "active",
+  "notes"
+ ],
+ "fields": [
+  {
+   "fieldname": "ethnicity_code",
+   "label": "Mã dân tộc",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "unique": 1,
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "ethnicity_name",
+   "label": "Tên dân tộc",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "read_only": 1,
+   "no_copy": 1,
+   "length": 80
+  },
+  {
+   "fieldname": "active",
+   "label": "Hoạt động",
+   "fieldtype": "Check",
+   "default": "1",
+   "read_only": 1
+  },
+  {
+   "fieldname": "notes",
+   "label": "Ghi chú",
+   "fieldtype": "Small Text",
+   "read_only": 1
+  }
+ ],
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1
+  }
+ ],
+ "track_changes": 0,
+ "allow_rename": 0,
+ "index_web_pages_for_search": 0
+}

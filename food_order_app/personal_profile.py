@@ -82,7 +82,7 @@ def _rows(actor, *, lock=False):
                               as_dict=True,for_update=lock)
     if not native:auth._deny()
     overlay=frappe.db.get_value(GUEST_PROFILE,{"zalo_user":actor},("name","position","organization","department","unit",*org.REFS.values()),as_dict=True,for_update=lock)
-    private=frappe.db.get_value(PRIVATE,{"zalo_user":actor},("name",*PRIVATE_FIELDS),as_dict=True,for_update=lock)
+    private=frappe.db.get_value(PRIVATE,{"zalo_user":actor},("name",*PRIVATE_FIELDS,"ethnicity_ref"),as_dict=True,for_update=lock)
     return native,overlay,private
 
 
@@ -93,6 +93,10 @@ def _public(rows):
     for key in PRIVATE_FIELDS:
         value=private.get(key) if private else None
         result[key]=str(value) if key=="date_of_birth" and value else person_names.clean(value)
+    ref=person_names.get(private,"ethnicity_ref") or ""
+    linked=org.ethnicity_record(ref) if ref else {}
+    result["ethnicity_ref"]=ref
+    result["ethnicity_state"]=("catalog" if linked and org._enabled(linked) else "inactive") if ref else ("legacy" if result["ethnicity"] else "missing")
     return result
 
 
@@ -105,13 +109,32 @@ def _put(table, actor, existing, values):
 
 
 def save(principal, payload):
-    if not isinstance(payload,dict) or not payload or not set(payload)<=EDITABLE|{"catalog","catalog_clear"} or ("catalog_clear" in payload and "catalog" not in payload):_invalid()
-    regular={k:v for k,v in payload.items() if k not in ("catalog","catalog_clear")}
+    if not isinstance(payload,dict) or not payload or not set(payload)<=EDITABLE|{"catalog","catalog_clear","ethnicity_ref","ethnicity_clear"} or ("catalog_clear" in payload and "catalog" not in payload):_invalid()
+    if "ethnicity_clear" in payload and ("ethnicity_ref" not in payload or payload["ethnicity_clear"] is not True):_invalid()
+    regular={k:v for k,v in payload.items() if k not in ("catalog","catalog_clear","ethnicity_ref","ethnicity_clear")}
     desired=validate(regular,now_datetime().date()) if regular else {}
     actor=principal.user.name
     rows=_rows(actor,lock=True)
     native,overlay,private=rows
     before=_public(rows)
+    ethnicity_change={}
+    # A stale legacy client may echo the unchanged label; it cannot assign a
+    # new raw demographic label or change an exact linked selection.
+    if "ethnicity" in desired and desired.pop("ethnicity")!=before["ethnicity"]:_invalid()
+    if "ethnicity_ref" in payload:
+        ref=payload["ethnicity_ref"]
+        if type(ref) is not str or not (ref=="" or re.fullmatch(r"[A-Za-z0-9_.-]{1,140}",ref,re.ASCII)):_invalid()
+        if ref=="":
+            if payload.get("ethnicity_clear") is not True:_invalid()
+            if before["ethnicity"] or before["ethnicity_ref"]:ethnicity_change={"ethnicity":None,"ethnicity_ref":None}
+        else:
+            if "ethnicity_clear" in payload:_invalid()
+            org.lock_catalog()
+            row=org.ethnicity_record(ref,lock=True)
+            if not row or not org._enabled(row):_invalid()
+            label=person_names.clean(row.get("ethnicity_name"))
+            if not label or len(label)>80:_invalid()
+            if ref!=before["ethnicity_ref"] or label!=before["ethnicity"]:ethnicity_change={"ethnicity":label,"ethnicity_ref":ref}
     catalogue=None
     if "catalog" in payload:
         try:catalogue=org.assignment(payload["catalog"],lock=True,previous=before,clears=payload.get("catalog_clear",[]))
@@ -130,7 +153,8 @@ def save(principal, payload):
         for k in ("position","department"):
             if (person_names.get(native,MAP_FIELDS[k]) or "")!=catalogue[k]:native_changes[MAP_FIELDS[k]]=catalogue[k]
     sensitive={k:(None if k=="date_of_birth" and not v else v) for k,v in changes.items() if k in PRIVATE_FIELDS}
-    if not changes and not metadata and not native_changes:return before
+    sensitive.update(ethnicity_change)
+    if not changes and not metadata and not native_changes and not ethnicity_change:return before
     if native_changes:frappe.db.set_value(MAP,actor,native_changes)
     if metadata:
         if not overlay:
@@ -141,6 +165,7 @@ def save(principal, payload):
     _put(PRIVATE,actor,private,sensitive)
     changed_fields=set(changes)|{k for k in metadata if k!="updated_by_zalo"}
     if catalogue is not None and native_changes:changed_fields.add("catalog")
+    if ethnicity_change:changed_fields.add("ethnicity")
     write_audit(action="Cập nhật hồ sơ cá nhân",outcome="Succeeded",actor_zalo_user=actor,target_zalo_user=actor,
                 details={"changed_fields":sorted(changed_fields),"_actor":person_names.actor(native)})
     return _public(_rows(actor))

@@ -256,10 +256,9 @@ def catalog(kind,option_kind="organizer",agency_id="",unit_id="",search="",page=
 def _save_catalog(kind, values, name=None):
     _check(kind in CATALOGS, "Danh mục không hợp lệ.")
     table, fields = CATALOGS[kind]
-    if kind=="agency":org.lock_catalog()
+    # All shared master writes use the canonical revision/parent/state boundary.
+    _check(kind!="agency","Vui lòng cập nhật tại Danh mục dùng chung.")
     doc = frappe.get_doc(table, name, for_update=True) if name else frappe.new_doc(table)
-    if kind=="agency" and name:
-        _check((doc.get("catalog_kind") or "Agency")=="Agency" and not doc.get("parent_agency"),"Chỉ sửa cơ quan gốc trong danh mục cũ.")
     for field in fields:
         if field in values and field != "zalo_user":
             value = values[field]

@@ -1,0 +1,14 @@
+/* Scoped Danh muc dung chung: existing professional shell, pager and toast. */
+.vpt-catalog-admin .vpt-catalog-tabs {display:flex;flex-wrap:wrap;gap:8px;margin-block:12px;}
+.vpt-catalog-admin .vpt-catalog-tabs .ev-tab {min-height:44px;white-space:nowrap;overflow-wrap:normal;word-break:normal;}
+.vpt-catalog-admin .vpt-catalog-tabs .ev-tab[aria-selected="true"] {background:#fff1ee;border-color:#e99f98;color:var(--vpt-brand-deep,#a50010);font-weight:650;}
+.vpt-catalog-admin .vpt-catalog-tabs .ev-tab:focus-visible {outline:2px solid var(--vpt-brand-deep,#a50010);outline-offset:2px;}
+.vpt-catalog-admin .ev-table td:last-child .ev-actions {display:flex;flex-wrap:wrap;gap:6px;}
+.vpt-catalog-admin .ev-table td:last-child button {white-space:nowrap;overflow-wrap:normal;}
+.vpt-catalog-admin .ev-table td:first-child {font-variant-numeric:tabular-nums;}
+.vpt-catalog-form .vpt-org-grid {margin-block:12px;}
+@media(max-width:480px) {
+ .vpt-catalog-admin .vpt-catalog-tabs {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;}
+ .vpt-catalog-admin .vpt-catalog-tabs .ev-tab {width:100%;padding-inline:8px;}
+ .vpt-catalog-admin .vpt-catalog-tabs .ev-tab:last-child {grid-column:1/-1;}
+}

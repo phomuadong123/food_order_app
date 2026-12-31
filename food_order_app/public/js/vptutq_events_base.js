@@ -21,12 +21,12 @@
     let dialogBusy = false;
     let modalDirty = null;
     let dialogReturn = null;
-    const gets = new Set(["org_options","org_template","directory", "follower_sync_history", "groups", "group_members", "group_selection",
+    const gets = new Set(["org_options","org_template","org_manage_list","org_manage_export","directory", "follower_sync_history", "groups", "group_members", "group_selection",
         "list_events", "event_detail", "event_edit_data", "event_guests", "event_notices", "event_audit",
         "download_invitation", "meal_agencies", "event_meal_candidates", "event_meals", "event_meal_notices", "event_notice_logs", "event_meal_notice_logs", "event_inbound_logs", "report", "personal_history", "meal_guests", "filter_options"]);
-    const posts = new Set(["org_preview_import","org_apply_import","save_guest_profile", "sync_followers", "save_group", "archive_group", "selection_people",
+    const posts = new Set(["org_preview_import","org_apply_import","org_save_item","org_set_item_state","save_guest_profile", "sync_followers", "save_group", "archive_group", "selection_people",
         "create_event", "update_event", "update_basic", "respond", "create_meals", "update_meal_basic", "retry_notice", "export_report"]);
-    const mutations = new Set(["org_apply_import","save_guest_profile","sync_followers","save_group","archive_group","create_event","update_event","update_basic","respond","create_meals","update_meal_basic","retry_notice"]);
+    const mutations = new Set(["org_apply_import","org_save_item","org_set_item_state","save_guest_profile","sync_followers","save_group","archive_group","create_event","update_event","update_basic","respond","create_meals","update_meal_basic","retry_notice"]);
     const reportMethods = new Set(["report", "export_report", "personal_history", "meal_guests", "filter_options"]);
     const own = Object.prototype.hasOwnProperty;
     class RequestError extends Error {
@@ -82,6 +82,7 @@
         }
     }
     const safeMessages = new Set([
+        "Danh mục đã thay đổi. Vui lòng tải lại.", "Mã danh mục đã tồn tại.", "Tên danh mục đã tồn tại trong cùng phạm vi.", "Cần ngừng sử dụng đơn vị hoặc phòng ban trực thuộc trước.", "Cơ quan hoặc đơn vị cha không hợp lệ hoặc đã ngừng sử dụng.", "Không được thay đổi mã, loại hoặc cấp cha của danh mục đã tạo.", "Thông tin danh mục không hợp lệ.", "Danh mục quá lớn. Vui lòng lọc trước khi xuất Excel.", "Vui lòng cập nhật tại Danh mục dùng chung.",
         "Thông tin bắt buộc hoặc vượt độ dài.", "Thời gian kết thúc phải sau thời gian bắt đầu.",
         "Chọn thêm đối tượng.", "Một hoặc nhiều khách mời không còn trong danh sách OA. Vui lòng cập nhật lựa chọn.",
         "Nhóm đã thay đổi. Vui lòng tải lại.", "Sự kiện đã thay đổi. Vui lòng tải lại.", "Bữa cơm đã thay đổi. Vui lòng tải lại.",
@@ -101,7 +102,7 @@
         return "";
     }
     function url(method) {
-        const org={org_options:"options",org_template:"template",org_preview_import:"preview_import",org_apply_import:"apply_import"};
+        const org={org_options:"options",org_template:"template",org_preview_import:"preview_import",org_apply_import:"apply_import",org_manage_list:"manage_list",org_manage_export:"manage_export",org_save_item:"save_item",org_set_item_state:"set_item_state"};
         if(Object.hasOwn(org,method))return "/api/method/food_order_app.organization_catalog."+org[method];
         return "/api/method/food_order_app.vptutq_events." + (method==="event_inbound_logs"?"inbound_polling.":reportMethods.has(method)?"reporting.":"api.") + method;
     }

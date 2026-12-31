@@ -18,6 +18,7 @@ from food_order_app.pagination import query_page
 
 AGENCY = "Conference Agency"
 TITLE = "VPTUTQ Job Title"
+ETHNICITY = "VPTUTQ Ethnicity"
 PROFILE = "VPTUTQ Guest Profile"
 MAP = "Zalo User Map"
 REFS = {"agency_id":"agency_ref", "unit_id":"unit_ref", "department_id":"department_ref", "position_id":"job_title_ref"}
@@ -33,6 +34,7 @@ SHEETS = (
     ("Đơn vị", "Unit", ("Mã cơ quan", "Mã đơn vị", "Tên đơn vị", "Tên viết tắt", "Ghi chú")),
     ("Phòng ban", "Department", ("Mã cơ quan", "Mã đơn vị (nếu có)", "Mã phòng ban", "Tên phòng ban", "Tên viết tắt", "Ghi chú")),
     ("Chức vụ", "Position", ("Mã chức vụ", "Tên chức vụ", "Ghi chú")),
+    ("Dân tộc", "Ethnicity", ("Mã dân tộc", "Tên dân tộc", "Ghi chú")),
 )
 
 class Invalid(ValueError):
@@ -63,7 +65,7 @@ def code(value, *, optional=False):
     return value
 
 def key(value):
-    return unicodedata.normalize("NFC",value).casefold()
+    return " ".join(unicodedata.normalize("NFC",value if isinstance(value,str) else "").split()).casefold()
 
 def _digest(value):
     return sha256(json.dumps(value,ensure_ascii=False,sort_keys=True,separators=(",",":")).encode("utf8")).hexdigest()
@@ -137,16 +139,29 @@ def assignment(payload, *, lock=False, previous=None, clears=()):
         except d.Invalid:raise Invalid("invalid_profile_catalogue") from None
     a,u,p,t=(refs[k] for k in REFS)
     if u or p:need(bool(a),"invalid_hierarchy")
-    rows={}
+    rows={};old=(previous or {}).get("catalog") or {};hier=("agency_id","unit_id","department_id")
+    same_hierarchy=bool(previous) and all(refs[k]==(old.get(k) or "") for k in hier)
+    # Preserve an existing exact inactive/invalid historical path only when
+    # the authenticated server-side preimage is unchanged. Never assign it
+    # to another person or use it as a new parent for a changed path.
+    retained=set()
     for k,expected in (("agency_id","Agency"),("unit_id","Unit"),("department_id","Department")):
         if refs[k]:
-            n=valid_node(refs[k],lock=lock);need(_kind(n)==expected,"invalid_hierarchy");rows[k]=n
-    if u:need(rows["unit_id"].get("parent_agency")==a,"invalid_hierarchy")
-    if p:need(rows["department_id"].get("parent_agency")== (u or a),"invalid_hierarchy")
+            if same_hierarchy:
+                try:n=valid_node(refs[k],lock=lock);need(_kind(n)==expected,"invalid_hierarchy")
+                except Invalid:retained.add(k);continue
+            else:n=valid_node(refs[k],lock=lock);need(_kind(n)==expected,"invalid_hierarchy")
+            rows[k]=n
+    if not same_hierarchy:
+        if u:need(rows["unit_id"].get("parent_agency")==a,"invalid_hierarchy")
+        if p:need(rows["department_id"].get("parent_agency")== (u or a),"invalid_hierarchy")
     if t:
-        title=_title(t,lock=lock);need(title and _enabled(title),"inactive_or_unknown_catalogue");rows["position_id"]=title
+        title=_title(t,lock=lock)
+        if title and _enabled(title):rows["position_id"]=title
+        elif previous and t==(old.get("position_id") or ""):retained.add("position_id")
+        else:raise Invalid("inactive_or_unknown_catalogue")
     out={db:(refs[k] or None) for k,db in REFS.items()}
-    out.update({LABELS[k]:(rows[k].get("position_name" if k=="position_id" else "agency_name") or "") if k in rows else "" for k in REFS})
+    out.update({LABELS[k]:((previous or {}).get(LABELS[k]) or "") if k in retained else ((rows[k].get("position_name" if k=="position_id" else "agency_name") or "") if k in rows else "") for k in REFS})
     need(isinstance(clears,(tuple,list)) and all(isinstance(k,str) and k in REFS and not refs[k] for k in clears) and len(set(clears))==len(clears),"invalid_profile_catalogue")
     if previous:
         old=previous.get("catalog") or {}
@@ -220,7 +235,7 @@ def append_filters(f, *, alias, native=False, current=False):
     return (" AND "+" AND ".join(terms) if terms else ""),params
 
 def _options_path(kind, agency_id, unit_id):
-    if kind in ("agency","position","organizer"):
+    if kind in ("agency","position","ethnicity","organizer"):
         need(not agency_id and not unit_id,"invalid_hierarchy")
         return ""
     agency=valid_node(agency_id);need(_kind(agency)=="Agency","invalid_hierarchy")
@@ -236,12 +251,16 @@ def options(kind="agency",agency_id="",unit_id="",search="",page=1,page_size=25)
     return _options(kind,agency_id,unit_id,search,page,page_size)
 
 def _options(kind,agency_id,unit_id,search,page,page_size):
-    if kind not in ("agency","unit","department","position","organizer"):fail()
+    if kind not in ("agency","unit","department","position","ethnicity","organizer"):fail()
     try:
         page,size,_=d.pagination(page,page_size);needle=d.like_term(search)
         parent=_options_path(kind,agency_id,unit_id)
     except (Invalid,d.Invalid):fail("Bộ lọc danh mục không hợp lệ.")
-    if kind=="position":
+    if kind=="ethnicity":
+        q="""SELECT name AS id,ethnicity_code AS code,ethnicity_name AS label,'' AS parent_id,'Ethnicity' AS kind
+            FROM `tabVPTUTQ Ethnicity` WHERE active=1 AND (ethnicity_name LIKE %s ESCAPE '!' OR ethnicity_code LIKE %s ESCAPE '!') ORDER BY ethnicity_name,name"""
+        params=(needle,needle)
+    elif kind=="position":
         q="""SELECT name AS id,position_code AS code,position_name AS label,'' AS parent_id,'Position' AS kind
             FROM `tabVPTUTQ Job Title` WHERE active=1 AND (position_name LIKE %s ESCAPE '!' OR position_code LIKE %s ESCAPE '!') ORDER BY position_name,name"""
         params=(needle,needle)
@@ -286,15 +305,15 @@ def _xlsx_bytes():
             sheet.column_dimensions[col.column_letter].width=26
         # Header comments explain the format without adding imported example rows.
         comment=__import__("openpyxl.comments",fromlist=["Comment"]).Comment
-        cap="Tối đa 1.000 dòng dữ liệu cho cả bốn bảng mỗi tệp. Có thể nhập nhiều tệp lần lượt. Mã cơ quan, đơn vị và phòng ban dùng duy nhất trong một danh mục; mã chức vụ có danh mục riêng."
-        samples={"Agency":{1:"Ví dụ mã cơ quan: CQ001."},"Unit":{1:"Mã cơ quan cha ví dụ CQ001 (đã có hoặc trong bảng Cơ quan).",2:"Ví dụ mã đơn vị: DV001."},"Department":{1:"Mã cơ quan cha ví dụ CQ001.",2:"Mã đơn vị cha ví dụ DV001; để trống nếu phòng ban trực thuộc cơ quan.",3:"Ví dụ mã phòng ban: PB001."},"Position":{1:"Ví dụ mã chức vụ: CV001."}}
+        cap="Tối đa 1.000 dòng dữ liệu cho cả năm bảng mỗi tệp. Có thể nhập nhiều tệp lần lượt. Mã cơ quan, đơn vị và phòng ban dùng duy nhất trong một danh mục; mã chức vụ có danh mục riêng."
+        samples={"Agency":{1:"Ví dụ mã cơ quan: CQ001."},"Unit":{1:"Mã cơ quan cha ví dụ CQ001 (đã có hoặc trong bảng Cơ quan).",2:"Ví dụ mã đơn vị: DV001."},"Department":{1:"Mã cơ quan cha ví dụ CQ001.",2:"Mã đơn vị cha ví dụ DV001; để trống nếu phòng ban trực thuộc cơ quan.",3:"Ví dụ mã phòng ban: PB001."},"Position":{1:"Ví dụ mã chức vụ: CV001."},"Ethnicity":{1:"Mã dân tộc là văn bản, giữ số 0 đầu nếu có."}}
         for index,note in samples[kind].items():sheet.cell(1,index).comment=comment(note+" "+cap,"Hướng dẫn")
     output=BytesIO();book.save(output);return output.getvalue()
 
 @frappe.whitelist(allow_guest=True, methods=["GET"])
 def template():
     _actor(admin=True,route="template")
-    frappe.response.update(filename="VPTUTQ_mau_danh_muc_co_quan_don_vi_phong_ban_chuc_vu.xlsx",filecontent=_xlsx_bytes(),type="download")
+    frappe.response.update(filename="VPTUTQ_mau_danh_muc_dung_chung.xlsx",filecontent=_xlsx_bytes(),type="download")
 
 def parse_workbook(raw):
     need(isinstance(raw,bytes) and 0<len(raw)<=MAX_FILE,"file_size")
@@ -309,8 +328,8 @@ def parse_workbook(raw):
         raise Invalid("invalid_excel") from None
     results=[]
     try:
-        need(book.sheetnames==[s[0] for s in SHEETS],"invalid_sheets")
-        for tab,kind,headers in SHEETS:
+        need(book.sheetnames in ([s[0] for s in SHEETS],[s[0] for s in SHEETS[:-1]]),"invalid_sheets")
+        for tab,kind,headers in SHEETS[:len(book.sheetnames)]:
             sheet=book[tab]
             need(sheet.max_column is None or sheet.max_column<=len(headers),"unexpected_column")
             need(sheet.max_row is None or sheet.max_row<=MAX_ROWS+1,"row_limit")
@@ -329,7 +348,7 @@ def parse_workbook(raw):
                     elif kind=="Unit":a,c,n,ab,notes=values;u=""
                     elif kind=="Department":a,u,c,n,ab,notes=values
                     else:c,n,notes=values;a=u=ab=""
-                    out.update(code=code(c),label=clean(n,required=True),agency_code=code(a,optional=kind in ("Agency","Position")),unit_code=code(u,optional=True),abbreviation=clean(ab),notes=clean(notes,maximum=400))
+                    out.update(code=code(c),label=clean(n,maximum=80 if kind=="Ethnicity" else 140,required=True),agency_code=code(a,optional=kind in ("Agency","Position","Ethnicity")),unit_code=code(u,optional=True),abbreviation=clean(ab),notes=clean(notes,maximum=400))
                 except Invalid as exc:out["reason"]=str(exc)
                 results.append(out)
     except (OSError,BadZipFile,ValueError,KeyError,ParseError,InvalidFileException,UnicodeError,TypeError,RuntimeError) as exc:
@@ -343,7 +362,8 @@ def _catalog_snapshot(*, lock=False):
     tail=" FOR UPDATE" if lock else ""
     nodes=frappe.db.sql("SELECT name,agency_code,agency_name,abbreviation,active,notes,catalog_kind,parent_agency FROM `tabConference Agency` ORDER BY name LIMIT %s"+tail,(MAX_CATALOG+1,),as_dict=True)
     titles=frappe.db.sql("SELECT name,position_code,position_name,active,notes FROM `tabVPTUTQ Job Title` ORDER BY name LIMIT %s"+tail,(MAX_CATALOG+1,),as_dict=True)
-    if len(nodes)>MAX_CATALOG or len(titles)>MAX_CATALOG:fail("Danh mục vượt giới hạn đối soát.")
+    ethnicities=frappe.db.sql("SELECT name,ethnicity_code,ethnicity_name,active,notes FROM `tabVPTUTQ Ethnicity` ORDER BY name LIMIT %s"+tail,(MAX_CATALOG+1,),as_dict=True)
+    if len(nodes)>MAX_CATALOG or len(titles)>MAX_CATALOG or len(ethnicities)>MAX_CATALOG:fail("Danh mục vượt giới hạn đối soát.")
     # Parent names resolve only exact existing links. No legacy text guessing.
     byid={n["name"]:n for n in nodes}
     existing=[]
@@ -353,12 +373,13 @@ def _catalog_snapshot(*, lock=False):
         u=parent if kind=="Department" and parent and _kind(parent)=="Unit" else None
         existing.append({"kind":kind,"code":n["agency_code"],"label":n["agency_name"],"active":bool(n.get("active")),"agency_code":a["agency_code"] if a else "","unit_code":u["agency_code"] if u else "","abbreviation":n.get("abbreviation") or "","notes":n.get("notes") or "","native_id":n["name"],"parent_native_id":n.get("parent_agency") or ""})
     for t in titles:existing.append({"kind":"Position","code":t["position_code"],"label":t["position_name"],"active":bool(t.get("active")),"agency_code":"","unit_code":"","abbreviation":"","notes":t.get("notes") or "","native_id":t["name"],"parent_native_id":""})
+    for e in ethnicities:existing.append({"kind":"Ethnicity","code":e["ethnicity_code"],"label":e["ethnicity_name"],"active":bool(e.get("active")),"agency_code":"","unit_code":"","abbreviation":"","notes":e.get("notes") or "","native_id":e["name"],"parent_native_id":""})
     return existing
 
 def plan(rows, existing):
     """Pure exact-code reconciliation with ordered hierarchy, no destructive upserts."""
     comparison=("kind","code","label","agency_code","unit_code","abbreviation","notes")
-    def space(row):return "position" if row["kind"]=="Position" else "agency"
+    def space(row):return row["kind"].lower() if row["kind"] in ("Position","Ethnicity") else "agency"
     def idx(row):return (space(row),key(row["code"]))
     bycode={}; bylabel={}; ambiguous=set()
     def lkey(row):return (space(row),row["kind"],key(row.get("agency_code") or ""),key(row.get("unit_code") or ""),key(row["label"]))
@@ -376,12 +397,14 @@ def plan(rows, existing):
             elif current in seen:
                 status,reason=("Duplicate","identical_duplicate") if all(item[k]==seen[current][k] for k in comparison) else ("Conflict","duplicate_code_conflict")
             elif item["kind"] in ("Unit","Department"):
-                parent=bycode.get(("agency",key(item["agency_code"])))
-                if not parent or parent.get("code")!=item["agency_code"] or parent.get("kind")!="Agency" or not parent.get("active"):
+                parent_key=("agency",key(item["agency_code"]))
+                parent=bycode.get(parent_key)
+                if parent_key in ambiguous or not parent or parent.get("code")!=item["agency_code"] or parent.get("kind")!="Agency" or not parent.get("active"):
                     status,reason="Invalid","unknown_or_inactive_agency"
                 elif item["kind"]=="Department" and item["unit_code"]:
-                    u=bycode.get(("agency",key(item["unit_code"])))
-                    if not u or u.get("code")!=item["unit_code"] or u.get("kind")!="Unit" or u.get("agency_code")!=item["agency_code"] or not u.get("active"):
+                    unit_key=("agency",key(item["unit_code"]))
+                    u=bycode.get(unit_key)
+                    if unit_key in ambiguous or not u or u.get("code")!=item["unit_code"] or u.get("kind")!="Unit" or u.get("agency_code")!=item["agency_code"] or not u.get("active"):
                         status,reason="Invalid","invalid_department_parent"
             if not status:
                 if prev:
@@ -432,10 +455,12 @@ def apply_import():
     lock_catalog();existing=_catalog_snapshot(lock=True)
     result=_preview(actor,raw,rows,existing)
     if result["preview_digest"]!=digest or not result["valid"]:fail("Danh mục đã thay đổi hoặc có lỗi. Vui lòng xem lại trước khi nhập.")
-    lookup={x["code"]:x["native_id"] for x in existing if x["kind"]!="Position"}
+    lookup={x["code"]:x["native_id"] for x in existing if x["kind"] not in ("Position","Ethnicity")}
     for item in result["new"]:
         if item["kind"]=="Position":
             frappe.get_doc(dict(doctype=TITLE,position_code=item["code"],position_name=item["label"],notes=item["notes"],active=1)).insert(ignore_permissions=True)
+        elif item["kind"]=="Ethnicity":
+            frappe.get_doc(dict(doctype=ETHNICITY,ethnicity_code=item["code"],ethnicity_name=item["label"],notes=item["notes"],active=1)).insert(ignore_permissions=True)
         else:
             parent=lookup.get(item["unit_code"] or item["agency_code"]) if item["kind"]!="Agency" else None
             if item["kind"]!="Agency" and not parent:fail()
@@ -451,13 +476,21 @@ def current_profile_bits(native,overlay):
     row=row_dict(overlay)
     if not overlay:
         row.update(position=person_names.get(native,"official_name") or "",department=person_names.get(native,"department") or "")
+    inactive=set()
     for k,db in REFS.items():
         ref=row.get(db)
         if ref:
             current=_title(ref) if k=="position_id" else _node(ref)
             label=current.get("position_name" if k=="position_id" else "agency_name")
             if label:row[LABELS[k]]=label
-    return public_bits(row)
+            if k=="position_id":
+                if not current or not _enabled(current):inactive.add(k)
+            else:
+                try:valid_node(ref)
+                except Invalid:inactive.add(k)
+    bits=public_bits(row)
+    for k in inactive:bits["catalog_state"][k]="inactive"
+    return bits
 
 
 def node_label(name):
@@ -472,3 +505,33 @@ def node_label(name):
             grand=_node(parent.get("parent_agency"))
             if grand and grand.get("agency_name"):label=grand["agency_name"]+" / "+label
     return label
+
+
+def ethnicity_record(name, *, lock=False):
+    if not name:return {}
+    row=frappe.db.get_value(ETHNICITY,name,("name","ethnicity_code","ethnicity_name","active"),as_dict=True,for_update=lock)
+    return row_dict(row) if row and row.get("name")==name else {}
+
+@frappe.whitelist(allow_guest=True, methods=["GET"])
+def manage_list(kind="agency",agency_id="",unit_id="",status="all",search="",page=1,page_size=25):
+    from food_order_app import organization_master as m
+    _actor(admin=True,route="manage_list",fields=("kind","agency_id","unit_id","status","search","page","page_size"))
+    return m.list_items(kind,agency_id,unit_id,status,search,page,page_size)
+
+@frappe.whitelist(allow_guest=True, methods=["POST"])
+def save_item():
+    from food_order_app import organization_master as m
+    actor,body=m.post_request("save_item")
+    return m.save(actor,body)
+
+@frappe.whitelist(allow_guest=True, methods=["POST"])
+def set_item_state():
+    from food_order_app import organization_master as m
+    actor,body=m.post_request("set_item_state")
+    return m.set_state(actor,body)
+
+@frappe.whitelist(allow_guest=True, methods=["GET"])
+def manage_export(kind="agency",agency_id="",unit_id="",status="all",search=""):
+    from food_order_app import organization_master as m
+    _actor(admin=True,route="manage_export",fields=("kind","agency_id","unit_id","status","search"))
+    frappe.response.update(filename="VPTUTQ_danh_muc_dung_chung.xlsx",filecontent=m.export(kind,agency_id,unit_id,status,search),type="download")

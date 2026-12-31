@@ -5,12 +5,12 @@
     const status=document.getElementById("vpt-profile-status");
     if(!form||!privatePage||!status)return;
     const save=form.querySelector('button[type="submit"]');
-    const editable=["real_name","phone","email","ethnicity","gender","date_of_birth"];
-    const expected=[...editable,"zalo_name","display_name","name_source","organization","unit","department","position"];
+    const editable=["real_name","phone","email","gender","date_of_birth"];
+    const expected=[...editable,"zalo_name","display_name","name_source","organization","unit","department","position","ethnicity","ethnicity_ref","ethnicity_state"];
     const fields=Object.fromEntries([...editable,"zalo_name"].map(name=>[name,form.elements.namedItem(name)]));
     const errors={real_name:"vpt-profile-name-error",phone:"vpt-profile-phone-error",email:"vpt-profile-email-error",date_of_birth:"vpt-profile-date-error"};
-    let busy=false,loaded=false,baseline={},orgSelector=null;
-    const orgArea=document.getElementById("vpt-profile-org");
+    let busy=false,loaded=false,baseline={},orgSelector=null,ethnicitySelector=null;
+    const orgArea=document.getElementById("vpt-profile-org"),ethnicityArea=document.getElementById("vpt-profile-ethnicity");
     const dateParts=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Ho_Chi_Minh",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date());
     const part=k=>dateParts.find(v=>v.type===k)?.value||"";
     fields.date_of_birth.max=[part("year"),part("month"),part("day")].join("-");
@@ -45,26 +45,34 @@
             errorOn("date_of_birth","Ngày sinh từ 01/01/1900 đến hôm nay.");
         if(window.VPTUTQUI?.validRealName?.(values.real_name)===false)
             errorOn("real_name","Nhập họ tên thực tế, không dùng chữ số hoặc ký tự không hợp lệ.");
-        for(const name of ["ethnicity"])
-            if(/\p{C}/u.test(values[name]))errorOn(name,"Vui lòng kiểm tra ký tự trong thông tin này.");
         return form.reportValidity();
     }
     function checkPayload(data){
-        return data&&typeof data==="object"&&!Array.isArray(data)&&expected.every(k=>Object.hasOwn(data,k)&&(typeof data[k]==="string"||data[k]===null))&&data.catalog&&["agency_id","unit_id","department_id","position_id"].every(k=>typeof data.catalog[k]==="string");
+        return data&&typeof data==="object"&&!Array.isArray(data)&&expected.every(k=>Object.hasOwn(data,k)&&(typeof data[k]==="string"||data[k]===null))&&["catalog","legacy","missing","inactive"].includes(data.ethnicity_state)&&data.catalog&&["agency_id","unit_id","department_id","position_id"].every(k=>typeof data.catalog[k]==="string");
     }
     function populate(data){
         if(!checkPayload(data))throw new Error("unavailable");
         for(const name of [...editable,"zalo_name"])fields[name].value=data[name]||"";
-        if(!orgArea||!window.VPTUTQOrgSelector)throw new Error("catalogue unavailable");
+        if(!orgArea||!ethnicityArea||!window.VPTUTQOrgSelector)throw new Error("catalogue unavailable");
         orgSelector?.destroy();
         orgSelector=window.VPTUTQOrgSelector.create({initial:window.VPTUTQOrgSelector.fromPerson(data),getOptions:orgOptions});
         orgArea.replaceChildren(orgSelector.node);orgSelector.setDisabled(busy);
+        ethnicitySelector?.destroy();
+        const ethnicityRef=data.ethnicity_ref||"",ethnicityLabel=data.ethnicity||"";
+        ethnicitySelector=window.VPTUTQOrgSelector.create({levels:[{key:"ethnicity",label:"Dân tộc"}],
+            initial:{ethnicity:{id:ethnicityRef,label:ethnicityRef?ethnicityLabel:"",legacy:ethnicityRef?"":ethnicityLabel}},getOptions:orgOptions});
+        ethnicityArea.replaceChildren(ethnicitySelector.node);
+        if(data.ethnicity_state==="inactive"){
+            const note=document.createElement("small");note.className="vpt-org-legacy";
+            note.textContent="Danh mục này đã ngừng sử dụng; giữ nguyên nếu bạn không thay đổi.";ethnicityArea.append(note);
+        }
+        ethnicitySelector.setDisabled(busy);
         baseline=inputValues();loaded=true;form.hidden=false;
         const greeting=document.getElementById("vpt-person");
         const greetingName=(data.real_name||"").trim()||(data.zalo_name||"").trim()||"Chưa có họ tên";
         if(greeting)greeting.textContent="Xin chào, "+greetingName;
     }
-    function setBusy(value){busy=value;save.disabled=value;for(const name of editable)fields[name].disabled=value;orgSelector?.setDisabled(value);}
+    function setBusy(value){busy=value;save.disabled=value;for(const name of editable)fields[name].disabled=value;orgSelector?.setDisabled(value);ethnicitySelector?.setDisabled(value);}
     async function orgOptions(params){const r=await fetch("/api/method/food_order_app.organization_catalog.options?"+new URLSearchParams(params),{credentials:"same-origin",cache:"no-store",redirect:"error",headers:{Accept:"application/json"}});if(!r.ok)throw new Error("catalogue unavailable");return (await r.json()).message;}
     async function request(method,payload){
         const base="/api/method/food_order_app.dashboard.";
@@ -88,6 +96,10 @@
             const selected=orgSelector.values();Object.assign(payload,window.VPTUTQOrgSelector.catalogPayload(orgSelector));
             for(const [key,field] of [["agency","organization"],["department","department"],["position","position"]])
                 if(orgSelector.changed().includes(key))payload[field]=selected[key].id?selected[key].label:"";
+        }
+        if(ethnicitySelector?.changed().includes("ethnicity")){
+            payload.ethnicity_ref=ethnicitySelector.values().ethnicity.id||"";
+            if(!payload.ethnicity_ref)payload.ethnicity_clear=true;
         }
         if(!Object.keys(payload).length){window.VPTUTQUI?.toast("Không có thay đổi.");return;}
         setBusy(true);showStatus("Đang lưu…");

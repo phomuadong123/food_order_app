@@ -10,7 +10,8 @@
   "email",
   "ethnicity",
   "gender",
-  "date_of_birth"
+  "date_of_birth",
+  "ethnicity_ref"
  ],
  "fields": [
   {
@@ -52,6 +53,14 @@
    "fieldname": "date_of_birth",
    "label": "Ngày sinh",
    "fieldtype": "Date",
+   "no_copy": 1
+  },
+  {
+   "fieldname": "ethnicity_ref",
+   "fieldtype": "Link",
+   "label": "Dân tộc (danh mục)",
+   "options": "VPTUTQ Ethnicity",
+   "read_only": 1,
    "no_copy": 1
   }
  ],

@@ -166,13 +166,28 @@ class ProfileTests(unittest.TestCase):
         for bad in ("=Tên", "123", "<Người A>"):
             with self.assertRaises(Denied):self.validate({"real_name":bad})
 
+    def test_r81_ethnicity_selection_clear_no_raw_or_inactive(self):
+        self.q["org"].lock_catalog=lambda:None
+        self.q["org"].ethnicity_record=lambda ref,**kw:{"name":ref,"ethnicity_name":"Kinh","active":int(ref=="eth-01")} if ref in ("eth-01","eth-off") else {}
+        with self.assertRaises(Denied):self.q["save"](self.principal,{"ethnicity":"Tự nhập"})
+        with self.assertRaises(Denied):self.q["save"](self.principal,{"ethnicity_ref":"eth-off"})
+        result=self.q["save"](self.principal,{"ethnicity_ref":"eth-01"})
+        self.assertEqual((result["ethnicity"],result["ethnicity_ref"],result["ethnicity_state"]),("Kinh","eth-01","catalog"))
+        with self.assertRaises(Denied):self.q["save"](self.principal,{"ethnicity_ref":""})
+        result=self.q["save"](self.principal,{"ethnicity_ref":"","ethnicity_clear":True})
+        self.assertEqual((result["ethnicity"],result["ethnicity_ref"],result["ethnicity_state"]),("","","missing"))
+
     def test_own_write_no_privilege_no_private_log(self):
         other=dict(self.db.data["Zalo User Map"]["b"])
         authority={k:self.principal.user[k] for k in ("roles","is_active","oa_follower","zalo_id")}
         values={"real_name":"Họ và tên A","position":"Chức vụ","department":"Đơn vị A","organization":"Cơ quan A",
                 "phone":"0912345678","email":"private@example.invalid","ethnicity":"Kinh","gender":"Nam","date_of_birth":"2001-01-01"}
-        result=self.q["save"](self.principal,values)
+        self.q["org"].lock_catalog=lambda:None
+        self.q["org"].ethnicity_record=lambda ref,**kw:{"name":ref,"ethnicity_name":"Kinh","active":1} if ref=="eth-01" else {}
+        selected={k:v for k,v in values.items() if k!="ethnicity"}|{"ethnicity_ref":"eth-01"}
+        result=self.q["save"](self.principal,selected)
         for k,v in values.items():self.assertEqual(result[k],v)
+        self.assertEqual((result["ethnicity_ref"],result["ethnicity_state"]),("eth-01","catalog"))
         self.assertEqual(result["name_source"],"real")
         self.assertEqual(other,self.db.data["Zalo User Map"]["b"])
         self.assertEqual(authority,{k:self.principal.user[k] for k in authority})

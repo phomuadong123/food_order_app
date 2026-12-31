@@ -8,8 +8,8 @@ for(const [entry,main] of [
  ["www/xac-nhan-com-hoi-nghi.html","conference.js"]
 ]){
  const html=app(entry);assert(html.includes("vptutq_org_selector.css?v=1"));
- assert(html.indexOf("vptutq_org_selector.js?v=1")>=0);
- assert(html.indexOf("vptutq_org_selector.js?v=1")<html.indexOf(main));
+ assert(html.indexOf("vptutq_org_selector.js?v=2")>=0);
+ assert(html.indexOf("vptutq_org_selector.js?v=2")<html.indexOf(main));
 }
 const admin=app("public/js/vptutq_events_admin.js"),meal=app("public/js/vptutq_events_meals.js"),conference=app("public/js/conference.js");
 assert(admin.includes('organizer_agency:organizer.values().organizer.id'));
@@ -36,6 +36,11 @@ const doc={createElement:t=>new N(t)},window={};
 vm.runInNewContext(source,{window,document:doc,Object,Set,Map,Number,String,Array,setTimeout,clearTimeout});
 const S=window.VPTUTQOrgSelector,plain=x=>JSON.parse(JSON.stringify(x));
 const original=S.fromPerson({catalog:{agency_id:"a",unit_id:"",department_id:"",position_id:""},organization:"Cơ quan A",unit:"Đơn vị cũ",department:"Phòng cũ",position:"Chức vụ cũ"});
+const frozen=S.fromPerson({catalog:{agency_id:"a"},catalog_state:{agency_id:"inactive"},organization:"Cơ quan cũ"});
+assert.equal(frozen.agency.inactive,true);assert.equal(S.metadata({organization:"Cơ quan cũ",catalog_state:{agency_id:"inactive"}},"agency"),"Cơ quan cũ (Ngừng sử dụng)");
+const inactiveUI=S.create({initial:frozen,getOptions:async()=>({items:[],page:1,total_pages:1})});
+assert.equal(inactiveUI.node.children[0].children[1].children[0].children[0].textContent,"Cơ quan cũ (Ngừng sử dụng)");
+assert.equal(inactiveUI.values().agency.id,"a");assert.deepEqual(plain(S.catalogPayload(inactiveUI)),{});inactiveUI.destroy();
 const m=S.createModel(undefined,original);
 assert.equal(m.values().unit.legacy,"Đơn vị cũ");assert.equal(m.values().department.legacy,"Phòng cũ");assert.equal(m.changed().length,0);
 assert.equal(m.available("department"),true);assert.equal(m.parentLevel("department"),"agency");

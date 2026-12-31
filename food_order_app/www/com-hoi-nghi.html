@@ -11,7 +11,7 @@
   <nav class="vpt-tabs" aria-label="Nghiệp vụ">
     {% if kitchen %}<button data-tab="conferences">Quản lý cơm hội nghị</button>{% endif %}
     {% if office %}
-    <button data-tab="agency">Danh mục cơ quan, đơn vị</button>
+    {% if full_agency_tools and not local_demo %}<a class="vpt-link-button" href="/danh-muc-dung-chung">Danh mục dùng chung</a>{% else %}<button data-tab="agency">Danh mục cơ quan, đơn vị</button>{% endif %}
     {% endif %}
     {% if technical %}<button data-tab="guest">Danh mục khách mời cũ</button>{% endif %}
     {% if kitchen %}
@@ -32,13 +32,13 @@
   {% endif %}
   {% else %}
   <p id="vpt-status" role="status" aria-live="polite"></p>
-  <section id="vpt-content" data-office="{{ 1 if office else 0 }}" data-full-agency-tools="{{ 1 if full_agency_tools else 0 }}"></section>
+  <section id="vpt-content" data-office="{{ 1 if office else 0 }}" data-full-agency-tools="{{ 1 if full_agency_tools else 0 }}" data-catalog-link="{{ 1 if full_agency_tools and not local_demo else 0 }}"></section>
   <dialog id="vpt-dialog"></dialog>
   <meta name="vpt-csrf" content="{{ csrf_token | e }}">
   <script defer src="/assets/food_order_app/js/vptutq_timeline.js?v=1"></script>
 <script defer src="/assets/food_order_app/js/vptutq_ui.js?v=2"></script>
-<script defer src="/assets/food_order_app/js/vptutq_org_selector.js?v=1"></script>
-<script defer src="/assets/food_order_app/js/conference.js?v=17"></script>
+<script defer src="/assets/food_order_app/js/vptutq_org_selector.js?v=2"></script>
+<script defer src="/assets/food_order_app/js/conference.js?v=18"></script>
   {% endif %}
 </main>
 <footer class="vpt-footer"><div class="vpt-wrap">{% for line in brand.copyright_lines %}<p class="copyright">{{ line }}</p>{% endfor %}</div></footer>

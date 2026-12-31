@@ -53,10 +53,10 @@ class Combined(unittest.TestCase):
 
     def test_combined_exact_asset_order_and_no_remote_surface(self):
         shell=(ROOT/"templates/includes/vptutq_events_shell.html").read_text(encoding="utf8")
-        order=["vptutq_timeline.js?v=1","vptutq_ui.js?v=2","vptutq_org_selector.js?v=1","vptutq_events_base.js?v=8","vptutq_events_notice_history.js?v=5","vptutq_events_meals.js?v=7","vptutq_events_admin.js?v=8","vptutq_events_reports.js?v=5"]
+        order=["vptutq_timeline.js?v=1","vptutq_ui.js?v=2","vptutq_org_selector.js?v=2","vptutq_events_base.js?v=9","vptutq_events_notice_history.js?v=5","vptutq_events_meals.js?v=7","vptutq_events_admin.js?v=9","vptutq_events_reports.js?v=5"]
         positions=[shell.index(x) for x in order];self.assertEqual(positions,sorted(positions))
         for name in ("com-hoi-nghi.html","xac-nhan-com-hoi-nghi.html"):
-            html=(ROOT/"www"/name).read_text(encoding="utf8");self.assertLess(html.index("vptutq_org_selector.js?v=1"),html.index("conference.js?v=17"));self.assertNotIn("conference.js?v=13",html);self.assertNotIn("conference.js?v=14",html)
+            html=(ROOT/"www"/name).read_text(encoding="utf8");self.assertLess(html.index("vptutq_org_selector.js?v=2"),html.index("conference.js?v=18"));self.assertNotIn("conference.js?v=13",html);self.assertNotIn("conference.js?v=14",html)
         gateway=(ROOT/"public_gateway.py").read_text(encoding="utf8")
         self.assertNotIn("VPTUTQ_REMOTE_MANAGEMENT",gateway)
         self.assertIn("food_order_app.organization_catalog.preview_import",gateway)

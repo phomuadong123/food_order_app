@@ -39,5 +39,5 @@ class GreetingOnly(unittest.TestCase):
         self.assertIn("escapeHtml(accountName)",vote);self.assertIn("cleanGreetingName(statusRes.message.real_name)",vote);self.assertIn("cleanGreetingName(statusRes.message.zalo_name)",vote)
         profile=(APP/"public/js/vptutq_profile.js").read_text(encoding="utf-8")
         self.assertIn('greeting.textContent="Xin chào, "+greetingName',profile)
-        self.assertIn("vptutq_profile.js?v=3",(APP/"www/thong-tin-ca-nhan.html").read_text(encoding="utf-8"))
+        self.assertIn("vptutq_profile.js?v=4",(APP/"www/thong-tin-ca-nhan.html").read_text(encoding="utf-8"))
 if __name__=="__main__":unittest.main()

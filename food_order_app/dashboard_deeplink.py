@@ -14,7 +14,8 @@ from food_order_app.conference import access
 from food_order_app.vptutq_events import domain
 
 PAGES={"home":"/trang-chu","events":"/su-kien","directory":"/khach-moi",
-       "groups":"/nhom-khach-moi","history":"/lich-su-ca-nhan","reports":"/bao-cao-su-kien"}
+       "groups":"/nhom-khach-moi","history":"/lich-su-ca-nhan","reports":"/bao-cao-su-kien",
+       "catalog":"/danh-muc-dung-chung"}
 VIEWS=("edit","meal-create","assigned-meals")
 KEYS={"page","event","view","hint"}
 
@@ -92,7 +93,7 @@ def destination(user,entry):
         return PAGES[page] if hmac.compare_digest(_digest(user.zalo_id),hint) else None
     if not access.eligible(user):return None
     role=access.role(user)
-    if page in ("directory","groups") and role!="Admin":return None
+    if page in ("directory","groups","catalog") and role!="Admin":return None
     if page=="reports" and role not in access.MANAGER_ROLES:return None
     if page=="events":
         from food_order_app.vptutq_events import event_service as events

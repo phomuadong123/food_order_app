@@ -38,6 +38,8 @@ GET_METHODS = frozenset({
     'food_order_app.conference.api.invited_people',
     'food_order_app.organization_catalog.options',
     'food_order_app.organization_catalog.template',
+    'food_order_app.organization_catalog.manage_list',
+    'food_order_app.organization_catalog.manage_export',
     'food_order_app.conference.api.preview',
     'food_order_app.conference.api.service_plan',
     'food_order_app.conference.api.tracking_count',
@@ -93,6 +95,8 @@ POST_METHODS = frozenset({
     'food_order_app.dashboard.save_profile',
     'food_order_app.organization_catalog.preview_import',
     'food_order_app.organization_catalog.apply_import',
+    'food_order_app.organization_catalog.save_item',
+    'food_order_app.organization_catalog.set_item_state',
     'food_order_app.lunch_extensions.admin.admin_get_session_context',
     'food_order_app.lunch_extensions.admin.admin_get_session_menu_items',
     'food_order_app.lunch_extensions.admin.admin_list_active_orders',
@@ -138,7 +142,7 @@ CALLBACK = "food_order_app.api.zalo_callback"
 # Source-confirmed website aliases; no arbitrary website route or cmd dispatch.
 DOCUMENT_NAMES = frozenset({
     "index", "trang-chu", "vote", "payment", "lunch_extension_statistics",
-    "com-hoi-nghi", "xac-nhan-com-hoi-nghi", "su-kien", "khach-moi",
+    "com-hoi-nghi", "xac-nhan-com-hoi-nghi", "su-kien", "khach-moi", "danh-muc-dung-chung",
     "nhom-khach-moi", "lich-su-ca-nhan", "bao-cao-su-kien", "thong-tin-ca-nhan",
 })
 DOCUMENT_PATHS = frozenset({"/"}) | frozenset(
@@ -153,6 +157,7 @@ APP_STATIC = frozenset({
     '/assets/food_order_app/css/vptutq_home.css',
     '/assets/food_order_app/css/vptutq_profile.css',
     '/assets/food_order_app/css/vptutq_org_selector.css',
+    '/assets/food_order_app/css/vptutq_catalog_admin.css',
     '/assets/food_order_app/css/vptutq_theme.css',
     '/assets/food_order_app/images/logo.svg',
     '/assets/food_order_app/js/conference.js',
@@ -169,6 +174,7 @@ APP_STATIC = frozenset({
     '/assets/food_order_app/js/vptutq_account.js',
     '/assets/food_order_app/js/vptutq_profile.js',
     '/assets/food_order_app/js/vptutq_org_selector.js',
+    '/assets/food_order_app/js/vptutq_catalog_admin.js',
     '/assets/food_order_app/js/vptutq_ui.js',
     '/assets/food_order_app/js/vptutq_timeline.js',
     '/css/payment.css',

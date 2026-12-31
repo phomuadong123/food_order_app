@@ -367,7 +367,7 @@
         for (const element of [search, agencyFilter, active]) element.addEventListener("input", draw);
         draw();
         content.replaceChildren(heading(title, modalButton("Thêm mới", opener => edit(undefined, opener), { class: "vpt-primary" }),
-            kind==="agency"&&!limitedAgency?el("a",{class:"vpt-link-button",href:"/khach-moi?view=organization-catalog"},"Danh mục phân cấp / Nhập Excel"):null,
+            kind==="agency"&&!limitedAgency?el("a",{class:"vpt-link-button",href:"/danh-muc-dung-chung"},"Danh mục dùng chung"):null,
             menu("Excel", limitedAgency || kind==="agency" ? null : upload(kind, () => catalog(kind)),
                 limitedAgency || kind==="agency" ? null : excel("Tải mẫu", kind + "_template"), excel("Xuất Excel", kind))),
             el("div", { class: "vpt-filters" }, search, kind === "guest" ? agencyFilter : null, active), results);
@@ -1154,6 +1154,7 @@
             void open(node.dataset.tab);
         });
         const view = new URLSearchParams(location.search).get("view");
+        if(view==="agency"&&content.dataset.office==="1"&&content.dataset.catalogLink==="1"){location.replace("/danh-muc-dung-chung");return;}
         void (async () => {
             await open(location.hash.slice(1) || view || "conferences");
             if (view === "create" && content.dataset.office === "1") {

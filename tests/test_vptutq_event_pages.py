@@ -70,7 +70,7 @@ class PageContextTest(unittest.TestCase):
         self.principal = SimpleNamespace(user={"real_name":"Tên nghiệp vụ", "role":role, "eligible":eligible})
 
     def test_admin_actual_context_and_private_cache(self):
-        for page in ("events", "directory", "groups", "history", "reports"):
+        for page in ("events", "directory", "groups", "history", "reports", "catalog"):
             context = SimpleNamespace()
             self.mod.get_page_context(context, page)
             self.assertTrue(context.no_cache)
@@ -82,13 +82,13 @@ class PageContextTest(unittest.TestCase):
             self.assertTrue(context.native_handoff_document)
             self.assertTrue(context.profile_available)
             self.assertEqual(context.profile_dashboard_csrf,"dashboard-csrf")
-        self.assertEqual(self.no_store, 5)
-        self.assertEqual(self.handoff_mark_count, 5)
+        self.assertEqual(self.no_store, 6)
+        self.assertEqual(self.handoff_mark_count, 6)
 
     def test_nonadmin_forbidden_directory_and_groups(self):
         for role in ("User", "Quản trị bếp", ""):
             self.set_role(role)
-            for page in ("directory", "groups"):
+            for page in ("directory", "groups", "catalog"):
                 with self.assertRaises(Redirect):
                     self.mod.get_page_context(SimpleNamespace(), page)
                 self.assertEqual(self.frappe.flags.redirect_location, "/trang-chu")

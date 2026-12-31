@@ -119,7 +119,7 @@
         const syncReasons={provider_off:"OA chưa được cấu hình hoặc bật đồng bộ.",provider_configuration_unavailable:"Cấu hình OA chưa khả dụng.",configuration_changed:"Cấu hình OA đã thay đổi.",provider_account_mismatch:"Chưa xác minh đúng tài khoản OA.",rate_limit:"Đạt giới hạn tốc độ của OA. Có thể đồng bộ lại sau.",provider_quota:"Đạt hạn mức OA.",provider_response_unavailable:"Chưa nhận được phản hồi hợp lệ từ OA.",provider_rejected:"OA từ chối truy vấn.",scan_budget:"Đã đạt giới hạn một lượt. Có thể tiếp tục đồng bộ sau.",provider_window_cap:"Danh sách vượt cửa sổ 10.000 của OA, cần đối soát.",unstable_listing:"Danh sách thay đổi trong khi quét. Có thể đồng bộ lại.",timezone_not_vietnam:"Chưa thiết lập múi giờ Việt Nam.",another_sync_running:"Đang có lượt đồng bộ khác.",actor_no_longer_authorized:"Quyền yêu cầu không còn hiệu lực.",account_scope_changed:"Tài khoản OA thay đổi, cần quản trị đối soát."};
         let seq=0,syncSeq=0,pollRemaining=12,pollTimer=null,syncWasActive=false;
         U.show(el("div",{},title("Danh sách khách mời","",
-                syncButton,U.link("Nhóm khách mời","/nhom-khach-moi"),button("Danh mục cơ quan / đơn vị",organizationCatalog)),
+                syncButton,U.link("Nhóm khách mời","/nhom-khach-moi"),U.link("Danh mục dùng chung","/danh-muc-dung-chung")),
             card("",el("div",{class:"ev-filter"},field("Tìm khách mời",search),actions(run,button("Xóa lọc",()=>{search.value="";org.reset();directoryState={...directoryState,...org.params()};run.click()}),refresh)),org.node),
             area,syncArea));
         async function loadSync(){
@@ -155,66 +155,7 @@
             finally{if(id===seq)area.removeAttribute("aria-busy")}
         }
         load();loadSync();
-        if(new URLSearchParams(location.search).get("view")==="organization-catalog"&&U.admin)queueMicrotask(organizationCatalog);
-    }
-    function organizationCatalog(){
-        if(!U.admin)return;
-        const types=[["organizer","Cơ quan / đơn vị / phòng ban"],["position","Chức vụ"]];
-        const kind=select("catalog_kind",types,"organizer"),search=input("catalog_search","",{maxlength:120,placeholder:"Tìm tên hoặc mã danh mục"}),area=el("div",{});
-        let page=1,size=25,seq=0;
-        const download=button("Tải tệp Excel mẫu",()=>U.guarded(download,async()=>{
-            const blob=await U.call("org_template",{},{download:true});
-            U.saveBlob(blob,"VPTUTQ_mau_danh_muc_co_quan_don_vi_phong_ban_chuc_vu.xlsx");
-        }),true);
-        const importBtn=button("Nhập Excel",organizationImport);
-        const run=button("Tìm kiếm",()=>{page=1;load()},true);
-        const m=U.modal("Danh mục cơ quan, đơn vị, phòng ban và chức vụ",
-            el("div",{},actions(download,importBtn),el("div",{class:"ev-filter"},field("Danh mục",kind),field("Tìm kiếm",search),run),area),button("Đóng",U.closeModal));
-        kind.addEventListener("change",()=>{page=1;load()});search.addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();run.click()}});
-        async function load(){
-            const token=++seq;area.setAttribute("aria-busy","true");clear(area);area.append(empty("Đang tải danh mục."));
-            try{
-                const r=await orgOptions({kind:kind.value,search:search.value.trim(),page,page_size:size});
-                if(token!==seq||!area.isConnected)return;page=r.page;clear(area);
-                const names={Agency:"Cơ quan",Unit:"Đơn vị",Department:"Phòng ban",Position:"Chức vụ"};
-                area.append(table("Danh mục đang sử dụng",["Mã danh mục","Tên danh mục","Loại"],r.items.map(row=>[row.code,row.label,names[row.kind]||"—"])),
-                    pager(r,n=>{page=n;load()},n=>{page=1;size=n;load()}));
-            }catch(e){if(token===seq&&area.isConnected){clear(area);area.append(info(e.message),button("Thử lại",load));}}
-            finally{if(token===seq)area.removeAttribute("aria-busy");}
-        }
-        load();
-    }
-    function organizationImport(){
-        if(!U.admin)return;
-        const file=input("catalog_file","",{type:"file",accept:".xlsx",required:true}),result=el("div",{}),labels={New:"Mới",Unchanged:"Không thay đổi",Duplicate:"Trùng khớp",Conflict:"Xung đột",Invalid:"Không hợp lệ"};
-        const reasons={ambiguous_existing_code:"Mã hiện có chưa duy nhất",identical_duplicate:"Dòng trùng khớp trong tệp",duplicate_code_conflict:"Mã trùng nhưng nội dung khác",unknown_or_inactive_agency:"Cơ quan chưa tồn tại hoặc ngừng sử dụng",invalid_department_parent:"Đơn vị cha không hợp lệ",already_exists:"Đã có trong danh mục",existing_code_differs:"Mã hiện tại có nội dung khác",existing_name_other_code:"Tên đã tồn tại với mã khác",new:"Thêm mới",formula:"Không dùng công thức Excel"};
-        let preview=null,lockedFile=null;
-        const check=button("Xem trước kết quả",()=>U.guarded(check,async()=>{
-            if(!file.files?.length)throw new U.RequestError("Vui lòng chọn tệp Excel.",true);
-            preview=null;lockedFile=file.files[0];clear(result);
-            const r=await U.call("org_preview_import",{},{write:true,file:lockedFile});
-            if(!Array.isArray(r.rows)||!r.counts||typeof r.valid!=="boolean"||!/^[0-9a-f]{64}$/.test(r.preview_digest))throw new U.RequestError("Chưa nhận được kết quả xem trước hợp lệ.",true);
-            if(file.files?.[0]!==lockedFile)return;
-            preview=r;let page=1,size=25;
-            const tableArea=el("div",{}),status=el("p",{},r.valid?"Danh sách đã được kiểm tra. Chỉ thêm mục mới, không ghi đè hoặc xóa dữ liệu cũ.":"Vui lòng sửa các dòng xung đột hoặc không hợp lệ rồi xem trước lại.");
-            function draw(){
-                const max=Math.max(1,Math.ceil(r.rows.length/size));page=Math.min(page,max);clear(tableArea);
-                tableArea.append(table("Đối chiếu Excel",["Bảng / Dòng","Mã","Tên","Kết quả","Ghi chú"],r.rows.slice((page-1)*size,page*size).map(row=>[
-                    [row.sheet,row.row].filter(Boolean).join(" · "),row.code||"—",row.label||"—",badge(labels[row.status]||"Không xác định",row.status==="New"?"ok":""),reasons[row.reason]||"Kiểm tra lại thông tin"
-                ])),pager({page,page_size:size,total_records:r.rows.length,total_pages:max,has_next:page<max},n=>{page=n;draw()},n=>{size=n;page=1;draw()}));
-            }
-            const apply=button("Xác nhận nhập",()=>U.guarded(apply,async()=>{
-                if(!preview?.valid||file.files?.[0]!==lockedFile)throw new U.RequestError("Cần xem trước lại tệp Excel.",true);
-                const body={preview_digest:preview.preview_digest},exactFile=lockedFile;
-                preview=null;clear(result);result.append(info("Đang ghi nhận danh mục đã kiểm tra."));
-                try{const applied=await U.call("org_apply_import",body,{write:true,file:exactFile});
-                    U.closeModal(true);U.status("Đã nhập "+Number(applied.created||0)+" mục mới.");
-                }catch(e){clear(result);result.append(info("Chưa xác nhận kết quả nhập. Vui lòng xem trước lại trước khi thực hiện tiếp."));throw e;}
-            },m.errors),true,{disabled:!r.valid});
-            result.append(metrics(Object.entries(labels).map(([k,v])=>[v,Number(r.counts[k]||0)])),status,tableArea,actions(apply));draw();
-        },m.errors),true);
-        file.addEventListener("change",()=>{preview=null;lockedFile=null;clear(result);});
-        const m=U.modal("Nhập danh mục từ Excel",el("div",{},info("Tệp gồm bốn bảng: Cơ quan, Đơn vị, Phòng ban, Chức vụ; tối đa 1.000 dòng dữ liệu mỗi tệp (có thể nhập nhiều lần). Dùng mã duy nhất, ví dụ CQ001 / DV001 / PB001, mã chức vụ CV001. Mã cấp cha phải có sẵn hoặc có trong cùng tệp. Xem trước và kiểm tra trước khi xác nhận nhập."),field("Tệp Excel",file),actions(check),result),button("Đóng",U.closeModal));
+        if(new URLSearchParams(location.search).get("view")==="organization-catalog"&&U.admin)location.replace("/danh-muc-dung-chung");
     }
     function editPerson(p,refresh){
         const realName=input("real_name",p.real_name||"",{maxlength:140,autocomplete:"off"});

@@ -44,19 +44,20 @@ assert.deepEqual(actions,[["page",2],["page",2],["size",25]]);
 console.log("R76 names/actors/pager source PASS");
 const names=["real_name","position","department","organization","unit","phone","email","ethnicity","gender","date_of_birth","zalo_name"];
 const fields=Object.fromEntries(names.map(n=>[n,new Node("input")]));
-const profile={...Object.fromEntries(names.map(n=>[n,""])),zalo_name:"Nickname",display_name:"Tên Zalo: Nickname",name_source:"zalo",catalog:{agency_id:"",unit_id:"",department_id:"",position_id:""}};
+const profile={...Object.fromEntries(names.map(n=>[n,""])),zalo_name:"Nickname",display_name:"Tên Zalo: Nickname",name_source:"zalo",ethnicity_ref:"",ethnicity_state:"missing",catalog:{agency_id:"",unit_id:"",department_id:"",position_id:""}};
 const form=new Node("form"),save=new Node("button"),privatePage=new Node("main"),status=new Node("p"),greet=new Node("span");
 form.hidden=true;form.dataset={dashboardCsrf:"synthetic-dashboard",frappeCsrf:"synthetic-native"};
 form.querySelector=()=>save;form.elements={namedItem:n=>fields[n]};
 form.reportValidity=()=>!Object.values(fields).some(f=>f.custom);
-const elements={"vpt-profile-form":form,"vpt-profile-private":privatePage,"vpt-profile-status":status,"vpt-person":greet,"vpt-profile-org":new Node("div")};
+const elements={"vpt-profile-form":form,"vpt-profile-private":privatePage,"vpt-profile-status":status,"vpt-person":greet,"vpt-profile-org":new Node("div"),"vpt-profile-ethnicity":new Node("div")};
 for(const id of ["vpt-profile-name-error","vpt-profile-phone-error","vpt-profile-email-error","vpt-profile-date-error"])elements[id]=new Node("small");
 let calls=[],toasts=[],events={},reload=false;
 const context={document:{getElementById:id=>elements[id],createElement:t=>new Node(t)},window:{addEventListener:(k,v)=>events[k]=v,VPTUTQUI:{toast:(...args)=>toasts.push(args),validRealName:U.validRealName}},
     Intl,Date,URLSearchParams,setTimeout,clearTimeout,location:{reload(){reload=true;}},fetch:async(url,opts)=>{
         calls.push({url,opts});
+        if(url.includes("organization_catalog.options?")){assert.equal(new URL("https://fixture.invalid"+url).searchParams.get("kind"),"ethnicity");return {ok:true,json:async()=>({message:{items:[{id:"QA-E",label:"Dân tộc QA"}],page:1,total_pages:1,total_records:1}})};}
         let result={...profile};
-        if(opts.method==="POST"){const changes=JSON.parse(opts.body.get("payload"));Object.assign(result,changes);result.display_name=changes.real_name||"Tên Zalo: Nickname";}
+        if(opts.method==="POST"){const changes=JSON.parse(opts.body.get("payload"));Object.assign(result,changes);if(Object.hasOwn(changes,"ethnicity_ref")){result.ethnicity=changes.ethnicity_ref?"Dân tộc QA":"";result.ethnicity_state=changes.ethnicity_ref?"catalog":"missing";}result.display_name=changes.real_name||"Tên Zalo: Nickname";}
         return {ok:true,json:async()=>({message:result})};
     }};
 vm.runInNewContext(source("vptutq_org_selector.js"),context);
@@ -78,6 +79,12 @@ const tick=()=>new Promise(r=>setImmediate(r));
     assert.equal(greet.textContent,"Xin chào, Khách Kiểm thử");assert.equal(form.hidden,false);
     await submit();assert.equal(calls.length,2);
     fields.real_name.value="";await submit();assert.equal(calls.length,3);assert.equal(greet.textContent,"Xin chào, Nickname");
+    const ethnicity=()=>elements["vpt-profile-ethnicity"].children[0].children[0].children[1];
+    const detail=ethnicity();detail.open=true;detail.events.toggle();await tick();
+    const picker=detail.children[1].children[2];picker.value="QA-E";picker.events.change();
+    await submit();assert.deepEqual(JSON.parse(calls.at(-1).opts.body.get("payload")),{ethnicity_ref:"QA-E"});
+    ethnicity().children[1].children[4].events.click();await submit();
+    assert.deepEqual(JSON.parse(calls.at(-1).opts.body.get("payload")),{ethnicity_ref:"",ethnicity_clear:true});
     events.pagehide({persisted:true});assert.equal(privatePage.hidden,true);
     events.pageshow({persisted:true});assert.equal(reload,true);
     console.log("R76 own profile mock validation/POST/privacy PASS");

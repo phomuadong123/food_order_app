@@ -72,6 +72,16 @@ class EntryTests(TestCase):
             with self.assertRaises(ValueError):self.links.parse_request(self.req("/su-kien",args),"events")
         ev._event.assert_not_called()
 
+    def test_catalog_admin_exact_entry(self):
+        x=self.links.parse_request(self.req("/danh-muc-dung-chung"),"catalog")
+        self.assertEqual(self.links.decode(self.links.encode(x)),x)
+        for role in ("User","Quản trị bếp",""):
+            self.assertIsNone(self.links.destination(NS(name="own",zalo_id=APP,role=role,active=True),x))
+        self.assertEqual(self.links.destination(NS(name="own",zalo_id=APP,role="Admin",active=True),x),"/danh-muc-dung-chung")
+        self.assertIsNone(self.links.destination(NS(name="own",zalo_id=APP,role="Admin",active=False),x))
+        for args in ({"next":"https://evil"},{"view":"catalog"},{"agency_id":"A"}):
+            with self.assertRaises(ValueError):self.links.parse_request(self.req("/danh-muc-dung-chung",args),"catalog")
+
     def test_event_permission_after_identity_only(self):
         import food_order_app.vptutq_events as pkg
         ev=NS(_event=Mock(return_value=NS(name="EV-1")),_scope=Mock(),_edit_allowed=Mock(return_value=False))

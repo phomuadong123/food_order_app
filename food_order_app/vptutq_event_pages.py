@@ -11,6 +11,7 @@ PAGE_TITLES = {
     "groups": "Nhóm khách mời",
     "history": "Lịch sử cá nhân",
     "reports": "Báo cáo, thống kê",
+    "catalog": "Danh mục dùng chung",
 }
 
 
@@ -38,7 +39,7 @@ def get_page_context(context, page):
         raise frappe.Redirect(303)
     user = principal.user
     role = access.role(user)
-    if ((page in ("directory", "groups") and role != "Admin")
+    if ((page in ("directory", "groups", "catalog") and role != "Admin")
             or (page == "reports" and role not in ("Admin", "Quản trị bếp"))):
         frappe.flags.redirect_location = "/trang-chu"
         raise frappe.Redirect(303)

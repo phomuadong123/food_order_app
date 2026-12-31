@@ -8,7 +8,7 @@
         {key:"position",label:"Chức vụ"}
     ];
     const fields={agency:"organization",unit:"unit",department:"department",position:"position"};
-    function fromPerson(person={}){return Object.fromEntries(defaults.map(({key})=>{const id=person.catalog?.[key+"_id"]||"",label=typeof person[fields[key]]==="string"?person[fields[key]]:"";return [key,{id,label:id?label:"",legacy:id?"":label}];}));}
+    function fromPerson(person={}){return Object.fromEntries(defaults.map(({key})=>{const id=person.catalog?.[key+"_id"]||"",label=typeof person[fields[key]]==="string"?person[fields[key]]:"";return [key,{id,label:id?label:"",legacy:id?"":label,...(id&&person.catalog_state?.[key+"_id"]==="inactive"?{inactive:true}:{})}];}));}
     function toCatalog(values){return Object.fromEntries(defaults.map(({key})=>[key+"_id",values[key]?.id||""]));}
     function normalized(value){
         if(!value||typeof value!=="object")return {id:"",label:"",legacy:""};
@@ -56,12 +56,12 @@
         const model=createModel(levels,initial),root=element("div",{class:"vpt-org-grid"}),controls=new Map();
         const filter=mode==="filter",blank=filter?"Tất cả":"Chưa chọn";
         let disabled=false,disposed=false;
-        function textFor(choice){return choice.id?choice.label:choice.legacy?"Đã ghi: "+choice.legacy:blank;}
+        function textFor(choice,key){return choice.id?choice.label+(initial[key]?.inactive&&initial[key].id===choice.id&&!model.changed().includes(key)?" (Ngừng sử dụng)":""):choice.legacy?"Đã ghi: "+choice.legacy:blank;}
         function refresh(){
             const values=model.values();
             for(const level of levels){
                 const c=controls.get(level.key),choice=values[level.key],available=model.available(level.key);
-                c.summaryText.textContent=textFor(choice);
+                c.summaryText.textContent=textFor(choice,level.key);
                 c.legacy.hidden=!(choice.legacy&&!choice.id);
                 c.summaryText.classList.toggle("vpt-org-placeholder",!choice.id&&!choice.legacy);
                 c.clear.disabled=disabled||(!choice.id&&!choice.legacy);
@@ -160,7 +160,7 @@
     }
     function metadata(person,key){
         const field=fields[key],value=person?.[field]||"",state=person?.catalog_state?.[key+"_id"];
-        return value?(state==="legacy"?value+" (Chưa phân loại)":value):"—";
+        return value?(state==="legacy"?value+" (Chưa phân loại)":state==="inactive"?value+" (Ngừng sử dụng)":value):"—";
     }
     function catalogPayload(selector){
         if(!selector.changed().length)return {};
