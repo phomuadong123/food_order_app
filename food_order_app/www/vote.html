@@ -16,7 +16,7 @@
 {% if lunch_extensions_enabled %}
 <link rel="stylesheet" href="/assets/food_order_app/css/lunch_extensions_vote.css?v={{ frappe.utils.generate_hash(8) }}">
 {% endif %}
-<link rel="stylesheet" href="/assets/food_order_app/css/vptutq_theme.css?v=14">
+<link rel="stylesheet" href="/assets/food_order_app/css/vptutq_theme.css?v=15">
 <meta name="referrer" content="{{ 'same-origin' if native_payment_handoff and verified_web and not presentation else 'no-referrer' }}">
 <meta id="food-order-website-session" data-verified="{{ 1 if verified_web else 0 }}">
 <script src="/assets/food_order_app/js/verified_web.js?v=4"></script>
@@ -504,6 +504,65 @@ function formatVoteHistoryDescription(value) {
             }
         }
 
+        /* Presentation only: an already displayed open badge must stop at
+         * the existing deadline even if the user leaves this page open.
+         * No API, permission, vote button or authoritative status changes. */
+        function createVoteBadgeDeadline() {
+            let active = null, timer = null, paused = false;
+            const observed = new WeakMap();
+            const clearTimer = () => {
+                if (timer !== null) { clearTimeout(timer); timer = null; }
+            };
+            const finish = () => {
+                clearTimer();
+                if (!active) return;
+                const node = active.node;
+                active.expired = true;
+                active = null;
+                if (node.isConnected && node.querySelector(".vpt-session-badge.is-open"))
+                    node.innerHTML = '<span class="vpt-session-badge is-closed"><i aria-hidden="true"></i>Đã đóng đăng ký</span>';
+            };
+            const refresh = () => {
+                clearTimer();
+                if (!active) return;
+                if (!active.node.isConnected || !active.node.querySelector(".vpt-session-badge.is-open")) {
+                    active = null;
+                    return;
+                }
+                const remaining = Math.min(active.wallDeadline - Date.now(), active.monoDeadline - performance.now());
+                if (active.expired || remaining <= 0) { finish(); return; }
+                if (paused || document.hidden) return;
+                timer = setTimeout(refresh, Math.min(2147483647, Math.max(1, Math.ceil(remaining))));
+            };
+            return {
+                track(node, endDate) {
+                    clearTimer(); active = null;
+                    if (!node || !node.querySelector(".vpt-session-badge.is-open") || !endDate) return;
+                    const end = new Date(endDate).getTime();
+                    if (!Number.isFinite(end)) return;
+                    // Preserve the existing badge rule: open through end,
+                    // closed immediately afterwards; a backwards wall-clock
+                    // jump cannot extend the already-observed open duration.
+                    const wallDeadline = end + 1;
+                    // Keep the same observed deadline across status refreshes,
+                    // even if the DOM badge was temporarily closed or replaced.
+                    // A genuinely changed deadline starts a new observation.
+                    const previous = observed.get(node);
+                    active = previous && previous.wallDeadline === wallDeadline ? previous :
+                        {node, wallDeadline, monoDeadline: performance.now() + Math.max(0, wallDeadline - Date.now()), expired: false};
+                    observed.set(node, active);
+                    refresh();
+                },
+                pause() { paused = true; clearTimer(); },
+                resume() { paused = false; refresh(); },
+                visibility() { refresh(); }
+            };
+        }
+        const voteBadgeDeadline = createVoteBadgeDeadline();
+        window.addEventListener("pagehide", () => voteBadgeDeadline.pause());
+        window.addEventListener("pageshow", () => voteBadgeDeadline.resume());
+        document.addEventListener("visibilitychange", () => voteBadgeDeadline.visibility());
+
         async function updateOrderStatus() {
             try {
                 const statusRes = await scopedVoteCall("get_order_status", { session });
@@ -567,6 +626,7 @@ function formatVoteHistoryDescription(value) {
                             end_date
                         );
                     }
+                    voteBadgeDeadline.track(sessionStatusSpan, end_date);
                     const accountName = {% if presentation %}{{ (presentation_name or "") | tojson }} || {% endif %}statusRes.message.display_name ||
                         statusRes.message.real_name || (statusRes.message.zalo_name ? "Tên Zalo: " + statusRes.message.zalo_name :
                             full_name ? "Tên ghi nhận trước đây: " + full_name : "Chưa có họ tên");

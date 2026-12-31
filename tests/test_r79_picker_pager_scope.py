@@ -25,6 +25,6 @@ class PickerPagerScope(unittest.TestCase):
     def test_shared_cache_version(self):
         for n in ("templates/includes/vptutq_events_shell.html","www/com-hoi-nghi.html","www/xac-nhan-com-hoi-nghi.html","www/thong-tin-ca-nhan.html","www/trai-nghiem.html","www/trang-chu.html"):
             s=(ROOT/n).read_text(encoding="utf-8")
-            self.assertEqual(s.count("conference.css?v=8"),1); self.assertNotIn("conference.css?v=7",s)
+            self.assertEqual(s.count("conference.css?v=9"),1); self.assertNotIn("conference.css?v=7",s)
             self.assertNotIn("conference.css?v=6",s)
 if __name__=="__main__":unittest.main()

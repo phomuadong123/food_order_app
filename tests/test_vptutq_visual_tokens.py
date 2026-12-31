@@ -47,15 +47,22 @@ class VisualTokenTests(unittest.TestCase):
         rule = declarations(THEME, '.vpt-main :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea)')
         self.assertGreaterEqual(contrast(rule["border-color"], "#ffffff"), 3.0)
 
-    def test_open_state_animations_stop_by_five_seconds(self):
-        for name, css in (("vpt-vote-ping", THEME), ("vpt-timeline-ring", THEME), ("vpt-conference-ring", CONFERENCE), ("vpt-fallback-ring", EVENTS)):
+    def test_open_state_pulses_continuously_only_without_reduced_motion(self):
+        for name, css, selector in (
+            ("vpt-vote-ping", THEME, ".vpt-session-badge.is-open i::after"),
+            ("vpt-timeline-ring", THEME, '.vpt-timeline[data-phase="ongoing"] .vpt-timeline-dot::after'),
+            ("vpt-conference-ring", CONFERENCE, '.vpt-conference .vpt-state[data-conference-state="open"]::before'),
+            ("vpt-fallback-ring", EVENTS, '.vpt-events .ev-badge[data-tone="ongoing"]::before'),
+        ):
             with self.subTest(animation=name):
-                declaration = re.search(r"animation:\s*" + name + r"\s+([^;}]+)", css)
-                self.assertIsNotNone(declaration)
-                shorthand = declaration[1].strip()
-                self.assertNotIn("infinite", shorthand)
-                # Status indicators use duration, easing and an optional repetition count.
-                duration = re.match(r"([\d.]+)s\s+", shorthand)
-                self.assertIsNotNone(duration)
-                repeats = re.search(r"\s(\d+)\s*$", shorthand)
-                self.assertLessEqual(float(duration[1]) * (int(repeats[1]) if repeats else 1), 5)
+                # Extract the actual motion-gated rule, not the ordinary
+                # static base pseudo-element with the same selector.
+                media_blocks = re.findall(r"@media\s*\(prefers-reduced-motion:\s*no-preference\)\s*\{([^{}]*(?:\{[^{}]*\}[^{}]*)*)\}", css)
+                matching = [block for block in media_blocks if name in block]
+                self.assertEqual(len(matching), 1)
+                rule = declarations(matching[0], selector)
+                self.assertRegex(rule["animation"], r"^" + name + r"\s+1s\s+.+\sinfinite$")
+                self.assertEqual(len(re.findall(r"animation:\s*" + name + r"\b", css)), 1)
+        self.assertEqual(declarations(THEME, ".vpt-session-badge i")["background"], "var(--badge-dot)")
+        self.assertEqual(declarations(THEME, '.vpt-timeline[data-phase="ongoing"] .vpt-timeline-dot')["background"], "#dc2626")
+        self.assertEqual(declarations(CONFERENCE, '.vpt-conference .vpt-state[data-conference-state="open"]::before')["background"], "#dc2626")

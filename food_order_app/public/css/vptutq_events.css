@@ -82,6 +82,6 @@
 .vpt-events .ev-badge[data-tone="ongoing"]{background:#fef2f2;color:#b91c1c;border:1px solid #fecaca}
 .vpt-events .ev-badge[data-tone="soon"]{background:#ffedd9;color:#8a3908;border:1px solid #edc59d}
 @media(prefers-reduced-motion:no-preference){
-  .vpt-events .ev-badge[data-tone="ongoing"]::before { animation:vpt-fallback-ring 1s cubic-bezier(0,0,.2,1) 2; }
+  .vpt-events .ev-badge[data-tone="ongoing"]::before { animation:vpt-fallback-ring 1s cubic-bezier(0,0,.2,1) infinite; }
 }
 @keyframes vpt-fallback-ring { from{box-shadow:0 0 0 0 #f8717180} to{box-shadow:0 0 0 5px #f8717100} }

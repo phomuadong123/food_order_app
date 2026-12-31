@@ -139,7 +139,7 @@ body:not(:has(.vpt-vote-layout)) .vote-btn.vote-btn-secondary:not(:disabled):not
 @media (prefers-reduced-motion: no-preference) {
     .vpt-session-badge.is-open i::after {
         content: ""; position: absolute; inset: 0; border-radius: inherit;
-        background: #f87171; opacity: .75; animation: vpt-vote-ping 1s cubic-bezier(0,0,.2,1) 2;
+        background: #f87171; opacity: .75; animation: vpt-vote-ping 1s cubic-bezier(0,0,.2,1) infinite;
     }
     
 }
@@ -250,7 +250,7 @@ body:not(:has(.vpt-vote-layout)) .vote-btn.vote-btn-secondary:not(:disabled):not
 .vpt-schedule-status { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-width: 0; max-width: 100%; }
 @media (prefers-reduced-motion: no-preference) {
     .vpt-timeline[data-phase="ongoing"] .vpt-timeline-dot::after { content: ""; position: absolute; inset: 0;
-        border-radius: 50%; background:#f87171; animation: vpt-timeline-ring 1s cubic-bezier(0,0,.2,1) 2; }
+        border-radius: 50%; background:#f87171; animation: vpt-timeline-ring 1s cubic-bezier(0,0,.2,1) infinite; }
 }
 @keyframes vpt-timeline-ring { from { transform: scale(1); opacity: .75; } to { transform: scale(2.5); opacity: 0; } }
 
