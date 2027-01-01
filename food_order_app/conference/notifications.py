@@ -27,6 +27,7 @@ QUEUED = "Chờ gửi Zalo"
 SENDING = "Đang gửi Zalo"
 DELIVERED = "Đã gửi Zalo"
 DELIVERY_FAILED = "Chưa xác nhận gửi Zalo"
+ACTIVE_ACCEPTED = "OA đã tiếp nhận"
 
 
 def transport_mode():
@@ -35,6 +36,9 @@ def transport_mode():
 
     if conference_demo_request() or (demo_site() and getattr(frappe.flags, "vptutq_presentation", None)):
         return "mock"
+    if frappe.conf.get("vptutq_conference_notification_transport")=="zalo-v2-government-active-events":
+        from food_order_app.vptutq_events.government_active_event_policy import web_conference_enabled,MODE
+        return MODE if web_conference_enabled(frappe)else None
     if frappe.conf.get("vptutq_conference_notification_transport")=="zalo-v2-government-reply":
         from food_order_app import secure_oa
         conf=frappe.conf
@@ -65,11 +69,11 @@ def require_transport():
 
 
 def already_dispatched(status):
-    return status in (MOCKED, QUEUED, SENDING, DELIVERED, DELIVERY_FAILED)
+    return status in (MOCKED, QUEUED, SENDING, DELIVERED, DELIVERY_FAILED, ACTIVE_ACCEPTED)
 
 
 def delivery_counts():
-    return dict.fromkeys((MOCKED, UNLINKED, FAILED, QUEUED, SENDING, DELIVERED, DELIVERY_FAILED), 0)
+    return dict.fromkeys((MOCKED, UNLINKED, FAILED, QUEUED, SENDING, DELIVERED, DELIVERY_FAILED, ACTIVE_ACCEPTED), 0)
 
 
 def delivery_label(status):
@@ -132,6 +136,19 @@ def public_delivery_details(data, action):
     if ((reason_key in ("provider_rejected","provider_ack_not_verified") and attempted is None)
             or (reason_key=="conversation_record_verified" and not verified)):
         reason="Ch\u01b0a x\u00e1c nh\u1eadn k\u1ebft qu\u1ea3"
+    if data.get("transport")=="zalo-v2-government-active-events":
+        children=data.get("active_steps");rows=[]
+        labels={"planned":"Chưa gửi","claimed":"Chưa xác nhận kết quả","held":"Chưa gửi","rejected":"OA từ chối","unknown":"Chưa xác nhận kết quả","accepted":"OA đã tiếp nhận, chưa đối soát"}
+        if isinstance(children,list)and len(children)<=20:
+            for child in children:
+                if not isinstance(child,dict):continue
+                rec=child.get("receipt")if isinstance(child.get("receipt"),dict)else {}
+                stamp=site_time(rec.get("attempted_epoch_ms"))
+                rows.append({"meal_date":_notice_text(child.get("date"),20),"period":_notice_text(child.get("period"),60),
+                    "venue":_notice_text(child.get("venue"),140),"status":labels.get(child.get("state"),"Chưa xác nhận kết quả"),"attempted_on":str(stamp)if stamp else None,"provider_on":None,"verified":False})
+        label="OA đã tiếp nhận, chưa đối soát"if action==ACTIVE_ACCEPTED else "Chưa xác nhận kết quả"if action==DELIVERY_FAILED else action
+        return {"recipient":_notice_text(data.get("recipient"),140),"notification":{"status":label,"reason":"","content":_notice_text(data.get("message")),
+              "attempted_on":None,"provider_on":None,"checked_on":None,"verified":False,"meals":rows}}
     if data.get("transport")=="zalo-v2-government-reply":
         children=data.get("gov_steps")
         valid=isinstance(children,list) and 1<=len(children)<=20 and all(isinstance(s,dict) for s in children)
@@ -196,6 +213,9 @@ def deliver_mock(conf, user, recipient, message, invitation=None, kind=None):
 def dispatch(conf, user, recipient, message, invitation=None, *, kind, transport):
     if transport == "mock":
         return deliver_mock(conf, user, recipient, message, invitation, kind)
+    if transport=="zalo-v2-government-active-events":
+        from food_order_app.vptutq_events.government_active_conference import queue
+        return queue(conf,user,recipient,invitation,kind)
     if transport=="zalo-v2-government-reply":
         from food_order_app.vptutq_events.government_conference import queue
         return queue(conf,user,recipient,invitation,kind)
@@ -243,6 +263,9 @@ def deliver_queued_notification(event):
     from food_order_app import secure_oa
     secure=secure_oa.required(getattr(frappe,"conf",{}))
     mode=transport_mode()
+    if mode=="zalo-v2-government-active-events":
+        from food_order_app.vptutq_events.government_active_conference import deliver
+        return deliver(event)
     if mode=="zalo-v2-government-reply":
         from food_order_app.vptutq_events.government_conference import deliver
         return deliver(event)

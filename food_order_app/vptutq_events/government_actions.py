@@ -119,21 +119,44 @@ def _meal(data,profile,base,hold,parsed,binding):
         return {"status":"recorded","reason":"response_recorded","receipt_id":receipt.name}
     except g.Hold as e:return hold(str(e),scope)
 
-def apply_verified_action(data,actor,base,hold,parsed):
+def apply_verified_action(data,actor,base,hold,parsed,*,pilot=None,active=None,ordinary_active=None):
     b.private_worker()
-    settings=prod.approved_settings()
-    if (not settings or settings.transport!=g.MODE or prod.account_key(settings)!=data["account_key"]
+    accepted=None;expected_mode=g.MODE
+    if ordinary_active is not None:
+        from .government_active_receive import GeneralActiveReceiveAuthority
+        from .government_active_event_policy import MODE
+        if pilot is not None or active is not None or type(ordinary_active)is not GeneralActiveReceiveAuthority:return hold("gov_action_not_authorized")
+        scoped=ordinary_active.receive_action(data,parsed)
+        if not scoped or scoped[0].name!=actor.name:return hold("gov_action_not_authorized")
+        profile,binding,settings,accepted=scoped;expected_mode=MODE
+    elif active is not None:
+        from .owner_pilot_active_native import ActiveReceiveAuthority
+        if pilot is not None or type(active)is not ActiveReceiveAuthority:return hold("gov_action_not_authorized")
+        scoped=active.receive_action(data,parsed)
+        if not scoped or scoped[0].name!=actor.name:return hold("gov_action_not_authorized")
+        profile,binding,settings,accepted=scoped
+    else:settings=prod.approved_settings() if pilot is None else pilot.settings if prod._pilot_authority(pilot) else None
+    if (not settings or settings.transport!=expected_mode or prod.account_key(settings)!=data["account_key"]
             or settings.oa_id!=data["oa_id"] or not actor or actor.name!=data["expected_actor"]):
         return hold("gov_transport_unapproved")
-    binding=b.lookup_action(parsed)
-    profile=access.profile(actor.name,lock=True)
+    if active is not None or ordinary_active is not None:pass  # exact accepted active scope proved above
+    elif pilot is None:
+        binding=b.lookup_action(parsed)
+        profile=access.profile(actor.name,lock=True)
+    else:
+        scoped=pilot.receive_action(data,parsed)
+        if not scoped or scoped[0].name!=actor.name:return hold("gov_action_not_authorized")
+        profile,binding=scoped
     if (not binding or not profile or not access.eligible(profile) or binding.actor_zalo!=profile.name
             or binding.account_key!=data["account_key"] or binding.recipient_hash!=g.digest(data["expected_uid"])):
         return hold("gov_action_not_authorized")
     # No button created merely as a planned intent is usable. Activation was
     # written atomically with the matching exact accepted confirmation step.
     stamp=binding.sent_epoch_ms or ""
-    if (not binding.activated_on or not isinstance(binding.provider_message_hash,str)
+    if accepted is not None:
+        if (accepted["state"]!="accepted"or accepted["fee_alert"]or not g.epoch(accepted["attempted_epoch_ms"])
+            or not g.epoch(data["time"])or data["time"]<accepted["attempted_epoch_ms"]):return hold("gov_action_not_activated")
+    elif (not binding.activated_on or not isinstance(binding.provider_message_hash,str)
             or not g.HEX.fullmatch(binding.provider_message_hash) or not isinstance(stamp,str)
             or not stamp.isascii() or not stamp.isdigit() or not g.epoch(int(stamp))
             or not g.epoch(data["time"]) or data["time"]<int(stamp)):

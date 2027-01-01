@@ -23,14 +23,17 @@ from .oa_contract import Outcome,ACK,REJECTED,UNCERTAIN
 def now_ms():return time.time_ns()//1_000_000
 
 class FixedGovHttp:
-    def __init__(self,session,settings,token,context=None):
-        self.session=session;self.settings=settings;self.token=token;self.context=context;self.calls=0
-    def approved(self):
+    def __init__(self,session,settings,token,context=None,*,pilot=None):
+        if pilot is not None and not prod._pilot_authority(pilot):raise g.Hold("gov_transport_unapproved")
+        self.session=session;self.settings=settings;self.token=token;self.context=context;self.calls=0;self.pilot=pilot
+    def approved(self,method=None,url=None):
+        if self.pilot is not None:
+            return self.pilot.wire_allowed(self.settings,self.context,account_only=method=="GET" and url==g.ACCOUNT_URL) and prod._token(self.settings,pilot=self.pilot)==self.token
         return (prod.approved_settings()==self.settings and self.settings.transport==g.MODE
                 and prod._token(self.settings)==self.token)
     def __call__(self,method,url,*,json=None,files=None):
         # No external URL/redirect/provider fallback or alternate identity.
-        if not self.approved() or not secure_oa.configure_session(frappe,self.session,self.settings):
+        if not (self.approved() if self.pilot is None else self.approved(method,url)) or not secure_oa.configure_session(frappe,self.session,self.settings):
             raise g.Hold("gov_transport_unapproved")
         if method=="GET" and url==g.ACCOUNT_URL and json is None and files is None:
             args={}
@@ -106,12 +109,12 @@ def _waiting(row):
     except (TypeError,ValueError,KeyError,AttributeError):return None
 
 
-def _locked_description(ref,row,profile,parent,conf,settings,now):
+def _locked_description(ref,row,profile,parent,conf,settings,now,*,pilot=None):
     """Existing authoritative scope guard first, no alternate eligibility."""
     if not row or (row.state not in ("Planned","Sending") and _waiting(row) is None):raise g.Hold("gov_notice_state")
     _prospective(ref,row,settings)
     if ref[0]==a.NOTICE:
-        prior=n._event_plan(row,now,profile,parent)
+        prior=n._event_plan(row,now,profile,parent) if pilot is None else n._event_plan(row,now,profile,parent,pilot=pilot)
         if row.kind!="Guest" or row.purpose not in ("Invitation","Reminder"):
             raise g.Hold("gov_purpose_requires_related_request")
         if not d.can_respond(events._deadline(parent),get_datetime(parent.ends_on),now):
@@ -123,22 +126,29 @@ def _locked_description(ref,row,profile,parent,conf,settings,now):
         # A specific title command is sufficient only if it identifies one
         # current selected event for this actual recipient.
         b.unique_event_request(profile,parent,now)
-        return {"scope":scope,"activation":activation,"recipient":prior.recipient,"title":title,
+        desc={"scope":scope,"activation":activation,"recipient":prior.recipient,"title":title,
                 "purpose":purpose,"before":prior.send_before,"file":prior.file if purpose=="Invitation" else None,
                 "start":get_datetime(parent.starts_on),"end":get_datetime(parent.ends_on),"venue":parent.venue,
                 "organizer":parent.organizer,"summary":parent.summary,
                 "link":settings.origin+"/su-kien?"+urlencode({"event":parent.name}),"real_name":profile.get("real_name") or ""}
-    prior=n._meal_plan(row,now,profile,parent,conf)
+        if pilot is not None:
+            desc["meal_line"]=pilot.linked_meal_caption(ref,now) is True
+            if not pilot.verify_desc(ref,desc,row,now):raise g.Hold("gov_scope_changed")
+        return desc
+    prior=n._meal_plan(row,now,profile,parent,conf) if pilot is None else n._meal_plan(row,now,profile,parent,conf,pilot=pilot)
     invite,meal=_meal_invite(row,conf,profile)
     scope,activation=b.meal_scope(account=prod.account_key(settings),recipient=prior.recipient,profile=profile,
                 notice_key=row.notice_key,conf=conf,invite=invite,meal=meal,event=parent.event)
     title=conf.conference_name
     b.unique_meal_request(profile,conf,meal,title,now)
-    return {"scope":scope,"activation":activation,"recipient":prior.recipient,"title":title,
+    desc={"scope":scope,"activation":activation,"recipient":prior.recipient,"title":title,
             "purpose":"Meal reminder","before":prior.send_before,"file":None,
             "start":get_datetime(parent.meal_starts_on),"end":get_datetime(parent.meal_ends_on),
             "venue":conf.venue,"organizer":"","summary":"","link":settings.origin+access.auth_path(conf.name),
-            "real_name":profile.get("real_name") or ""}
+            "real_name":profile.get("real_name") or "",
+            "meal_label":f"{meal.meal_period} ngày {get_datetime(meal.meal_date):%d/%m/%Y}"}
+    if pilot is not None and not pilot.verify_desc(ref,desc,row,now):raise g.Hold("gov_scope_changed")
+    return desc
 
 def _safe_snapshot(desc,plan):
     out=[]
@@ -150,9 +160,13 @@ def _safe_snapshot(desc,plan):
     return {"steps":out,"source":"current_intent","transport":"government_v2_reply"}
 
 class GovStore(n.FrappeNoticeStore):
-    def __init__(self,settings):
-        super().__init__(account_key=prod.account_key(settings))
+    def __init__(self,settings,*,pilot=None):
+        if pilot is None:super().__init__(account_key=prod.account_key(settings))
+        else:super().__init__(account_key=prod.account_key(settings),pilot=pilot)
         self.settings=settings;self.hint=None;self.context=None;self.problem=None;self.plan=None;self.wait=None;self.recovery=False
+    def _description(self,ref,row,profile,parent,conf,now):
+        if self.pilot is None:return _locked_description(ref,row,profile,parent,conf,self.settings,now)
+        return _locked_description(ref,row,profile,parent,conf,self.settings,now,pilot=self.pilot)
 
     def due(self,now,limit):
         waiting_limit=min(5,max(1,limit//4)); normal=super().due(now,max(1,limit-waiting_limit)); candidates=[]
@@ -205,7 +219,7 @@ class GovStore(n.FrappeNoticeStore):
         row,profile,parent,conf=self._lock_context(ref); marker=_waiting(row)
         try:
             if not marker or not self.wait or marker!=self.wait:return False
-            current=_locked_description(ref,row,profile,parent,conf,self.settings,now_datetime())
+            current=self._description(ref,row,profile,parent,conf,now_datetime())
             if marker["scope_digest"]!=_scope_digest(current):
                 self._write(ref,{"failure_code":"gov_scope_changed"});return False
             # Only bounded private check time changes, no new log or claim.
@@ -226,7 +240,7 @@ class GovStore(n.FrappeNoticeStore):
         try:
             now=now_datetime(); self.wait=_waiting(row)
             if not n._eligible_due(row,now) and not self.wait:return None
-            desc=_locked_description(ref,row,profile,parent,conf,self.settings,now)
+            desc=self._description(ref,row,profile,parent,conf,now)
             if self.wait and (self.wait["scope_digest"]!=_scope_digest(desc) or now>=desc["before"]):raise g.Hold("gov_scope_changed")
             return desc
         finally:frappe.db.rollback()
@@ -240,12 +254,16 @@ class GovStore(n.FrappeNoticeStore):
             allowed=g.request_texts(desc["title"],meal=scope["scope_kind"]=="Meal")
             pages=[]
             for offset in (0,10,20):
-                page=prod.conversation_page(self.settings,desc["recipient"],offset,10)
+                page=prod.conversation_page(self.settings,desc["recipient"],offset,10) if self.pilot is None else prod.conversation_page(self.settings,desc["recipient"],offset,10,pilot=self.pilot)
                 pages.append(page)
                 if page.get("state")!="ok" or page.get("short"):break
             self.context=g.select_reply(pages,account=self._account_key,oa=self.settings.oa_id,
                 recipient=desc["recipient"],purpose_key=b.purpose_key(scope,desc["purpose"]),
                 allowed_texts=allowed,after_ms=max(_utc_ms(desc["activation"]),_utc_ms(datetime.fromisoformat(self.wait["first_on"])) if self.wait else 0),now_ms=now_ms())
+            if self.pilot is not None:
+                try:
+                    if not self.pilot.verify_context(self.context,now_ms()):raise g.Hold("gov_context_scope")
+                finally:frappe.db.rollback()
             self.recovery=bool(self.wait)
         except (g.Hold,n.Hold) as exc:self.problem=str(exc)
         except Exception:self.problem="gov_context_unavailable"
@@ -261,7 +279,7 @@ class GovStore(n.FrappeNoticeStore):
             self.problem="gov_no_relevant_reply";return ctx,legacy
         frappe.db.savepoint("vptutq_gov_prepare")
         try:
-            desc=_locked_description(ref,row,profile,parent,conf,self.settings,now)
+            desc=self._description(ref,row,profile,parent,conf,now)
             if not b._same_scope(desc["scope"],self.hint["scope"]) or desc["recipient"]!=self.context.recipient:
                 raise g.Hold("gov_scope_changed")
             if self.recovery:
@@ -273,10 +291,13 @@ class GovStore(n.FrappeNoticeStore):
             b.reserve_context(desc["scope"],self.context,now)
             reference,bindings=b.ensure_bindings(desc["scope"],now)
             mode="meal" if desc["scope"]["scope_kind"]=="Meal" else "event"
+            if desc["file"] and not g.valid_file(*desc["file"]):raise g.Hold("gov_file_invalid")
             text=g.render_text(title=desc["title"],start=desc["start"],end=desc["end"],cutoff=desc["before"],
                 venue=desc["venue"],organizer=desc["organizer"],summary=desc["summary"],real_name=desc["real_name"],
                 link=desc["link"],reference=reference,mode=mode,has_file=bool(desc["file"]),
-                reminder=desc["purpose"]=="Reminder")
+                reminder=desc["purpose"]=="Reminder",meal_label=desc.get("meal_label"),
+                file_name=desc["file"][0] if desc["file"] else None,pilot_test=self.pilot is not None,
+                meal_line=desc.get("meal_line") is True)
             message=g.redacted_message(text,bindings,mode=self.settings.government_button_mode,kind=mode)
             if desc["file"]:
                 fname,data=desc["file"]
@@ -300,7 +321,7 @@ class GovStore(n.FrappeNoticeStore):
 
     def check_additional_step(self,claim,row,profile,parent,conf,step,now):
         try:
-            current=_locked_description(claim.ref,row,profile,parent,conf,self.settings,now)
+            current=self._description(claim.ref,row,profile,parent,conf,now)
             if (not b._same_scope(current["scope"],self.hint["scope"]) or current["recipient"]!=claim.plan.recipient
                     or current["before"]!=claim.plan.send_before or current["file"]!=claim.plan.file):
                 raise n.Hold("gov_scope_changed")
@@ -308,13 +329,28 @@ class GovStore(n.FrappeNoticeStore):
 
     def current(self,claim):
         try:
-            if prod.approved_settings()!=self.settings:return False
+            if self.pilot is None:
+                if prod.approved_settings()!=self.settings:return False
+            elif not self.pilot.settings_current(self.settings):return False
             row,profile,parent,conf=self._lock_context(claim.ref)
             if not row or row.state!="Sending" or int(row.attempt_count or 0)!=claim.attempt:return False
             progress=self._progress(row)
             if progress.get("fingerprint")!=claim.plan.fingerprint or not progress.get("active_step"):
                 return False
             self.check_additional_step(claim,row,profile,parent,conf,progress["active_step"],now_datetime())
+            return True
+        except Exception:return False
+        finally:frappe.db.rollback()
+
+    def current_begin(self,claim):
+        if self.pilot is None:return False
+        try:
+            if not self.pilot.settings_current(self.settings):return False
+            row,profile,parent,conf=self._lock_context(claim.ref)
+            if not row or row.state!="Sending" or int(row.attempt_count or 0)!=1 or claim.attempt!=1:return False
+            progress=self._progress(row)
+            if progress.get("fingerprint")!=claim.plan.fingerprint or progress.get("active_step") or progress.get("acknowledged") or progress.get("receipts") or progress.get("account_key")!=self._account_key:return False
+            self.check_additional_step(claim,row,profile,parent,conf,claim.plan.steps[0].name,now_datetime())
             return True
         except Exception:return False
         finally:frappe.db.rollback()
@@ -362,16 +398,19 @@ def _verify_file(settings,store,claim,result):
     receipt={"message_id":result.message_id,"recipient":claim.plan.recipient,
              "attempted_epoch_ms":result.attempted_ms,"expected_kind":"file",
              "account_key":store._account_key,"text_sha256":None}
-    proof=prod.verify_messages(settings,claim.plan.recipient,{"invitation_file":receipt})
+    proof=prod.verify_messages(settings,claim.plan.recipient,{"invitation_file":receipt}) if store.pilot is None else prod.verify_messages(settings,claim.plan.recipient,{"invitation_file":receipt},pilot=store.pilot)
     return proof.get("invitation_file",{}).get("verified") is True
 
-def _run_one(settings,session,token,ref):
-    store=GovStore(settings);store.prepare(ref)
+def _run_one(settings,session,token,ref,*,pilot=None):
+    if pilot is not None and (not prod._pilot_authority(pilot) or pilot.ref!=ref):return "held"
+    store=GovStore(settings) if pilot is None else GovStore(settings,pilot=pilot);store.prepare(ref)
     if store.wait and not store.recovery:
         store.touch_wait(ref);return "waiting_request"
     claim=store.begin(ref,now_datetime(),max_lateness_seconds=settings.max_lateness_seconds)
     if not claim:return "not_claimed"
-    http=FixedGovHttp(session,settings,token,store.context)
+    if pilot is not None and not pilot.bind_claim(store,claim,store.context):
+        store.isolate_exception(ref);return "held"
+    http=FixedGovHttp(session,settings,token,store.context) if pilot is None else FixedGovHttp(session,settings,token,store.context,pilot=pilot)
     try:result,_=http("GET",g.ACCOUNT_URL)
     except Exception:result=None
     account_ok=g.same_account(result,settings.oa_id)

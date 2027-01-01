@@ -151,7 +151,7 @@ def _public_event(event):
     if data.get("transport"):
         safe = {key: data.get(key) for key in ("recipient", "transport", "kind")}
         from food_order_app import secure_oa
-        if data["transport"] in ("zalo","zalo-v2-government-reply") and secure_oa.required(getattr(frappe,"conf",{})):
+        if data["transport"] in ("zalo","zalo-v2-government-reply","zalo-v2-government-active-events") and secure_oa.required(getattr(frappe,"conf",{})):
             # _detail only retrieves these records for the existing office role.
             # No provider IDs, credential/capability URLs or raw payload.
             safe["kind"] = data.get("kind") if data.get("kind") in ("all", "selected", "pending", "new", "tracking") else None

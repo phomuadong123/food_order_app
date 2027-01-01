@@ -1,0 +1,299 @@
+{
+  "doctype": "DocType",
+  "module": "Food Order App",
+  "engine": "InnoDB",
+  "autoname": "hash",
+  "name": "VPTUTQ OA Owner Pilot",
+  "allow_rename": 0,
+  "sort_field": "creation",
+  "sort_order": "DESC",
+  "field_order": [
+    "pilot_key",
+    "plan_sha",
+    "actor_zalo",
+    "state",
+    "reservation_manifest",
+    "reservation_signature",
+    "reservation_digest",
+    "reserved_at",
+    "reserved_until",
+    "primary_manifest",
+    "primary_signature",
+    "primary_digest",
+    "valid_until",
+    "claim_hash",
+    "claimed_on",
+    "dispatch_receipt_sha",
+    "receive_manifest",
+    "receive_signature",
+    "receive_digest",
+    "receive_until",
+    "receive_receipt_sha",
+    "safe_result",
+    "reservation_verifier_pub",
+    "reservation_verifier_digest",
+    "primary_verifier_pub",
+    "primary_verifier_digest"
+  ],
+  "fields": [
+    {
+      "fieldname": "pilot_key",
+      "label": "Mã phiên kiểm thử",
+      "fieldtype": "Data",
+      "read_only": 1,
+      "hidden": 1,
+      "print_hide": 1,
+      "no_copy": 1,
+      "reqd": 1,
+      "unique": 1
+    },
+    {
+      "fieldname": "plan_sha",
+      "label": "Bằng chứng kế hoạch",
+      "fieldtype": "Data",
+      "read_only": 1,
+      "hidden": 1,
+      "print_hide": 1,
+      "no_copy": 1,
+      "reqd": 1,
+      "unique": 1
+    },
+    {
+      "fieldname": "actor_zalo",
+      "label": "Người kiểm thử",
+      "fieldtype": "Link",
+      "read_only": 1,
+      "hidden": 1,
+      "print_hide": 1,
+      "no_copy": 1,
+      "options": "Zalo User Map",
+      "reqd": 1
+    },
+    {
+      "fieldname": "state",
+      "label": "Trạng thái",
+      "fieldtype": "Select",
+      "read_only": 1,
+      "hidden": 0,
+      "print_hide": 1,
+      "no_copy": 1,
+      "options": "Reserved\nPrepared\nDispatching\nDispatch held\nAwaiting response\nReceiving\nReceive held\nClosed",
+      "reqd": 1,
+      "default": "Reserved"
+    },
+    {
+      "fieldname": "reservation_manifest",
+      "fieldtype": "Code",
+      "label": "Chứng thực giữ chỗ",
+      "options": "JSON",
+      "reqd": 1,
+      "read_only": 1,
+      "hidden": 1,
+      "no_copy": 1
+    },
+    {
+      "fieldname": "reservation_signature",
+      "fieldtype": "Data",
+      "label": "Mã xác nhận giữ chỗ",
+      "reqd": 1,
+      "read_only": 1,
+      "hidden": 1,
+      "no_copy": 1
+    },
+    {
+      "fieldname": "reservation_digest",
+      "fieldtype": "Data",
+      "label": "Mã chứng thực giữ chỗ",
+      "reqd": 1,
+      "unique": 1,
+      "read_only": 1,
+      "hidden": 1,
+      "no_copy": 1
+    },
+    {
+      "fieldname": "reserved_at",
+      "fieldtype": "Datetime",
+      "label": "Thời điểm giữ chỗ",
+      "reqd": 1,
+      "read_only": 1,
+      "no_copy": 1
+    },
+    {
+      "fieldname": "reserved_until",
+      "fieldtype": "Datetime",
+      "label": "Hạn giữ chỗ",
+      "reqd": 1,
+      "read_only": 1,
+      "no_copy": 1
+    },
+    {
+      "fieldname": "primary_manifest",
+      "label": "Phạm vi gửi đã duyệt",
+      "fieldtype": "Code",
+      "read_only": 1,
+      "hidden": 1,
+      "print_hide": 1,
+      "no_copy": 1,
+      "options": "JSON",
+      "reqd": 0
+    },
+    {
+      "fieldname": "primary_signature",
+      "label": "Chữ ký phạm vi gửi",
+      "fieldtype": "Data",
+      "read_only": 1,
+      "hidden": 1,
+      "print_hide": 1,
+      "no_copy": 1,
+      "reqd": 0
+    },
+    {
+      "fieldname": "primary_digest",
+      "label": "Bằng chứng phạm vi gửi",
+      "fieldtype": "Data",
+      "read_only": 1,
+      "hidden": 1,
+      "print_hide": 1,
+      "no_copy": 1,
+      "reqd": 0
+    },
+    {
+      "fieldname": "valid_until",
+      "label": "Hạn kiểm thử",
+      "fieldtype": "Datetime",
+      "read_only": 1,
+      "hidden": 0,
+      "print_hide": 1,
+      "no_copy": 1,
+      "reqd": 1
+    },
+    {
+      "fieldname": "claim_hash",
+      "label": "Bằng chứng quyền xử lý",
+      "fieldtype": "Data",
+      "read_only": 1,
+      "hidden": 1,
+      "print_hide": 1,
+      "no_copy": 1
+    },
+    {
+      "fieldname": "claimed_on",
+      "label": "Thời điểm nhận xử lý",
+      "fieldtype": "Datetime",
+      "read_only": 1,
+      "hidden": 1,
+      "print_hide": 1,
+      "no_copy": 1
+    },
+    {
+      "fieldname": "dispatch_receipt_sha",
+      "label": "Bằng chứng gửi",
+      "fieldtype": "Data",
+      "read_only": 1,
+      "hidden": 1,
+      "print_hide": 1,
+      "no_copy": 1
+    },
+    {
+      "fieldname": "receive_manifest",
+      "label": "Phạm vi nhận đã duyệt",
+      "fieldtype": "Code",
+      "read_only": 1,
+      "hidden": 1,
+      "print_hide": 1,
+      "no_copy": 1,
+      "options": "JSON"
+    },
+    {
+      "fieldname": "receive_signature",
+      "label": "Chữ ký phạm vi nhận",
+      "fieldtype": "Data",
+      "read_only": 1,
+      "hidden": 1,
+      "print_hide": 1,
+      "no_copy": 1
+    },
+    {
+      "fieldname": "receive_digest",
+      "label": "Bằng chứng phạm vi nhận",
+      "fieldtype": "Data",
+      "read_only": 1,
+      "hidden": 1,
+      "print_hide": 1,
+      "no_copy": 1
+    },
+    {
+      "fieldname": "receive_until",
+      "label": "Hạn tiếp nhận",
+      "fieldtype": "Datetime",
+      "read_only": 1,
+      "hidden": 0,
+      "print_hide": 1,
+      "no_copy": 1
+    },
+    {
+      "fieldname": "receive_receipt_sha",
+      "label": "Bằng chứng tiếp nhận",
+      "fieldtype": "Data",
+      "read_only": 1,
+      "hidden": 1,
+      "print_hide": 1,
+      "no_copy": 1
+    },
+    {
+      "fieldname": "safe_result",
+      "label": "Kết quả kiểm thử",
+      "fieldtype": "Select",
+      "read_only": 1,
+      "hidden": 0,
+      "print_hide": 1,
+      "no_copy": 1,
+      "options": "\nHeld\nUncertain\nVerified\nClosed"
+    },
+    {
+      "fieldname": "reservation_verifier_pub",
+      "label": "Reservation public verifier",
+      "fieldtype": "Data",
+      "read_only": 1,
+      "hidden": 1,
+      "print_hide": 1,
+      "no_copy": 1
+    },
+    {
+      "fieldname": "reservation_verifier_digest",
+      "label": "Reservation verifier digest",
+      "fieldtype": "Data",
+      "read_only": 1,
+      "hidden": 1,
+      "print_hide": 1,
+      "no_copy": 1
+    },
+    {
+      "fieldname": "primary_verifier_pub",
+      "label": "Dispatch public verifier",
+      "fieldtype": "Data",
+      "read_only": 1,
+      "hidden": 1,
+      "print_hide": 1,
+      "no_copy": 1
+    },
+    {
+      "fieldname": "primary_verifier_digest",
+      "label": "Dispatch verifier digest",
+      "fieldtype": "Data",
+      "read_only": 1,
+      "hidden": 1,
+      "print_hide": 1,
+      "no_copy": 1
+    }
+  ],
+  "permissions": [
+    {
+      "role": "System Manager",
+      "read": 1
+    }
+  ],
+  "allow_import": 0,
+  "allow_copy": 0,
+  "track_changes": 0
+}

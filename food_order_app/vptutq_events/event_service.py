@@ -40,9 +40,10 @@ def request_file(file):
     return name, contents
 
 
-def create_form():
+def create_form(*, return_principal=False):
     request = getattr(frappe.local, "request", None)
     if request and request.mimetype == "application/x-www-form-urlencoded":
+        if return_principal:identity.deny()
         user, body = a.post_payload()
         return user, body, None
     if (not request or request.method != "POST" or request.args
@@ -58,9 +59,14 @@ def create_form():
         identity.deny()
     if type(files["invitation"]) is not list or len(files["invitation"]) != 1:
         identity.deny()
-    user = identity.write_user(form["dashboard_csrf"][0], admin_only=True)
-    body = a.parse_object(form["payload"][0])
-    return user, body, request_file(files["invitation"][0])
+    if return_principal:
+        principal=identity.write_principal(form["dashboard_csrf"][0],admin_only=True)
+        user=principal.user
+    else:
+        user=identity.write_user(form["dashboard_csrf"][0],admin_only=True)
+    body=a.parse_object(form["payload"][0])
+    file=request_file(files["invitation"][0])
+    return (user,body,file,principal) if return_principal else (user,body,file)
 
 
 def canonical_request_id(value):
@@ -197,7 +203,23 @@ def _event_metadata(body, *, resolve=True):
 
 
 def create_event():
+    # An ordinary non-HTTP caller/older test adapter may have no request
+    # object. Never change its existing form/auth path; real header is exact.
+    try:request=frappe.local.request
+    except (AttributeError,KeyError):request=None
+    try:atomic_header=request.headers.get("X-VPTUTQ-Owner-Atomic-Intent") if request is not None else None
+    except (AttributeError,KeyError):atomic_header=None
+    if atomic_header is not None:
+        # This exact private signed atomic path reuses the native form/body.
+        # An invalid or unavailable intent never becomes an ordinary create.
+        from . import owner_pilot_atomic_native as atomic
+        try:return atomic.create_from_request()
+        except atomic.Hold:identity.deny()
     user,body,file=create_form()
+    return _create_event_body(user,body,file)
+
+
+def _create_event_body(user,body,file):
     keys={"metadata","response_deadline","guest_ids","notify_ids","milestones","request_id"}
     a.checked_keys(body,keys|({"meals"} if "meals" in body else set())|({"organizer_agency"} if "organizer_agency" in body else set()))
     meal_specs=body.get("meals",[])

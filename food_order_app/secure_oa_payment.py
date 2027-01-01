@@ -71,7 +71,7 @@ def deliver_review(notice):
     try:
         outcome = deliver(row.recipient_map,uid,row.message_text,current_recipient)
         state = {"verified":"Verified","rejected":"Rejected","acknowledged":"Unverified","held":"Held","unknown":"Unknown"}.get(outcome.get("state"),"Unknown")
-        safe = {key:outcome[key] for key in ("state","reason","attempted","verified","attempted_epoch_ms","provider_message_id","provider_message_time") if key in outcome}
+        safe = {key:outcome[key] for key in ("state","reason","attempted","verified","attempted_epoch_ms","provider_message_id","provider_message_time","transport","fee_accounting_verified","quota_before","quota_after") if key in outcome}
         frappe.db.set_value(TABLE,row.name,{"state":state,"reason":safe.get("reason") or "transport_interrupted",
                                            "provider_result":json.dumps(safe,separators=(",",":")),"finished_on":now_datetime()})
         frappe.db.commit()

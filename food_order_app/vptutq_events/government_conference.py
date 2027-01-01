@@ -153,7 +153,7 @@ def _claim_child(event,child,settings,hint,context,*,recovery=False):
     ref,hashes=b.ensure_bindings(scope,now)
     text=g.render_text(title=title,start=None,end=None,cutoff=get_datetime(conf.deadline),
         real_name=profile.get("real_name") or "",venue=meal.venue or conf.venue,link=settings.origin+access.auth_path(conf.name),
-        reference=ref,mode="meal",meal_label=label)
+        reference=ref,mode="meal",meal_label=label,display_title=conf.conference_name)
     msg=g.redacted_message(text,hashes,mode=settings.government_button_mode,kind="meal")
     step.update(state="claimed",content=text,action_hashes=hashes,claimed_on=str(now),
                 fingerprint=_plan_fingerprint(scope,context,msg))

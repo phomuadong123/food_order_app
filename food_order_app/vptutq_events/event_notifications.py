@@ -45,8 +45,11 @@ def _require(condition,code):
         _hold(code)
 
 
-def _recipient(profile):
-    uid=oa_identity.recipient(profile,require_account=True)
+def _recipient(profile,pilot=None):
+    if pilot is None:uid=oa_identity.recipient(profile,require_account=True)
+    else:
+        from .owner_pilot_authority import PilotAuthority
+        uid=pilot.resolve_native_recipient(profile) if type(pilot) is PilotAuthority else None
     _require(uid,"recipient_unavailable")
     return uid
 
@@ -138,8 +141,8 @@ def _invitation_confirmation(row,event):
     return {"text":text}
 
 
-def _event_plan(row,now,profile,event):
-    recipient=_recipient(profile)
+def _event_plan(row,now,profile,event,*,pilot=None):
+    recipient=_recipient(profile) if pilot is None else _recipient(profile,pilot)
     end=get_datetime(event.ends_on)
     if row.kind=="Creator":
         _require(row.recipient_zalo==event.creator_zalo and not row.invitation and row.purpose=="Recap","recipient_scope")
@@ -172,7 +175,7 @@ def _meal_steps(link,conf,origin):
     return (Step("meal_reminder",{"text":text}),),min(get_datetime(conf.deadline),get_datetime(link.meal_ends_on))
 
 
-def _meal_plan(row,now,profile,link,conf):
+def _meal_plan(row,now,profile,link,conf,*,pilot=None):
     _require(native._state(conf,now) in (native.OPEN,native.SCHEDULED) and now<get_datetime(link.meal_ends_on),
              "registration_window_closed")
     invitation=frappe.db.get_value(native.INVITE,{"name":row.invitation,"conference":conf.name,
@@ -181,7 +184,7 @@ def _meal_plan(row,now,profile,link,conf):
     origin=production_origin()
     _require(origin,"origin_unavailable")
     steps,cutoff=_meal_steps(link,conf,origin)
-    return Plan(row.notice_key,_recipient(profile),steps,send_before=cutoff)
+    return Plan(row.notice_key,_recipient(profile) if pilot is None else _recipient(profile,pilot),steps,send_before=cutoff)
 
 
 def _intent(ref,row,profile,parent,conf,now):
@@ -235,11 +238,30 @@ def _latest_verification_state(row):
 
 class FrappeNoticeStore:
     """Worker-only commits enforce exactly one active attempt per notice."""
-    def __init__(self, plan_validator=None,account_key=None):
+    def __init__(self, plan_validator=None,account_key=None,*,pilot=None):
+        if pilot is not None:
+            from .owner_pilot_authority import PilotAuthority
+            _require(type(pilot) is PilotAuthority,"invalid_owner_pilot_authority")
+        self.pilot=pilot
         self._plan_validator = plan_validator
         self._account_key=account_key if isinstance(account_key,str) and len(account_key)==64 and all(c in "0123456789abcdef" for c in account_key) else None
 
+    def _pilot_reserved(self,ref,now):
+        # Ordinary store always honors only exact private signed reservation.
+        # Future scoped pilot subclass requires separate current dispatch grant
+        # before bypassing its own reservation; never a public parameter.
+        if self.pilot is not None and self.pilot.owns_dispatch_ref(ref,now):return False
+        from . import owner_pilot_reservation_native as reserve
+        return ref in reserve.active_reserved_refs(frappe,now,only_ref=ref)
+
     def due(self,now,limit):
+        from . import owner_pilot_reservation_native as reserve
+        reserved=frozenset(reserve.active_reserved_refs(frappe,now))
+        # At most two exact owner notice refs; release native reservation locks
+        # before the ordinary read scan. Overfetch backfills reserved rows so
+        # unrelated users cannot be starved by holding pilot notices.
+        frappe.db.rollback()
+        if len(reserved)>2:raise Hold("invalid_owner_pilot_reservation")
         rows=[]
         for doctype in TABLES:
             values=frappe.db.sql(f"""
@@ -248,9 +270,9 @@ class FrappeNoticeStore:
                        AND evaluated_on IS NULL AND COALESCE(attempt_count,0)=0
                        AND COALESCE(failure_code,'')<>'notice_worker_interrupted'))
                 ORDER BY due_on,name LIMIT %s
-            """,(now,limit),as_dict=True)
+            """,(now,limit+len(reserved)),as_dict=True)
             rows.extend((get_datetime(value.due_on),doctype,value.name) for value in values)
-        result=[(doctype,name) for _,doctype,name in sorted(rows)[:limit]]
+        result=[(doctype,name) for _,doctype,name in sorted(rows) if (doctype,name) not in reserved][:limit]
         # The due scan is only a hint. Never keep that older REPEATABLE READ
         # snapshot across a later atomic claim or metadata edit.
         frappe.db.rollback()
@@ -347,6 +369,8 @@ class FrappeNoticeStore:
     def evaluate_offline(self,ref,now,reason):
         row,profile,parent,native_conf=self._lock_context(ref)
         now=now_datetime()
+        if self._pilot_reserved(ref,now):
+            frappe.db.rollback();return False
         if not _eligible_due(row,now):
             frappe.db.rollback();return False
         context,snapshot=_intent(ref,row,profile,parent,native_conf,now)
@@ -355,10 +379,13 @@ class FrappeNoticeStore:
         return True
 
     def intended(self,ref,row,profile,parent,native_conf,now):
-        return _intent(ref,row,profile,parent,native_conf,now)
+        context,snapshot=_intent(ref,row,profile,parent,native_conf,now)
+        if self.pilot is not None:context["recipient_uid"]=self.pilot.resolve_native_recipient(profile)
+        return context,snapshot
 
     def planned(self,ref,row,profile,parent,native_conf,now):
-        return _event_plan(row,now,profile,parent) if ref[0]==a.NOTICE else _meal_plan(row,now,profile,parent,native_conf)
+        if self.pilot is None:return _event_plan(row,now,profile,parent) if ref[0]==a.NOTICE else _meal_plan(row,now,profile,parent,native_conf)
+        return _event_plan(row,now,profile,parent,pilot=self.pilot) if ref[0]==a.NOTICE else _meal_plan(row,now,profile,parent,native_conf,pilot=self.pilot)
 
     def check_additional_step(self,claim,row,profile,parent,native_conf,step,now):
         pass
@@ -374,6 +401,8 @@ class FrappeNoticeStore:
     def begin(self,ref,now,*,max_lateness_seconds):
         row,profile,parent,native_conf=self._lock_context(ref)
         now=now_datetime()
+        if self._pilot_reserved(ref,now):
+            frappe.db.rollback();return None
         if not self.eligible_begin(row,now):
             frappe.db.rollback();return None
         context,snapshot=self.intended(ref,row,profile,parent,native_conf,now)
@@ -438,7 +467,7 @@ class FrappeNoticeStore:
             frappe.db.rollback()
             return False
         try:
-            _require(_recipient(profile)==claim.plan.recipient,"recipient_changed")
+            _require((_recipient(profile) if self.pilot is None else _recipient(profile,self.pilot))==claim.plan.recipient,"recipient_changed")
             if claim.ref[0]==a.NOTICE and row.kind=="Guest":
                 _require(frappe.db.get_value(a.GUEST,{"name":row.invitation,"event":parent.name,
                     "zalo_user":row.recipient_zalo,"notify_selected":1,"is_current":1},"name",for_update=True),"recipient_scope")

@@ -22,8 +22,8 @@ HEADER = "VĂN PHÒNG TỈNH ỦY TỈNH TUYÊN QUANG"
 HEX = re.compile(r"[0-9a-f]{64}\Z", re.ASCII)
 TOKEN = re.compile(r"#VPT1\.[A-Za-z0-9_-]{32,64}\Z", re.ASCII)
 REF = re.compile(r"[A-Z2-7]{12,20}\Z", re.ASCII)
-CHOICES = {"THAMDU":"Tham dự","VANG":"Không tham dự","DUTHAY":"Dự thay",
-           "DONGY":"Đồng ý","KHONGDONGY":"Không đồng ý"}
+CHOICES = {'THAMDU': 'Tham dự', 'VANG': 'Không tham dự', 'DUTHAY': 'Dự thay', 'DONGY': 'Đăng ký cơm', 'KHONGDONGY': 'Không đăng ký'}
+_LEGACY_MEAL_CHOICES = {'DONGY': 'Đồng ý', 'KHONGDONGY': 'Không đồng ý'}
 EVENT_CHOICES = ("THAMDU","VANG","DUTHAY")
 MEAL_CHOICES = ("DONGY","KHONGDONGY")
 
@@ -226,30 +226,46 @@ def time_line(start,end=None):
     return f"{start:%H:%M %d/%m/%Y} – {end:%H:%M %d/%m/%Y}"
 
 def render_text(*, title, start, end, cutoff, real_name="", venue="", summary="", organizer="",
-                link, reference, mode="event", has_file=False, meal_line=False, reminder=False, meal_label=None):
+                link, reference, mode="event", has_file=False, meal_line=False, reminder=False, meal_label=None,
+                file_name=None,pilot_test=False,display_title=None):
     title=safe_field(title,140)
-    if not title or not safe_link(link) or not isinstance(reference,str) or not REF.fullmatch(reference):
+    shown=safe_field(display_title,140) if display_title is not None else title
+    if not title or not shown or not safe_link(link) or not isinstance(reference,str) or not REF.fullmatch(reference) or type(has_file)is not bool or type(pilot_test)is not bool:
         raise Hold("gov_template_invalid")
     name=safe_name(real_name)
     greeting="Kính gửi đồng chí "+name+"," if name else "Kính gửi đồng chí,"
     meal=mode=="meal"
     if mode not in ("event","meal"):raise Hold("gov_template_invalid")
     heading="THÔNG BÁO ĐĂNG KÝ CƠM HỘI NGHỊ" if meal else "THÔNG BÁO NHẮC LỊCH HỘI NGHỊ" if reminder else "THÔNG BÁO MỜI DỰ HỘI NGHỊ"
-    lines=[HEADER,"",heading,"",greeting,"",
-           ("Bữa ăn: " if meal else "Văn phòng Tỉnh ủy trân trọng kính mời đồng chí tham dự ")+title+("" if meal else "."),
-           "• Bữa ăn: "+safe_field(meal_label,140) if meal and safe_field(meal_label,140) else "• Thời gian: "+time_line(start,end)]
+    intro=("Văn phòng Tỉnh ủy thông báo đăng ký dùng cơm hội nghị như sau:" if meal else
+           "Văn phòng Tỉnh ủy trân trọng nhắc lịch hội nghị sau:" if reminder else
+           "Văn phòng Tỉnh ủy trân trọng kính mời đồng chí tham dự hội nghị sau:")
+    lines=[HEADER,"",heading,""]
+    if pilot_test:lines.extend(["NỘI DUNG KIỂM THỬ – Chỉ gửi đến tài khoản đã được chỉ định; không phải giấy mời hoặc thông báo chính thức.",""])
+    lines.extend([greeting,"",intro,"• Hội nghị: "+shown])
+    label=safe_field(meal_label,140)
+    if meal and label:lines.append("• Bữa ăn: "+label)
+    # Standalone child may have only native day and meal period. The label
+    # contains both; never invent a clock time. Linked native child has exact
+    # start/end and must show both the meal label and the time.
+    if start is not None:lines.append("• Thời gian: "+time_line(start,end))
+    elif not meal or not label or end is not None:raise Hold("gov_time_invalid")
     if safe_field(venue,500):lines.append("• Địa điểm: "+safe_field(venue,500))
     if safe_field(organizer,140):lines.append("• Đơn vị chủ trì: "+safe_field(organizer,140))
+    # Native worker supplies this only from the exact validated private file.
+    # If display normalization would change the name, do not claim a fake name.
+    if has_file and not meal and type(file_name)is str and file_name and safe_field(file_name,140)==file_name and "/" not in file_name and "\\" not in file_name:
+        lines.append("• Tệp đính kèm: "+file_name)
     tail=["• Hạn đăng ký: "+time_line(cutoff) if meal else "• Hạn xác nhận tham dự: "+time_line(cutoff),"",
-          "Vui lòng chọn phương án đăng ký cho bữa ăn nêu trên." if meal else
-          "Kính đề nghị đồng chí xem giấy mời đã gửi ở trên và chọn phương án xác nhận tham dự." if has_file else
-          "Kính đề nghị đồng chí chọn phương án xác nhận tham dự."]
+          "Kính đề nghị đồng chí xác nhận việc đăng ký dùng cơm trước thời hạn nêu trên." if meal else
+          "Kính đề nghị đồng chí xem giấy mời đã gửi ở trên và xác nhận phương án tham dự trước thời hạn nêu trên." if has_file else
+          "Kính đề nghị đồng chí xác nhận phương án tham dự trước thời hạn nêu trên."]
     if not meal:
-        tail.append("Nếu dự thay, vui lòng bổ sung đầy đủ họ tên và đơn vị người dự thay.")
+        tail.append("Trường hợp cử người dự thay, kính đề nghị cung cấp họ tên và đơn vị công tác của người dự thay.")
     if not meal and meal_line:
-        tail.append("Nếu có lời mời dùng cơm hội nghị, đồng chí đăng ký từng bữa theo hạn riêng trên hệ thống.")
-    tail.extend(["",("Máy tính: COM "+reference+" DONGY/KHONGDONGY") if meal else
-                 ("Máy tính: PHANHOI "+reference+" THAMDU/VANG; hoặc DUTHAY "+reference+" <Họ tên> | <Đơn vị>"),
+        tail.append("Việc đăng ký dùng cơm hội nghị thực hiện riêng cho từng bữa theo thông báo tương ứng.")
+    tail.extend(["",("Phản hồi trên máy tính: COM "+reference+" DONGY/KHONGDONGY") if meal else
+                 ("Phản hồi trên máy tính: PHANHOI "+reference+" THAMDU/VANG; hoặc DUTHAY "+reference+" <Họ tên> | <Đơn vị>"),
                  "Xem chi tiết: "+link,"","Trân trọng!"])
     optional=safe_field(summary,500)
     if optional and len("\n".join(lines+["• Nội dung: "+optional]+tail))<=MAX_TEXT:
@@ -311,7 +327,7 @@ def materialize_message(message, resolve, *, mode):
     actual=[]
     for button,choice in zip(buttons,expected):
         if (not isinstance(button,dict) or set(button)!={"title","type","payload"}
-                or button["title"]!=CHOICES[choice] or button["type"]!=mode
+                or button["title"] not in (CHOICES[choice],_LEGACY_MEAL_CHOICES.get(choice,CHOICES[choice])) or button["type"]!=mode
                 or mode not in ("oa.query.hide","oa.query.show") or not isinstance(button["payload"],dict)
                 or set(button["payload"])!={"binding_hash"}):
             raise Hold("gov_template_invalid")

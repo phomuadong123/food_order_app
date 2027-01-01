@@ -30,7 +30,11 @@
   "secret_retired",
   "activated_on",
   "sent_epoch_ms",
-  "provider_message_hash"
+  "provider_message_hash",
+  "active_acceptance_ref",
+  "active_receipt_sha",
+  "active_attempted_epoch_ms",
+  "active_accepted_on"
  ],
  "fields": [
   {
@@ -248,6 +252,42 @@
    "read_only": 1,
    "hidden": 1,
    "print_hide": 1
+  },
+  {
+   "fieldname": "active_acceptance_ref",
+   "label": "Active acceptance reference",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1,
+   "print_hide": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "active_receipt_sha",
+   "label": "Active receipt digest",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1,
+   "print_hide": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "active_attempted_epoch_ms",
+   "label": "Active attempted time",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1,
+   "print_hide": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "active_accepted_on",
+   "label": "Active accepted on",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "hidden": 1,
+   "print_hide": 1,
+   "no_copy": 1
   }
  ],
  "permissions": [

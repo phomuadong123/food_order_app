@@ -32,14 +32,20 @@ def read_user(*, admin_only=False):
     return principal.user
 
 
-def write_user(csrf, *, admin_only=False):
+def write_principal(csrf, *, admin_only=False):
+    # Same actual native Dashboard POST authentication and map/session locks.
+    # Atomic event reservation additionally needs the already locked session.
     access.no_store()
     principal = dashboard_auth.require_post(csrf)
     if not principal or not access.eligible(principal.user):
         deny()
     if admin_only and not admin(principal.user):
         deny()
-    return principal.user
+    return principal
+
+
+def write_user(csrf, *, admin_only=False):
+    return write_principal(csrf, admin_only=admin_only).user
 
 
 def name_of(user):

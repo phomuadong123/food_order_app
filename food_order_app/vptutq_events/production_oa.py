@@ -83,7 +83,7 @@ def approved_settings():
     conf = frappe.conf
     transport=conf.get("vptutq_event_notice_transport")
     if (conf.get("vptutq_event_notice_provider_approved") is not True
-            or transport not in ("zalo-v2","zalo-v2-government-reply")
+            or transport not in ("zalo-v2","zalo-v2-government-reply","zalo-v2-government-active-events")
             or getattr(frappe.flags, "in_test", False)
             or getattr(frappe.local, "request", None) is not None
             or conf.get("vptutq_disposable_test_scope") or conf.get("vptutq_demo")
@@ -102,7 +102,16 @@ def approved_settings():
     if (not _safe_string(name) or not _safe_string(app_id) or oa_id is None
             or type(lateness) is not int or not 1 <= lateness <= 300):
         return None
-    if transport=="zalo-v2-government-reply":
+    if transport=="zalo-v2-government-active-events":
+        from . import government_active_event_policy as active
+        raw=conf.get("vptutq_government_active_event_from")
+        try:
+            cutover=datetime.strptime(raw,"%Y-%m-%d %H:%M:%S")
+            if cutover.strftime("%Y-%m-%d %H:%M:%S")!=raw:return None
+        except (ValueError,TypeError):return None
+        result=Settings(site,origin,name,app_id,lateness,oa_id,active.MODE,"oa.query.show",cutover)
+        if active.policy(frappe,result)is None:return None
+    elif transport=="zalo-v2-government-reply":
         if (not secure_oa.required(conf) or conf.get("vptutq_government_reply_approved") is not True
                 or conf.get("vptutq_government_reply_exclusive") is not True
                 or type(conf.get("vptutq_government_oa_type")) is not int or conf.get("vptutq_government_oa_type")!=4
@@ -121,15 +130,29 @@ def approved_settings():
     return result
 
 
-def _token(settings):
+def _pilot_authority(pilot):
+    from .owner_pilot_authority import PilotAuthority
+    return type(pilot) is PilotAuthority
+
+def _reservation_read_authority(value):
+    from .owner_pilot_qualify import ReservationReadAuthority
+    return type(value) is ReservationReadAuthority
+
+def _token(settings,*,pilot=None,reservation_read=None):
     # Recheck current explicit gate and exact selected row for every network
     # step; this also observes inherited externally refreshed access tokens.
     # There is no implicit account fallback or token refresh.
-    if approved_settings() != settings:
+    if pilot is not None and reservation_read is not None:return None
+    if reservation_read is not None:
+        if not _reservation_read_authority(reservation_read) or not reservation_read.settings_current(settings):return None
+    elif pilot is None:
+        if approved_settings() != settings:return None
+    elif not _pilot_authority(pilot) or not pilot.settings_current(settings):
         return None
     try:
         if secure_oa.required(frappe.conf):
             return secure_oa.access_token(frappe, settings)
+        if pilot is not None or reservation_read is not None:return None  # never legacy token/fallback for private owner
         row = frappe.db.get_value("Zalo Config", settings.config_name,
                                   ("name", "app_id", "access_token", "need_relogin"), as_dict=True)
         if not row or row.get("name") != settings.config_name or row.get("app_id") != settings.app_id or row.get("need_relogin"):
@@ -265,7 +288,7 @@ class _FixedHttp:
             return WireResult(None,attempted)
 
 
-def conversation_page(settings,recipient_uid,offset,count=10):
+def conversation_page(settings,recipient_uid,offset,count=10,*,pilot=None,reservation_read=None):
     """Official documented conversation GET only; safe normalized bounded page.
 
     Current scope and credentials are rechecked before every request. Raw
@@ -275,9 +298,18 @@ def conversation_page(settings,recipient_uid,offset,count=10):
     uid=_numeric_uid(recipient_uid)
     refused={"state":"unavailable","items":[],"short":False,"requested_epoch_ms":None,"observed_epoch_ms":None}
     if (uid is None or type(offset) is not int or not 0<=offset<=90
-            or type(count) is not int or not 1<=count<=10 or approved_settings()!=settings):
+            or type(count) is not int or not 1<=count<=10):
         return refused
-    try:token=_token(settings)
+    if pilot is not None and reservation_read is not None:return refused
+    if reservation_read is not None:
+        if not _reservation_read_authority(reservation_read) or not reservation_read.read_allowed(settings,uid,offset,count):return refused
+    elif pilot is None:
+        if approved_settings()!=settings:return refused
+    elif not _pilot_authority(pilot) or not pilot.read_allowed(settings,uid,offset,count):
+        return refused
+    try:
+        if reservation_read is not None:token=_token(settings,reservation_read=reservation_read)
+        else:token=_token(settings) if pilot is None else _token(settings,pilot=pilot)
     except Exception:return refused
     if token is None:return refused
     started=None
@@ -293,6 +325,12 @@ def conversation_page(settings,recipient_uid,offset,count=10):
     except Exception:
         return refused|{"state":"transport_unknown","requested_epoch_ms":started,
                         "observed_epoch_ms":time.time_ns()//1_000_000 if started is not None else None}
+    return _conversation_rows(result, count, started, observed)
+
+
+def _conversation_rows(result, count, started, observed):
+    """Normalizes the identical fixed V2 readback for scoped OA text workers."""
+    refused={"state":"unavailable","items":[],"short":False,"requested_epoch_ms":None,"observed_epoch_ms":None}
     unknown=refused|{"state":"invalid_response","requested_epoch_ms":started,"observed_epoch_ms":observed}
     if (not isinstance(result,dict) or type(result.get("error")) is not int or result["error"]!=0
             or not isinstance(result.get("data"),list) or len(result["data"])>count):
@@ -379,12 +417,16 @@ def match_conversation_records(oa_id,recipient_uid,expected,fetch_page):
     return result
 
 
-def verify_messages(settings,recipient_uid,expected):
+def verify_messages(settings,recipient_uid,expected,*,pilot=None):
     """Production-only fixed official conversation verification."""
-    if approved_settings()!=settings or any(item.get("account_key")!=account_key(settings) for item in expected.values()):
+    if pilot is None:
+        allowed=approved_settings()==settings
+    else:
+        allowed=_pilot_authority(pilot) and pilot.read_allowed(settings,recipient_uid,0,10) and bool(expected) and all(item.get("recipient")==recipient_uid for item in expected.values())
+    if not allowed or any(item.get("account_key")!=account_key(settings) for item in expected.values()):
         return {step:{"verified":False,"reason":"provider_account_changed"} for step in expected}
     return match_conversation_records(settings.oa_id,recipient_uid,expected,
-        lambda offset,count:conversation_page(settings,recipient_uid,offset,count))
+        lambda offset,count:conversation_page(settings,recipient_uid,offset,count) if pilot is None else conversation_page(settings,recipient_uid,offset,count,pilot=pilot))
 
 
 def dispatch_configured(run,*,offline=None,reconcile=None):
@@ -405,6 +447,9 @@ def dispatch_configured(run,*,offline=None,reconcile=None):
         except Exception:
             frappe.db.rollback()
             return {"delivery_enabled":False,"worker_completed":False,"reason":"notice_evaluation_interrupted"}
+    if getattr(settings,"transport","zalo-v2")=="zalo-v2-government-active-events":
+        from .government_active_worker import run_configured
+        return run_configured(settings,offline=offline,reconcile=reconcile)
     if getattr(settings,"transport","zalo-v2")=="zalo-v2-government-reply":
         from .government_worker import run_configured
         return run_configured(settings,offline=offline,reconcile=reconcile)

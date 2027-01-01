@@ -19,7 +19,8 @@
   "committed_floor",
   "pending_state",
   "lease_key",
-  "lease_until"
+  "lease_until",
+  "route_kind"
  ],
  "fields": [
   {
@@ -122,6 +123,14 @@
    "label": "Hạn khóa xử lý",
    "fieldtype": "Datetime",
    "read_only": 1
+  },
+  {
+   "fieldname": "route_kind",
+   "label": "Active polling route",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1,
+   "no_copy": 1
   }
  ],
  "permissions": [

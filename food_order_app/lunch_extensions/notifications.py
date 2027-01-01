@@ -246,7 +246,9 @@ def deliver_outbox_notification(notification):
         secure = secure_oa.required(frappe.conf)
         if secure:
             verified = response.get("verified") is True and response.get("state") == "verified"
-            outcome, reason, status = response["state"], response["reason"], "Delivered" if verified else "Failed"
+            outcome, reason = response["state"], response["reason"]
+            active_accepted = response.get("transport")=="zalo-v2-government-active-text" and outcome=="acknowledged"
+            status = "Delivered" if verified else "Accepted" if active_accepted else "Failed"
             payload["delivery"].update(response)
         else:
             # Historical enum Delivered means OA accepted submission, not receipt.
@@ -264,7 +266,7 @@ def deliver_outbox_notification(notification):
     payload["delivery"].update(outcome=outcome, reason=reason, verified_delivery=verified, finished_at=str(now()))
     frappe.db.set_value("Lunch Adjustment Notification", notification,
                         {"status": status, "payload": json.dumps(payload, ensure_ascii=False)}, update_modified=False)
-    if outcome not in ("oa_accepted","verified"):
+    if outcome not in ("oa_accepted","verified") and not (status=="Accepted" and outcome=="acknowledged"):
         frappe.log_error(title="Lunch extension Zalo notification delivery", message=f"Delivery outcome: {outcome}; {reason}")
     return {"accepted": outcome in ("oa_accepted","acknowledged","verified"), "delivered": verified, "outcome": outcome}
 

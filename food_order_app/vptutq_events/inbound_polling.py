@@ -75,7 +75,7 @@ def _candidates(account,now,tail,scope=None):
         JOIN `tabZalo User Map` u ON u.name=i.zalo_user
         LEFT JOIN `tabVPTUTQ OA Follower` o ON o.linked_map=u.name AND o.state='Linked'
         LEFT JOIN `tabVPTUTQ OA Poll Checkpoint` c
-          ON c.account_key=%s AND c.recipient_zalo=u.name AND c.recipient_uid_hash=SHA2(COALESCE(o.oa_uid,u.zalo_id),256)
+          ON c.account_key=%s AND c.recipient_zalo=u.name AND c.recipient_uid_hash=SHA2(COALESCE(o.oa_uid,u.zalo_id),256) AND COALESCE(c.route_kind,'')<>'Government active event'
         WHERE i.guest_visible=1 AND e.ends_on>=%s AND u.oa_follower=1 AND COALESCE(u.zalo_id,'')<>''
           AND (o.name IS NULL OR (o.account_scope=%s AND o.app_uid=u.zalo_id))
           """+proof+"""
@@ -96,7 +96,7 @@ def _government_candidates(account,now,tail,scope):
         JOIN `tabZalo User Map` u ON u.name=b.actor_zalo
         LEFT JOIN `tabVPTUTQ OA Follower` o ON o.linked_map=u.name AND o.state='Linked'
         LEFT JOIN `tabVPTUTQ OA Poll Checkpoint` c ON c.account_key=%s AND c.recipient_zalo=u.name
-          AND c.recipient_uid_hash=SHA2(COALESCE(o.oa_uid,u.zalo_id),256)
+          AND c.recipient_uid_hash=SHA2(COALESCE(o.oa_uid,u.zalo_id),256) AND COALESCE(c.route_kind,'')<>'Government active event'
         WHERE b.account_key=%s AND b.activated_on IS NOT NULL AND b.cutoff>=%s
           AND b.recipient_hash=SHA2(COALESCE(o.oa_uid,u.zalo_id),256)
           AND u.oa_follower=1 AND COALESCE(u.zalo_id,'')<>''
@@ -120,10 +120,13 @@ CHECK_FIELDS=("name","cursor_key","account_key","recipient_zalo","recipient_uid_
               "committed_floor","committed_head","pending_state","lease_key","lease_until","next_poll_on","state")
 
 
-def _claim(account,candidate,tail,*,government=False):
+def _claim(account,candidate,tail,*,government=False,active_settings=None):
     if not isinstance(candidate.zalo_id,str) or len(candidate.zalo_id)>200:
         return None
-    actor=_actor(candidate.name,candidate.zalo_id,account)
+    if active_settings is not None:
+        from .government_active_receive import GeneralActiveReceiveAuthority
+        actor=GeneralActiveReceiveAuthority(active_settings).actor(candidate.name,candidate.zalo_id,account)
+    else:actor=_actor(candidate.name,candidate.zalo_id,account)
     if not actor:
         frappe.db.rollback();return None
     # Recheck the actual published-invitation scope after locking the actor,
@@ -136,7 +139,11 @@ def _claim(account,candidate,tail,*,government=False):
         WHERE i.zalo_user=%s AND i.guest_visible=1 AND e.ends_on>=%s
     """,(actor.name,now-timedelta(hours=tail)))
     floor=rows[0][0] if len(rows)==1 else None
-    if government:
+    if active_settings is not None:
+        scopes=frappe.db.sql("""SELECT MIN(active_attempted_epoch_ms) FROM `tabVPTUTQ OA Action Binding` WHERE account_key=%s AND actor_zalo=%s AND recipient_hash=%s AND active_accepted_on IS NOT NULL AND cutoff>=%s""",(account,actor.name,_hash(candidate.zalo_id),now-timedelta(hours=tail)))
+        stamp=scopes[0][0] if len(scopes)==1 else None
+        floor=inbound.epoch_local(int(stamp)) if isinstance(stamp,str)and stamp.isascii()and stamp.isdigit()else None
+    elif government:
         scopes=frappe.db.sql("""SELECT MIN(issued_on) FROM `tabVPTUTQ OA Action Binding`
             WHERE account_key=%s AND actor_zalo=%s AND recipient_hash=%s AND activated_on IS NOT NULL AND cutoff>=%s""",
             (account,actor.name,_hash(candidate.zalo_id),now-timedelta(hours=tail)))
@@ -145,11 +152,12 @@ def _claim(account,candidate,tail,*,government=False):
     if floor is None:
         frappe.db.rollback();return None
     uid_hash=_hash(candidate.zalo_id)
-    key=d.digest(["oa-inbound-checkpoint-v1",account,candidate.name,uid_hash])
+    key=d.digest(["oa-active-event-checkpoint-v1"if active_settings is not None else "oa-inbound-checkpoint-v1",account,candidate.name,uid_hash])
     row=frappe.db.get_value(CHECKPOINT,{"cursor_key":key},CHECK_FIELDS,as_dict=True,for_update=True)
     if not row:
-        doc=a.insert(CHECKPOINT,{"cursor_key":key,"account_key":account,"recipient_zalo":candidate.name,
-                                 "recipient_uid_hash":uid_hash,"state":"Pending","pending_state":"{}"})
+        values={"cursor_key":key,"account_key":account,"recipient_zalo":candidate.name,"recipient_uid_hash":uid_hash,"state":"Pending","pending_state":"{}"}
+        if active_settings is not None:values["route_kind"]="Government active event"
+        doc=a.insert(CHECKPOINT,values)
         row=frappe.db.get_value(CHECKPOINT,doc.name,CHECK_FIELDS,as_dict=True,for_update=True)
     if (not row or row.account_key!=account or row.recipient_zalo!=candidate.name or
             row.recipient_uid_hash!=uid_hash):
@@ -162,12 +170,17 @@ def _claim(account,candidate,tail,*,government=False):
     frappe.db.set_value(CHECKPOINT,row.name,{"lease_key":lease,"lease_until":now+timedelta(seconds=LEASE_SECONDS),
         "state":"Polling","reason":None,"last_polled_on":now})
     frappe.db.commit()
-    return dict(row)|{"lease_key":lease,"uid":candidate.zalo_id,"floor":get_datetime(floor)}
+    value=dict(row)|{"lease_key":lease,"uid":candidate.zalo_id,"floor":get_datetime(floor)}
+    if active_settings is not None:value["active_settings"]=active_settings
+    return value
 
 
 def _locked(claim):
     # Consistent actor-map -> checkpoint -> event/invitation/receipt lock order.
-    actor=_actor(claim["recipient_zalo"],claim["uid"],claim["account_key"])
+    if claim.get("active_settings")is not None:
+        from .government_active_receive import GeneralActiveReceiveAuthority
+        actor=GeneralActiveReceiveAuthority(claim["active_settings"]).actor(claim["recipient_zalo"],claim["uid"],claim["account_key"])
+    else:actor=_actor(claim["recipient_zalo"],claim["uid"],claim["account_key"])
     row=frappe.db.get_value(CHECKPOINT,claim["name"],CHECK_FIELDS,as_dict=True,for_update=True) if actor else None
     if (not row or row.account_key!=claim["account_key"] or row.cursor_key!=claim["cursor_key"] or
             row.recipient_uid_hash!=claim["recipient_uid_hash"] or row.lease_key!=claim["lease_key"] or
@@ -339,7 +352,15 @@ def _process_rows(claim,settings,page,action,reason,approved):
         envelope={"schema":"vptutq-oa-conversation-reply-v1","account_key":claim["account_key"],
             "expected_actor":claim["recipient_zalo"],"expected_uid":claim["uid"],"oa_id":settings.oa_id,
             "requested_epoch_ms":page["requested"],"observed_epoch_ms":page["observed"],"ambiguous_time":ambiguous,**row}
-        result=inbound.accept_verified(envelope,lambda verified:verified)
+        if claim.get("active_settings")is not None:
+            from .government_active_receive import GeneralActiveReceiveAuthority
+            from .government_reply_contract import parse_action
+            authority=GeneralActiveReceiveAuthority(settings)
+            parsed=parse_action(row["message"])
+            if authority.receive_action(envelope,parsed)is None and authority.recognized(envelope,parsed)is None:
+                frappe.db.rollback();continue  # unrelated/foreign conversation, no receipt
+            result=inbound._accept_timed(envelope,ordinary_active=authority)
+        else:result=inbound.accept_verified(envelope,lambda verified:verified)
         state=result.get("status")
         if state not in ("recorded","held","duplicate","conflict"):
             frappe.db.rollback();return None
@@ -360,7 +381,9 @@ def _poll(claim,settings,fetch,budget,approved):
             return None
         if not _save(claim,{}):
             return None
-        return _page(fetch(settings,claim["uid"],offset,count=COUNT))
+        page=_page(fetch(settings,claim["uid"],offset,count=COUNT))
+        if page and claim.get("active_settings")is not None and any((x["from_id"],x["to_id"])!=((claim["uid"],settings.oa_id)if x["src"]==1 else (settings.oa_id,claim["uid"]))for x in page["items"]):return None
+        return page
     page0=read(0)
     if page0 is None:
         _finish(claim,"Needs review","page_unavailable",pending=pending);return Counter(poll_held=1)
@@ -403,6 +426,43 @@ def _poll(claim,settings,fetch,budget,approved):
     return results
 
 
+def _scheduled_active_event_inbound(settings):
+    from .government_active_event_policy import policy,MODE
+    from .government_active_receive import candidates,GeneralActiveReceiveAuthority
+    from .government_active_event_wire import Wire
+    from .production_oa import approved_settings,_token,account_key
+    try:
+        tail=_tail_hours()
+        if settings.transport!=MODE or not policy(frappe,settings)or tail is None or frappe.db.get_single_value("System Settings","time_zone")!="Asia/Ho_Chi_Minh":
+            frappe.db.rollback();return {"inbound_enabled":False,"provider_calls":0}
+        budget=time.monotonic()+POLL_BUDGET_SECONDS;counts=Counter();account=account_key(settings)
+        rows=candidates(settings,now_datetime(),tail,MAX_RECIPIENTS)
+    except Exception:
+        frappe.db.rollback();return {"inbound_enabled":False,"provider_calls":0}
+    for candidate in rows:
+        claim=None
+        try:
+            if time.monotonic()>=budget or approved_settings()!=settings:break
+            claim=_claim(account,candidate,tail,active_settings=settings)
+            if not claim:continue
+            token=_token(settings)
+            if not token:_finish(claim,"Needs review","provider_credential_unavailable");continue
+            authority=GeneralActiveReceiveAuthority(settings)
+            def current(secret):
+                try:return bool(authority.actor(candidate.name,candidate.zalo_id,account)and _locked(claim)and _token(settings)==secret)
+                except Exception:return False
+                finally:frappe.db.rollback()
+            with Wire(frappe,settings,token,candidate.zalo_id,"receive",current)as obj:
+                if not obj.account():_finish(claim,"Needs review","provider_account_unverified");continue
+                counts.update(_poll(claim,settings,lambda s,u,offset,count:obj.page(offset,count),budget,approved_settings))
+        except Exception:
+            frappe.db.rollback()
+            if claim:
+                try:_finish(claim,"Needs review","poll_interrupted")
+                except Exception:frappe.db.rollback()
+            counts["interrupted"]+=1
+    return {"inbound_enabled":True,"mode":MODE,"outcomes":dict(counts)}
+
 def scheduled_inbound():
     """Private scheduled VPTUTQ job; disabled before any credential/client."""
     from .production_oa import approved_settings,conversation_page
@@ -411,6 +471,7 @@ def scheduled_inbound():
         frappe.db.rollback();return {"inbound_enabled":False,"reason":"provider_configuration_unavailable","provider_calls":0}
     if settings is None:
         return {"inbound_enabled":False,"provider_calls":0}
+    if settings.transport=="zalo-v2-government-active-events":return _scheduled_active_event_inbound(settings)
     account_probe_calls=0
     try:
         tail=_tail_hours()

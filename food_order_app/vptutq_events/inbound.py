@@ -139,7 +139,7 @@ def _receipt_key(account,message_id):
     return d.digest(["oa-conversation-inbound-v1",account,message_id])
 
 
-def _accept_timed(data):
+def _accept_timed(data,*,pilot=None,active=None,ordinary_active=None):
     """One source-authenticated retrieval; caller commits receipt+response.
 
     Only private conversation polling supplies these verified envelopes, not
@@ -165,7 +165,39 @@ def _accept_timed(data):
           "provider_epoch_ms":str(data["time"]) if occurred is not None else None,
           "provider_occurred_on":occurred,"fetched_on":fetched}
     # Lock the same actor map first as website response and event editing.
-    actor=oa_identity.inbound_actor(data["expected_actor"],data["expected_uid"],account=data["account_key"],oa_id=data["oa_id"])
+    ordinary_held=None
+    if ordinary_active is not None:
+        from .government_active_receive import GeneralActiveReceiveAuthority
+        from .government_reply_contract import parse_action as parse_ordinary_action
+        if active is not None or pilot is not None or type(ordinary_active)is not GeneralActiveReceiveAuthority:return {"status":"not_verified","reason":"invalid_envelope"}
+        parsed_ordinary=parse_ordinary_action(data["message"])
+        scoped=ordinary_active.receive_action(data,parsed_ordinary)
+        if not scoped:
+            known=ordinary_active.recognized(data,parsed_ordinary)
+            if not known:return {"status":"not_verified","reason":"invalid_envelope"}
+            actor,binding,reason=known
+            ordinary_held=(reason,{"actor_zalo":actor.name,"action_binding":binding.name,"action_choice":binding.choice})
+        else:actor=scoped[0]
+    elif active is not None:
+        from .owner_pilot_active_native import ActiveReceiveAuthority
+        from .government_reply_contract import parse_action as parse_active_action
+        if pilot is not None or type(active)is not ActiveReceiveAuthority:return {"status":"not_verified","reason":"invalid_envelope"}
+        parsed_active=parse_active_action(data["message"])
+        scoped=active.receive_action(data,parsed_active)
+        if not scoped:return {"status":"not_verified","reason":"invalid_envelope"}
+        actor=scoped[0]
+    elif pilot is None:
+        actor=oa_identity.inbound_actor(data["expected_actor"],data["expected_uid"],account=data["account_key"],oa_id=data["oa_id"])
+    else:
+        # Private scoped caller only, exact signed five binding identities.
+        # Reject unrelated/foreign/ordinary grammar before receipt writes.
+        from . import production_oa as prod
+        from .government_reply_contract import parse_action as parse_pilot_action
+        if not prod._pilot_authority(pilot):return {"status":"not_verified","reason":"invalid_envelope"}
+        parsed_pilot=parse_pilot_action(data["message"])
+        scoped=pilot.receive_action(data,parsed_pilot)
+        if not scoped:return {"status":"not_verified","reason":"invalid_envelope"}
+        actor=scoped[0]
     prior=frappe.db.get_value(TIMED_RECEIPT,{"receipt_key":key},
                              ("name","payload_digest"),as_dict=True,for_update=True)
     if prior:
@@ -190,6 +222,7 @@ def _accept_timed(data):
         return hold("invalid_direction")
     if data["type"]!="text":
         return hold("unsupported_message_type")
+    if ordinary_held is not None:return hold(ordinary_held[0],ordinary_held[1])
     from .government_reply_contract import parse_action
     parsed_action=parse_action(data["message"])
     if parsed_action is not None:
@@ -201,7 +234,9 @@ def _accept_timed(data):
         if frappe.db.get_value(RECEIPT,{"receipt_key":old_id_key},"name",for_update=True):
             return hold("legacy_duplicate")
         from .government_actions import apply_verified_action
-        return apply_verified_action(data,actor,base,hold,parsed_action)
+        if ordinary_active is not None:return apply_verified_action(data,actor,base,hold,parsed_action,ordinary_active=ordinary_active)
+        if active is not None:return apply_verified_action(data,actor,base,hold,parsed_action,active=active)
+        return apply_verified_action(data,actor,base,hold,parsed_action) if pilot is None else apply_verified_action(data,actor,base,hold,parsed_action,pilot=pilot)
     code=_message_code(data["message"])
     if code is None:
         return hold("not_event_reply")

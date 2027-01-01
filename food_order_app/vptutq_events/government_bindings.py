@@ -20,7 +20,8 @@ SCOPE_FIELDS=("account_key","actor_zalo","recipient_hash","notice_key","scope_ki
               "event","event_invitation","conference","conference_invitation","conference_meal",
               "response_epoch","cutoff")
 BINDING_FIELDS=("name","binding_key","token_hash","desktop_hash","desktop_ref","choice",
-                "issued_on","secret_retired","activated_on","sent_epoch_ms","provider_message_hash")+SCOPE_FIELDS
+                "issued_on","secret_retired","activated_on","sent_epoch_ms","provider_message_hash",
+                "active_acceptance_ref","active_receipt_sha","active_attempted_epoch_ms","active_accepted_on")+SCOPE_FIELDS
 
 def private_worker():
     if getattr(frappe.local,"request",None) is not None:
@@ -192,7 +193,7 @@ def activate(scope,hashes,message_id,attempted_ms,now):
         raise g.Hold("gov_binding_activation")
     for choice,token_hash in hashes.items():
         row=frappe.db.get_value(BINDING,{"token_hash":token_hash},BINDING_FIELDS,as_dict=True,for_update=True)
-        if not row or not _same_scope(row,scope) or row.choice!=choice or row.secret_retired:
+        if not row or not _same_scope(row,scope) or row.choice!=choice or row.secret_retired or any(row.get(k)for k in ("active_acceptance_ref","active_receipt_sha","active_attempted_epoch_ms","active_accepted_on")):
             raise g.Hold("gov_binding_activation")
         if row.activated_on:
             if row.provider_message_hash!=g.digest(message_id) or row.sent_epoch_ms!=str(attempted_ms):
@@ -200,6 +201,28 @@ def activate(scope,hashes,message_id,attempted_ms,now):
         else:
             frappe.db.set_value(BINDING,row.name,{"activated_on":now,"sent_epoch_ms":str(attempted_ms),
                 "provider_message_hash":g.digest(message_id)},update_modified=False)
+
+def activate_active(scope,hashes,receipt,acceptance_ref,now):
+    """Ordinary active accepted CTA; independent of legacy provider-ID activation.
+    Caller owns actual native step audit/notice transaction. No fake ID.
+    """
+    private_worker()
+    stamp=receipt.get("attempted_epoch_ms") if type(receipt)is dict else None
+    choices=g.EVENT_CHOICES if scope["scope_kind"]=="Event"else g.MEAL_CHOICES if scope["scope_kind"]=="Meal"else ()
+    if (type(receipt)is not dict or not choices or tuple(hashes)!=choices or receipt.get("state")!="accepted"or receipt.get("fee_alert")is not False
+        or not g.epoch(stamp)or not isinstance(acceptance_ref,str)or not acceptance_ref or len(acceptance_ref)>140
+        or receipt.get("binding_hashes")!=list(hashes.values())or not now<_time(scope["cutoff"])):
+        raise g.Hold("active_event_binding_acceptance")
+    digest=_digest(receipt)
+    for choice,token_hash in hashes.items():
+        row=frappe.db.get_value(BINDING,{"token_hash":token_hash},BINDING_FIELDS,as_dict=True,for_update=True)
+        if (not row or not _same_scope(row,scope)or row.choice!=choice or row.secret_retired
+            or row.activated_on or row.provider_message_hash or row.sent_epoch_ms):
+            raise g.Hold("active_event_binding_scope")
+        values={"active_acceptance_ref":acceptance_ref,"active_receipt_sha":digest,"active_attempted_epoch_ms":str(stamp),"active_accepted_on":now}
+        if any(row.get(k)for k in values):
+            if any(str(row.get(k)or "")!=str(v)for k,v in values.items()):raise g.Hold("active_event_binding_changed")
+        else:frappe.db.set_value(BINDING,row.name,values,update_modified=False)
 
 def retire_expired(limit=100):
     """Remove exact expired encrypted payloads, preserve safe immutable hash."""

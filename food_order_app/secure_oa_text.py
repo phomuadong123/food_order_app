@@ -21,6 +21,14 @@ def deliver(profile_name, raw_uid, text, current_recipient):
             or not isinstance(text, str) or not 1 <= len(text) <= remote.MAX_OA_TEXT
             or not profile_name or not raw_uid):
         return result
+    # Gov direct active quota is distinct from event/reply and V3. A
+    # Government or explicit malformed transport never falls back to V3.
+    conf = frappe.conf
+    if ("vptutq_secure_text_transport" in conf or conf.get("vptutq_government_oa_type") == 4
+            or conf.get("vptutq_oa_follower_sync_oa_type") == 4
+            or conf.get("vptutq_oa_follower_sync_transport") == "zalo-v2-government"):
+        from food_order_app import secure_oa_active_text
+        return secure_oa_active_text.deliver(profile_name, raw_uid, text, current_recipient)
     settings = remote.approved_settings()
     if not settings:
         return result
