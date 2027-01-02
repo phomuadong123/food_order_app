@@ -369,6 +369,26 @@ def _process_rows(claim,settings,page,action,reason,approved):
     return results
 
 
+def active_page_failure_reason(raw):
+    # Never persist provider text, row values, IDs, or arbitrary state strings.
+    import re
+    state=raw.get("state") if isinstance(raw,dict) else None
+    fixed={"active_page_transport_exception","active_page_http_invalid","active_page_provider_envelope",
+           "active_page_provider_error_range","active_page_provider_data_shape","active_page_provider_row_shape",
+           "active_page_fee_marker","active_page_http_body_unavailable","active_page_row_not_object",
+           "active_page_row_message_id","active_page_row_src","active_page_row_endpoint","active_page_row_time",
+           "active_page_row_type","active_page_row_message_text","active_page_row_message_nontext"}
+    if isinstance(state,str) and (state in fixed or re.fullmatch(r"active_page_http_[1-5][0-9]{2}",state)
+           or re.fullmatch(r"active_page_provider_error_-?[0-9]{1,6}",state)
+           or re.fullmatch(r"active_page_row_type_(?:outgoing|incoming)_(?:missing|null|nonstring|empty|long|whitespace|control|reserved|other)",state)):
+        return state
+    if state=="ok":
+        items=raw.get("items")
+        if isinstance(items,list) and all(isinstance(row,dict) and type(row.get("time"))is int for row in items) and any(items[i]["time"]>items[i-1]["time"] for i in range(1,len(items))):
+            return "active_page_order_invalid"
+        return "active_page_normalized_shape"
+    return "active_page_unknown_shape"
+
 def _poll(claim,settings,fetch,budget,approved):
     if not inbound.canonical_uid(claim["uid"]):
         _finish(claim,"Needs review","invalid_recipient");return Counter(poll_held=1)
@@ -376,17 +396,28 @@ def _poll(claim,settings,fetch,budget,approved):
     if pending is None:
         _finish(claim,"Needs review","checkpoint_invalid");return Counter(poll_held=1)
     results=Counter()
+    page_reason="page_unavailable"
+    active=claim.get("active_settings")is not None
     def read(offset):
+        nonlocal page_reason
+        page_reason="page_unavailable"
         if time.monotonic()>=budget or approved()!=settings or offset<0 or offset>MAX_OFFSET:
+            if active:page_reason="active_page_cursor_guard"
             return None
         if not _save(claim,{}):
+            if active:page_reason="active_page_claim_changed"
             return None
-        page=_page(fetch(settings,claim["uid"],offset,count=COUNT))
-        if page and claim.get("active_settings")is not None and any((x["from_id"],x["to_id"])!=((claim["uid"],settings.oa_id)if x["src"]==1 else (settings.oa_id,claim["uid"]))for x in page["items"]):return None
+        raw=fetch(settings,claim["uid"],offset,count=COUNT)
+        if active:
+            diagnostic=active_page_failure_reason(raw)
+            if diagnostic:page_reason=diagnostic
+        page=_page(raw)
+        if page and active and any((x["from_id"],x["to_id"])!=((claim["uid"],settings.oa_id)if x["src"]==1 else (settings.oa_id,claim["uid"]))for x in page["items"]):
+            page_reason="active_page_peer_mismatch";return None
         return page
     page0=read(0)
     if page0 is None:
-        _finish(claim,"Needs review","page_unavailable",pending=pending);return Counter(poll_held=1)
+        _finish(claim,"Needs review",page_reason,pending=pending);return Counter(poll_held=1)
     if pending and pending["head"]==page0["head"] and pending["head_page"]==page0["signature"] and pending["floor"]==str(claim["floor"]):
         scan=pending
         if scan["offset"]>MAX_OFFSET:
@@ -400,7 +431,7 @@ def _poll(claim,settings,fetch,budget,approved):
                 _finish(claim,"Pending","bounded_continuation",pending=scan);return results
             page=read(offset);used+=1
             if page is None:
-                _finish(claim,"Needs review","page_unavailable",pending=scan);results["poll_held"]+=1;return results
+                _finish(claim,"Needs review",page_reason,pending=scan);results["poll_held"]+=1;return results
         # Confirm page continuity before any business interpretation from it.
         action,reason,next_scan=_transition(scan,page,offset,claim["floor"])
         if action=="hold" and reason=="page_overlap_changed":
