@@ -64,15 +64,15 @@ def _session():
                 status=DAILY_STATUS.get(window, "Đang mở"))
 
 
-def _invite_options(request):
+def _invite_options(request, prefix="invite"):
     # GET presentation parameters only; never accepted by dashboard.enter.
     args=request.args if request else {}
-    raw_page=args.get("invite_page","1")
-    raw_size=args.get("invite_page_size",str(INVITE_PAGE_SIZE))
+    raw_page=args.get(prefix+"_page","1")
+    raw_size=args.get(prefix+"_page_size",str(INVITE_PAGE_SIZE))
     page=int(raw_page) if isinstance(raw_page,str) and fullmatch(r"[1-9][0-9]{0,8}",raw_page) else 1
     size=int(raw_size) if isinstance(raw_size,str) and fullmatch(r"[1-9][0-9]{0,2}",raw_size) else INVITE_PAGE_SIZE
     size=size if size in INVITE_PAGE_SIZES else INVITE_PAGE_SIZE
-    search=args.get("invite_search","")
+    search=args.get(prefix+"_search","")
     try:
         like_term(search)
     except ValueError:
@@ -80,21 +80,48 @@ def _invite_options(request):
     return page,size,search.strip()
 
 
-def _invites(person, page=1, size=INVITE_PAGE_SIZE, search=""):
-    # Exact own invitation and native non-draft scope for both count and page.
-    # EXISTS prevents duplicate invitations from creating duplicate conference cards.
+def _event_invites(person, page=1, size=INVITE_PAGE_SIZE, search=""):
+    # Exact current invitations only. Scalar response is unknown on corrupt
+    # duplicate rows; EXISTS keeps one card per event regardless of duplicates.
     query="""
-        SELECT c.name,c.conference_name,c.status,c.registration_starts_on,c.deadline,c.starts_on,c.ends_on
+        SELECT e.name,e.title,e.starts_on,e.ends_on,e.response_deadline,
+          (SELECT CASE WHEN COUNT(*)=1 THEN MIN(i.response_state) ELSE NULL END
+           FROM `tabVPTUTQ Event Guest` i WHERE i.event=e.name AND i.zalo_user=%s AND i.is_current=1) AS answer
+        FROM `tabVPTUTQ Event` e
+        WHERE EXISTS (SELECT 1 FROM `tabVPTUTQ Event Guest` i
+            WHERE i.event=e.name AND i.zalo_user=%s AND i.is_current=1)
+          AND COALESCE(e.title,'') LIKE %s ESCAPE '!'
+        ORDER BY e.starts_on DESC,e.name
+    """
+    rows,info=query_page(frappe.db,query,(person.name,person.name,like_term(search)),page,size)
+    labels={"Pending":"Chưa phản hồi","Attend":"Tham dự","Absent":"Không tham dự","Substitute":"Dự thay"}
+    return dict(info,items=[dict(name=row.name,title=row.title,deadline=str(row.response_deadline or ""),
+        starts_on=str(row.starts_on or ""),ends_on=str(row.ends_on or ""),answer=labels.get(row.answer,"Chưa có thông tin")) for row in rows])
+
+
+def _invites(person, page=1, size=INVITE_PAGE_SIZE, search=""):
+    # Native child grain, current own invitation, no parent-event entitlement.
+    # A scalar duplicate-safe projection never chooses a conflicting answer.
+    from food_order_app.vptutq_events.report_access import answer
+    query="""
+        SELECT c.name,c.conference_name,c.status,c.registration_starts_on,c.deadline,c.starts_on,c.ends_on,
+               m.name AS meal_id,m.meal_date,m.meal_period,
+          (SELECT CASE WHEN COUNT(*)=1 THEN MIN(i.answers) ELSE NULL END
+           FROM `tabConference Invitation` i WHERE i.conference=c.name AND i.zalo_user=%s) AS answers,
+          (SELECT COUNT(*) FROM `tabConference Invitation` i WHERE i.conference=c.name AND i.zalo_user=%s) AS invited_rows
         FROM `tabMeal Conference` c
+        INNER JOIN `tabConference Meal` m ON m.parent=c.name AND m.parenttype='Meal Conference' AND m.parentfield='meals'
         WHERE c.status<>%s AND EXISTS (SELECT 1 FROM `tabConference Invitation` i
             WHERE i.conference=c.name AND i.zalo_user=%s)
             AND COALESCE(c.conference_name,'') LIKE %s ESCAPE '!'
-        ORDER BY c.starts_on DESC,c.name
+        ORDER BY m.meal_date DESC,c.starts_on DESC,c.name,m.name
     """
-    rows,info=query_page(frappe.db,query,(conference_api.DRAFT,person.name,like_term(search)),page,size)
+    rows,info=query_page(frappe.db,query,(person.name,person.name,conference_api.DRAFT,person.name,like_term(search)),page,size)
+    labels={"Registered":"Đã đăng ký","Declined":"Không đăng ký","Pending":"Chưa đăng ký"}
     items=[dict(name=row.name,title=row.conference_name,status=conference_api._state(row),
-                deadline=str(row.deadline or ""),starts_on=str(getattr(row,"starts_on",None) or ""),
-                ends_on=str(getattr(row,"ends_on",None) or "")) for row in rows]
+                deadline=str(row.deadline or ""),starts_on=str(row.starts_on or ""),ends_on=str(row.ends_on or ""),
+                meal_date=str(row.meal_date or ""),meal_period=row.meal_period or "",
+                answer=labels.get(answer(row.answers,row.meal_id) if row.invited_rows==1 else None,"Chưa có thông tin")) for row in rows]
     return dict(info,items=items)
 
 
@@ -110,7 +137,7 @@ def page_context():
     result = dict(authenticated=False, login_available=auth.login_available(), person="", role="",
                   can_daily=False, can_payment=False, can_manage=False, can_office=False, can_stats=False, can_invites=False,
                   session=None, invites=[], invite_pager=page_window(0,1,INVITE_PAGE_SIZE), invite_search="",
-                  invite_page_sizes=INVITE_PAGE_SIZES, finance_available=False, csrf_token="", dashboard_csrf="",
+                  invite_page_sizes=INVITE_PAGE_SIZES, event_invites=[], event_invite_pager=page_window(0,1,INVITE_PAGE_SIZE), event_invite_search="", finance_available=False, csrf_token="", dashboard_csrf="",
                   notice=RETRY_NOTICE if request and request.args.get("access") == "retry" else EMPTY_NOTICE)
     principal = auth.current()
     if not principal:
@@ -126,13 +153,17 @@ def page_context():
     invite_page,invite_size,invite_search=_invite_options(request)
     invite_pager=_invites(user,invite_page,invite_size,invite_search) if can_invites else page_window(0,1,invite_size)
     invites=invite_pager.pop("items",[])
+    event_page,event_size,event_search=_invite_options(request,"event_invite")
+    event_pager=_event_invites(user,event_page,event_size,event_search) if can_invites else page_window(0,1,event_size)
+    events=event_pager.pop("items",[])
     result.update(caps, authenticated=True, person=access.greeting_name_of(user),
                   role=ROLES[_business_role(user)] if can_invites else "Chưa được cấp quyền",
                   # Restore the inherited daily/wallet Home sections for
                   # eligible active roles, alongside Phase 2 event functions.
                   session=_session() if caps["can_daily"] else None,
                   can_invites=bool(can_invites), invites=invites, invite_pager=invite_pager, invite_search=invite_search,
-                  timeline_now=str(now_datetime()) if invites else "",
+                  event_invites=events,event_invite_pager=event_pager,event_invite_search=event_search,
+                  timeline_now=str(now_datetime()) if invites or events else "",
                   finance_available=caps["can_payment"] and _finance_available(),
                   dashboard_csrf=csrf, csrf_token=frappe.sessions.get_csrf_token(),
                   notice="" if caps["can_daily"] or can_invites else INACTIVE_NOTICE)

@@ -180,11 +180,11 @@
     // A picker owns one unique Set; filter/tab/page changes never replace it.
     function picker(config){
         const selected=config.selected, known=new Map((config.known||[]).map(p=>[p.id,p])), unavailable=new Set();
-        let tab=config.groupMode?(config.groupId?"existing":"all"):"all", group=null, search="", page=1, seq=0,pickSize=pageSize,reviewSize=pageSize;
+        let tab=config.groupMode?(config.groupId?"existing":"all"):"mine", group=null, search="", page=1, seq=0,pickSize=pageSize,reviewSize=pageSize;
         let groupCache=new Map(), selectionReviewPage=1;
         let reviewTimer=null;
-        const root=el("div",{}), summary=el("div",{class:"ev-summary"}), bar=el("div",{}), body=el("div",{class:"ev-select-list"}), bottom=el("div",{}),
-            review=el("section",{class:"ev-card"}), error=errNode();
+        const root=el("div",{class:"ev-guest-picker"}), summary=el("div",{class:"ev-summary"}), bar=el("div",{}), body=el("div",{class:"ev-select-list"}), bottom=el("div",{}),
+            review=el("section",{class:"ev-card",hidden:true}), error=errNode();
         root.append(summary,bar,error,body,bottom,review);
         const org=orgFilter(()=>{page=1;load();});
         let previousSelection=JSON.stringify([...selected].sort());
@@ -217,17 +217,21 @@
         function setId(id,on){if(on)selected.add(id);else selected.delete(id);}
         function makeBar(){
             clear(bar);
-            const model=config.groupMode?(config.groupId?[["existing","Thành viên hiện có"],["all","Tất cả người quan tâm OA"]]:[["all","Tất cả người quan tâm OA"]]):
-                [["all","Tất cả người quan tâm OA"],["mine","Nhóm của tôi"],["shared","Nhóm dùng chung"]];
+            const model=config.groupMode?(config.groupId?[["existing","Thành viên hiện có"],["all","Người quan tâm Zalo OA"]]:[["all","Người quan tâm Zalo OA"]]):
+                [["mine","Nhóm tôi tạo"],["shared","Nhóm công khai"],["all","Người quan tâm Zalo OA"]];
             bar.append(tabs(model,tab,k=>{tab=k;group=null;search="";page=1;load();}));
             if(group)bar.append(actions(button("← Danh sách nhóm",()=>{group=null;search="";page=1;load();}),
-                el("strong",{},group.title),button("Chọn hoặc bỏ toàn bộ thành viên đủ điều kiện của nhóm",()=>bulkGroup(group),false,{"data-bulk-pick":"1",disabled:coordinator.busy()})));
+                el("strong",{},group.title),groupActions(group)));
             const q=input("picker_search",search,{maxlength:120,placeholder:group?"Tìm thành viên":tab==="all"||tab==="existing"?"Tìm họ tên, tên Zalo, đơn vị, phòng ban":"Tìm nhóm"});
             const b=button("Tìm kiếm",()=>{search=q.value.trim();page=1;load();});
             q.addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();b.click()}});
             bar.append(el("div",{class:"ev-filter"},field("Tìm kiếm",q),actions(b)));if(group||["all","existing"].includes(tab))bar.append(org.node);
         }
-        async function bulkGroup(g){
+        function groupActions(g){
+            return actions(button("Chọn nhóm",()=>bulkGroup(g,true),true,{"data-bulk-pick":"1",disabled:coordinator.busy()}),
+                button("Bỏ nhóm",()=>bulkGroup(g,false),false,{"data-bulk-pick":"1",disabled:coordinator.busy()}));
+        }
+        async function bulkGroup(g,selectAll){
             if(coordinator.busy())return;
             await coordinator.exclusive(async()=>{
                 setBulkDisabled(true);U.localStatus(error,"Đang đối chiếu thành viên…");
@@ -235,8 +239,8 @@
                     const r=await U.call("group_selection",{group_id:g.id});
                     if(!root.isConnected)return;
                     if(!Array.isArray(r.available_members))throw new Error("Không thể tải nhóm.");
-                    const ids=r.available_members,remove=ids.every(id=>selected.has(id));
-                    ids.forEach(id=>setId(id,!remove));groupCache.set(g.id,r);
+                    const ids=r.available_members;
+                    ids.forEach(id=>setId(id,selectAll));groupCache.set(g.id,r);
                     note();await load();U.localStatus(error,"Đã cập nhật lựa chọn.");
                 }catch(e){if(root.isConnected)U.localStatus(error,e.message,true);}
                 finally{setBulkDisabled(false);}
@@ -255,11 +259,10 @@
                 if(epoch!==seq||!root.isConnected)return;
                 page=r.page;clear(body);
                 if(groupsView){
-                    if(!r.items.length)body.append(empty("Chưa tìm thấy nhóm khách mời."));
+                    if(!r.items.length)body.append(empty(search?"Không tìm thấy nhóm phù hợp.":tab==="mine"?"Bạn chưa tạo nhóm nào.":"Chưa có nhóm công khai."),actions(button("Chọn từ tất cả người quan tâm Zalo OA",()=>{tab="all";group=null;search="";page=1;load();})));
                     for(const g of r.items)body.append(el("div",{class:"ev-card"},el("strong",{},g.title),
                         el("p",{class:"ev-subtle"},[groupNames[g.visibility],g.member_count+" thành viên",g.owner_name].filter(Boolean).join(" · ")),
-                        actions(button("Xem thành viên",()=>{group=g;search="";page=1;load()}),
-                            button("Chọn hoặc bỏ thành viên nhóm",()=>bulkGroup(g),false,{"data-bulk-pick":"1",disabled:coordinator.busy()}))));
+                        actions(groupActions(g),button("Xem thành viên",()=>{group=g;search="";page=1;load()}))));
                 }else{
                     const people=r.items;
                     people.forEach(p=>{known.set(p.id,p);p.available===false?unavailable.add(p.id):unavailable.delete(p.id);});
@@ -369,7 +372,7 @@
         }
         async function load(){
             const id=++seq;memberSeq++;members.removeAttribute("aria-busy");clear(members);clear(choice);
-            choice.append(tabs([["mine","Nhóm của tôi"],["shared","Nhóm dùng chung"]],groupState.tab,k=>{groupState.tab=k;groupState.page=1;activeGroup=null;load();}));
+            choice.append(tabs([["mine","Nhóm tôi tạo"],["shared","Nhóm công khai"]],groupState.tab,k=>{groupState.tab=k;groupState.page=1;activeGroup=null;load();}));
             area.setAttribute("aria-busy","true");clear(area);area.append(empty("Đang tải…"));
             try{
                 const r=await U.call("groups",groupState);
@@ -425,7 +428,7 @@
             initial:{organizer:{id:existing?.organizer_agency||"",label:existing?.organizer_agency?meta.organizer.value:"",legacy:existing?.organizer_agency?"":meta.organizer.value}},
             onChange:values=>{meta.organizer.value=values.organizer.id?values.organizer.label:"";U.setDirty(true);sync();}});
         const checks=Object.fromEntries(milestones.map(([k])=>[k,el("input",{type:"checkbox",name:k,checked:editing&&Boolean(existing.milestones[k])})]));
-        const chosenSummary=el("p",{class:"ev-summary"}), sendToggle=el("input",{type:"checkbox",onchange:e=>{sendAll=e.target.checked;recipients.clear();if(sendAll)selected.forEach(x=>recipients.add(x));sync();}});
+        const sendToggle=el("input",{type:"checkbox",onchange:e=>{sendAll=e.target.checked;recipients.clear();if(sendAll)selected.forEach(x=>recipients.add(x));sync();}});
         const noticeStatus=el("p",{class:"ev-subtle"}),attachmentHint=el("p",{class:"ev-note",hidden:true}),reviewStatus=el("p",{class:"ev-summary"}),formErrors=errNode();
         let mealEditor=null;
         const accompany=editing?null:el("input",{type:"checkbox",name:"with_meals"});
@@ -459,7 +462,6 @@
             if(sendAll)selected.forEach(id=>recipients.add(id));
             sendToggle.checked=sendAll;
             noticeStatus.textContent=recipients.size+"/"+selected.size+" khách mời được chọn nhận thông báo";
-            chosenSummary.textContent=selected.size+" khách mời đã chọn";
             mealEditor?.refresh();
             reviewStatus.textContent=selected.size+" khách mời · "+recipients.size+" người nhận · "+Object.values(checks).filter(c=>c.checked).length+" mốc thông báo"+(accompany?.checked?" · "+(mealEditor?.count()||0)+" bữa cơm":"");
             const possibleInvitation=recipients.size>0&&["creation","before_24h","before_1h"].some(k=>checks[k].checked);
@@ -545,20 +547,20 @@
                     }
                 },m.errors),true);
                 const m=U.modal("Rà soát trước khi lưu",el("div",{},deflist([["Khách mời",body.guest_ids.length],["Người nhận thông báo",body.notify_ids.length],["Mốc thông báo",Object.values(body.milestones).filter(Boolean).length],["Bữa cơm hội nghị",(body.meals||[]).length]]),
-                    (body.meals||[]).map(meal=>card(meal.title||body.metadata.title,deflist([["Khách mời",meal.guest_ids.length],["Người nhận thông báo",meal.notify_ids.length],["Hạn đăng ký",date(meal.deadline)]]))),
+                    (body.meals||[]).map(meal=>card(meal.title||body.metadata.title,deflist([["Khách mời",meal.guest_ids.length],["Người nhận thông báo",meal.notify_ids.length],["Lịch thông báo",meal.notify_on_open?"Khi mở đăng ký"+(meal.notify_times.length?" + "+meal.notify_times.length+" mốc khác":""):meal.notify_times.length?meal.notify_times.length+" mốc":"Không gửi"],["Hạn đăng ký",date(meal.deadline)]]))),
                     editing?info("Bỏ "+existing.guest_ids.filter(id=>!selected.has(id)).length+" khách mời khỏi danh sách hiện tại. Nếu lời mời đã từng được hiển thị, lịch sử được giữ riêng. Không tự gửi thông báo rút; hệ thống kiểm tra xung đột với bữa cơm liên kết."):null,
                     editing&&attachmentAction.value==="remove"?info("Tệp giấy mời sẽ được bỏ khỏi nội dung hiện hành sau khi lưu."):null,
-                    info(lockedPayload?"Yêu cầu trước chưa có kết quả xác nhận. Thử lại chỉ với đúng nội dung đã gửi.":editing?"Chỉ lịch chưa thực hiện được cập nhật theo phạm vi cho phép. Lịch sử và kết quả gửi trước được bảo toàn.":"Lịch thông báo và kết quả xử lý được ghi nhận kể cả khi OA chưa khả dụng. Chỉ đối soát qua OA mới xác định gửi thành công.")),actions(button("Quay lại",U.closeModal),confirmBtn));
+                    info(lockedPayload?"Yêu cầu trước chưa có kết quả xác nhận. Thử lại chỉ với đúng nội dung đã gửi.":editing?"Chỉ lịch chưa thực hiện được cập nhật theo phạm vi cho phép. Lịch sử và kết quả gửi trước được bảo toàn.":"Có thể theo dõi kết quả gửi trong mục Thông báo.")),actions(button("Quay lại",U.closeModal),confirmBtn));
             }catch(e){U.localStatus(formErrors,e.message,true);}
         },true);
         form=el("div",{},
             title(editing?"Chỉnh sửa sự kiện":"Tạo sự kiện","",button(editing?"Về chi tiết sự kiện":"Danh sách sự kiện",()=>editing?nav("detail",existing.id):nav("list"))),
             card("1. Thông tin sự kiện",el("div",{class:"ev-grid"},field("Tên sự kiện *",meta.title),field("Loại sự kiện *",meta.event_type),
                 organizer.node,field("Địa điểm",meta.venue),field("Bắt đầu *",meta.starts_on),field("Kết thúc *",meta.ends_on),
-                field("Hạn phản hồi *",responseDeadline,"Thiết lập hạn riêng, không sau thời điểm kết thúc sự kiện.")),field("Tóm tắt gửi khách mời",meta.summary),field("Lưu ý chuẩn bị",meta.preparation),field("Đầu mối liên hệ (nếu có)",meta.contact),editing?field("Thao tác với giấy mời",attachmentAction):null,field("Văn bản/giấy mời đính kèm",file,"Tệp được lưu riêng, chỉ người có quyền mới tải được."),attachmentHint),
-            card("2. Khách mời",chosenSummary,pickerUI.root),
+                field("Hạn phản hồi *",responseDeadline,"Thiết lập hạn riêng, không sau thời điểm kết thúc sự kiện.")),field("Tóm tắt gửi khách mời",meta.summary),field("Lưu ý chuẩn bị",meta.preparation),field("Đầu mối liên hệ (nếu có)",meta.contact),editing?field("Thao tác với giấy mời",attachmentAction):null,field("Văn bản/giấy mời đính kèm",file,"Chỉ người có quyền mới tải được."),attachmentHint),
+            card("2. Khách mời",pickerUI.root),
             card("3. Thông báo",el("label",{class:"ev-person"},sendToggle,el("span",{},"Gửi thông báo cho toàn bộ khách mời đã chọn",noticeStatus)),button("Chọn từng người nhận",chooseRecipients),
-                milestones.map(([k,t])=>el("label",{class:"ev-person"},checks[k],el("span",{},t))),info("Mỗi mốc độc lập. Hệ thống ghi nhận tình trạng mốc khi lưu và gửi thông tin tổng hợp cho người tạo theo cấu hình. Mốc đã qua được thông báo rõ, không tự gửi trùng.")),
+                milestones.map(([k,t])=>el("label",{class:"ev-person"},checks[k],el("span",{},t))),info("Mốc đã qua không gửi lại tự động.")),
             !editing?card("4. Cơm hội nghị",el("label",{class:"ev-person"},accompany,el("span",{},"Tạo kèm cơm hội nghị")),mealArea):null,
             card(editing?"4. Rà soát":"5. Rà soát",reviewStatus,formErrors),
             el("div",{class:"ev-footer"},actions(button("Hủy",()=>editing?nav("detail",existing.id):nav("list")),save)));
@@ -584,7 +586,7 @@
         try{
             const d=await U.call("event_detail",{event_id:id});
             if(!U.alive(token))return;
-            const heading=title(d.title,[d.event_code,d.event_type,d.organizer].filter(Boolean).join(" · "),
+            const heading=title(d.title,[d.event_type,d.organizer].filter(Boolean).join(" · "),
                 button(U.admin?"Danh sách sự kiện":"Giấy mời của tôi",()=>nav("list")),
                 U.admin?U.officialExportButtons({kind:"event",event_id:d.id}):null,
                 U.admin&&d.can_edit_full?button("Chỉnh sửa sự kiện",()=>nav("edit",id),false):null,
@@ -594,7 +596,7 @@
                 deflist([["Bắt đầu",date(d.starts_on)],["Kết thúc",date(d.ends_on)],["Hạn phản hồi",date(d.effective_response_deadline)],["Địa điểm",d.venue||"—"],["Khởi tạo",date(d.creation)]]));
             const overview=()=>el("div",{},card("Thông tin sự kiện",deflist([["Đơn vị tổ chức",d.organizer],["Tóm tắt",d.summary||"—"],["Lưu ý chuẩn bị",d.preparation||"—"],["Đầu mối liên hệ",d.contact||"—"]]),
                 d.attachment?button("Tải giấy mời: "+d.attachment.name,()=>downloadInvitation(d),false):null,
-                d.state!=="Upcoming"&&U.admin?info("Thời gian, tập khách mời và các mốc gửi đã khóa. Chỉ cập nhật thông tin cơ bản trong phạm vi được cấp."):null),
+                d.state!=="Upcoming"&&U.admin?info("Sự kiện đã khóa thời gian, khách mời và lịch gửi; chỉ sửa thông tin cơ bản."):null),
                 d.invitation?guestResponse(d):null,
                 U.admin&&d.response_counts?metrics(Object.entries(d.response_counts).map(([k,n])=>[U.responseNames[k]||k,n])):null);
             if(!U.admin){
@@ -613,8 +615,7 @@
                         const personOrg=orgFilter(params=>list.load({...params,page:1}));
                     const list=renderPaged("event_guests",{event_id:id,search:"",response:"all",...personOrg.params()},token,["Khách mời","Phản hồi","Dự thay","Thời điểm","Được chọn gửi"],p=>[displayPerson(p),responseBadge(p.response_state),
                             p.substitute_name?[p.substitute_name,p.substitute_organization].filter(Boolean).join(" · "):"—",date(p.responded_on),p.notify_selected?"Có":"Không"],"Phản hồi khách mời",el("div",{},f,personOrg.node));
-                        tabArea.append(metrics(Object.entries(d.response_counts||{}).map(([k,n])=>[U.responseNames[k]||k,n])),list.node,
-                            info("Đăng ký tham dự không đồng nghĩa với có mặt thực tế."));
+                        tabArea.append(metrics(Object.entries(d.response_counts||{}).map(([k,n])=>[U.responseNames[k]||k,n])),list.node);
                     }
                     if(t==="meals"&&window.VPTUTQEventMeals)tabArea.append(window.VPTUTQEventMeals.list(d,token,()=>nav("meal-create",id)));
                     if(t==="notices"){

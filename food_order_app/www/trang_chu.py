@@ -46,12 +46,14 @@ def get_context(context):
             model["session"] = {
                 **session, "date_label": _date_label(session.get("date")),
             }
-        model["invites"] = [
-            {**invite, "deadline_label": _date_label(invite.get("deadline"), clock=True),
-             "starts_label": _date_label(invite.get("starts_on"), clock=True),
-             "ends_label": _date_label(invite.get("ends_on"), clock=True)}
-            for invite in model.get("invites", [])
-        ]
+        for key in ("invites", "event_invites"):
+            model[key] = [
+                {**invite, "deadline_label": _date_label(invite.get("deadline"), clock=True),
+                 "starts_label": _date_label(invite.get("starts_on"), clock=True),
+                 "ends_label": _date_label(invite.get("ends_on"), clock=True),
+                 "meal_date_label": _date_label(invite.get("meal_date"))}
+                for invite in model.get(key, [])
+            ]
         # A verified but non-eligible account gets guidance only.
         has_access = any(model.get(key) for key in ("can_invites", "can_manage", "invites", "can_daily", "can_payment"))
         if has_access or not model.get("notice"):

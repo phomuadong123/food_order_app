@@ -262,7 +262,7 @@
 
     function conferenceSchedule(row, prominent=false) {
         const timeline=window.VPTUTQTimeline?.create({start:row.starts_on,end:row.ends_on,
-            registration:row.status,label:"Lịch hội nghị",prominent});
+            registration:row.status,label:"Lịch cơm hội nghị",prominent});
         return el("div",{class:"vpt-schedule-status"},timeline,
             el("div",{},el("small",{},"Đăng ký: "),conferenceState(row.status)));
     }
@@ -424,7 +424,7 @@
     }
 
     async function conferences() {
-        const search = el("input", { placeholder: "Tìm theo tên hội nghị", "aria-label": "Tìm hội nghị" });
+        const search = el("input", { placeholder: "Tìm theo tên phiên cơm", "aria-label": "Tìm phiên cơm" });
         const states=["Bản nháp","Chưa đến giờ đăng ký","Đang lấy ý kiến","Hết hạn lấy ý kiến","Đã chốt","Hoàn thành","Đã huỷ"];
         const state=select("",[["","Tất cả trạng thái"],...states.map(value=>[value,display(value)])]);
         state.setAttribute("aria-label", "Trạng thái hội nghị");
@@ -441,7 +441,7 @@
                 if(id!==seq||!results.isConnected)return;
                 if(!result||!Array.isArray(result.items))throw new Error("Dữ liệu trả về không hợp lệ.");
                 page=Number(result.page)||1;
-                results.replaceChildren(table(["Hội nghị","Trạng thái","Hạn đăng ký","Khách đã phản hồi","Số bữa","Thao tác"],result.items.map(row=>[
+                results.replaceChildren(table(["Phiên cơm hội nghị","Trạng thái","Hạn đăng ký","Khách đã phản hồi","Số bữa","Thao tác"],result.items.map(row=>[
                     el("div",{class:"vpt-row-title"},el("a",{href:row.vote_url},row.conference_name),el("small",{},datetime(row.starts_on)),el("small",{},"Đến "+datetime(row.ends_on))),
                     conferenceSchedule(row),datetime(row.deadline),`${row.replied}/${row.invited}`,row.meal_count,menu("Thao tác",copyTracking(row.tracking_url))])));
                 if(window.VPTUTQUI)results.append(window.VPTUTQUI.pager(result,n=>{page=n;draw();},n=>{page=1;size=n;draw();},"hội nghị"));
@@ -491,8 +491,14 @@
             const removed = meals.filter(row => event.before?.[row.name] === "yes" && event.after?.[row.name] === "no");
             const declined = meals.filter(row => event.before?.[row.name] == null && event.after?.[row.name] === "no");
             const pending = meals.filter(row => event.before?.[row.name] != null && event.after?.[row.name] == null);
+            const oaChild=event.source==="Zalo OA"?meals.find(m=>m.name===event.response_child):null;
+            const oaAnswer=oaChild?event.after?.[oaChild.name]:null;
             return el("li", {}, el("strong", {}, actorName(event)), el("small", {}, datetime(event.creation)),
-                event.source && event.source !== "Khách tự xác nhận" ? el("p", {}, "Ghi nhận thay qua " + event.source) : null,
+                oaChild&&["yes","no"].includes(oaAnswer)?el("p",{},mealLabel(oaChild)+" · "+(oaAnswer==="yes"?"Đăng ký cơm":"Không đăng ký")):null,
+                event.source === "Zalo OA" ? el("p", {}, "Khách xác nhận qua Zalo OA") : event.source && event.source !== "Khách tự xác nhận" ? el("p", {}, "Ghi nhận thay qua " + event.source) : null,
+                event.provider_occurred_on ? el("p", {}, "Thời điểm phản hồi trên Zalo · " + datetime(event.provider_occurred_on)) : null,
+                event.fetched_on ? el("p", {}, "Tiếp nhận lúc · " + datetime(event.fetched_on)) : null,
+                event.processed_on ? el("p", {}, "Ghi nhận lúc · " + datetime(event.processed_on)) : null,
                 added.length ? el("p", {}, "Đăng ký " + added.map(mealLabel).join(", ")) : null,
                 removed.length ? el("p", {}, "Bỏ đăng ký " + removed.map(mealLabel).join(", ")) : null,
                 declined.length ? el("p", {}, "Không tham gia " + declined.map(mealLabel).join(", ")) : null,
@@ -517,21 +523,49 @@
     }
 
     function notificationHistory(messages) {
-        const real = messages.some(event => event.details.notification);
-        if (!real) return paginate(messages, page => table(["Ng\u01b0\u1eddi nh\u1eadn", "Tr\u1ea1ng th\u00e1i", "Th\u1eddi gian"],
-            page.map(event => [event.details.recipient_display_name || "Chưa có họ tên", display(event.action), datetime(event.creation)])));
-        return paginate(messages, page => table(["Ng\u01b0\u1eddi nh\u1eadn", "Tr\u1ea1ng th\u00e1i", "Th\u1eddi gian l\u1eadp", "Th\u1eddi gian g\u1eedi", "Chi ti\u1ebft"],
+        return [el("p",{},"OA tiếp nhận chưa đồng nghĩa đã xác minh giao tin hoặc khách đã đăng ký."),
+            paginate(messages, page => table(["Người nhận", "Người lập yêu cầu", "Kết quả", "Thời gian lập", "Thử gửi lúc", "Chi tiết"],
             page.map(event => {
                 const info = event.details.notification;
-                if (!info) return [event.details.recipient_display_name || "Chưa có họ tên", display(event.action), datetime(event.creation), "-", "-"];
-                const body = el("details", {}, el("summary", {}, "Xem n\u1ed9i dung"),
+                const head=[event.details.recipient_display_name || "Chưa có họ tên",actorName(event)];
+                if (!info) return [...head,display(event.action),datetime(event.creation),"—","—"];
+                const body = el("details", {}, el("summary", {}, "Xem nội dung và kết quả"),
                     info.reason ? el("p", {}, info.reason) : null,
                     ...String(info.content || "").split("\n").filter(Boolean).map(line => el("p", {}, line)),
-                    ...(Array.isArray(info.meals)?info.meals.filter(m=>m&&typeof m.status==="string").map(m=>el("p",{},[m.period,m.meal_date,m.venue,m.status].filter(Boolean).join(" - ")+(m.provider_on?" ("+datetime(m.provider_on)+")":""))):[]),
-                    info.provider_on ? el("p", {}, "OA ghi nh\u1eadn: " + datetime(info.provider_on)) : null,
-                    info.checked_on ? el("p", {}, "Ki\u1ec3m tra l\u00fac: " + datetime(info.checked_on)) : null);
-                return [event.details.recipient_display_name || "Chưa có họ tên", info.status, datetime(event.creation), datetime(info.attempted_on), body];
-            })));
+                    ...(Array.isArray(info.meals)?info.meals.filter(m=>m&&typeof m.status==="string").map(m=>el("section",{},
+                        el("strong",{},[m.period,m.meal_date,m.venue].filter(Boolean).join(" · ")),el("p",{},m.status),
+                        m.reason?el("p",{},m.reason):null,m.attempted_on?el("p",{},"Thử gửi lúc · "+datetime(m.attempted_on)):null,
+                        m.result_on?el("p",{},"Ghi nhận kết quả lúc · "+datetime(m.result_on)):null,
+                        m.provider_on?el("p",{},"OA ghi nhận · "+datetime(m.provider_on)):null,
+                        m.content?el("p",{class:"vpt-message"},m.content):null,
+                        Array.isArray(m.buttons)&&m.buttons.length?el("p",{},"Nút xác nhận · "+m.buttons.join(" / ")):null)):[]),
+                    info.provider_on ? el("p", {}, "OA ghi nhận: " + datetime(info.provider_on)) : null,
+                    info.checked_on ? el("p", {}, "Kiểm tra lúc: " + datetime(info.checked_on)) : null,
+                    info.result_on ? el("p", {}, "Ghi nhận kết quả: " + datetime(info.result_on)) : null);
+                return [...head,info.status,datetime(event.creation),datetime(info.attempted_on),body];
+            })))];
+    }
+
+    function linkedNotificationHistory(name) {
+        const root=el("section",{},el("p",{},"Thông báo đúng bữa cơm liên kết theo các mốc đã lập. Hồ sơ không ghi nhận người thực hiện riêng cho từng lượt tự xử lý. OA tiếp nhận chưa đồng nghĩa đã xác minh giao tin hoặc khách đã đăng ký."));
+        const area=el("div",{role:"region","aria-label":"Lịch sử thông báo bữa cơm"});root.append(area);
+        let page=1,size=25,seq=0,notice=null;
+        const load=async()=>{
+            const token=++seq;area.replaceChildren(el("p",{},"Đang tải lịch sử…"));
+            try{
+                const r=await api("detail",{name,compact:1,history_page:page,history_page_size:size,...(notice?{history_notice:notice}:{} )});
+                if(token!==seq||!root.isConnected)return;
+                if(!r||!Array.isArray(r.items))throw new Error("Dữ liệu lịch sử không hợp lệ.");
+                page=r.page;
+                if(notice){const phase={Evaluation:"Đánh giá mốc",Claim:"Nhận xử lý",Result:"Kết quả gửi",Verification:"Đối soát"};
+                    const outcome={Ready:"Đã đánh giá, chờ xử lý",Claimed:"Đã nhận xử lý, chưa xác nhận gửi","Not evaluated":"Chưa đánh giá","Not attempted":"Chưa thực hiện gửi",Unconfigured:"Dịch vụ chưa bật","Failed confirmed":"Bị từ chối",Unknown:"Chưa xác nhận kết quả","OA accepted unverified":"OA tiếp nhận, chưa đối soát","Verified success":"Chưa đủ chứng cứ đối soát","Legacy unverified":"Lịch sử chưa đối soát"};
+                    area.replaceChildren(button("Về danh sách thông báo",()=>{notice=null;page=1;load();}),
+                        r.items.length?table(["Người nhận", "Ghi nhận", "Kết quả", "Thời gian", "Thử gửi", "OA tiếp nhận", "Xác minh", "Nội dung / lý do"],r.items.map(v=>[v.recipient_name||"—",phase[v.phase]||"Ghi nhận lịch sử",v.outcome==="Verified success"&&v.verified_on?"Đã đối soát gửi":Object.hasOwn(outcome,v.outcome)?outcome[v.outcome]:"Cần đối soát",datetime(v.observed_on),datetime(v.attempted_on),datetime(v.accepted_on),datetime(v.verified_on),el("div",{},v.reason?el("p",{},v.reason):null,v.content_text?el("p",{class:"vpt-message"},v.content_text):null)])):el("p",{},"Chưa có ghi nhận chi tiết cho thông báo này."));
+                }else area.replaceChildren(r.items.length?table(["Người nhận", "Dự kiến gửi", "Đánh giá mốc", "Thử gửi", "OA tiếp nhận", "Xác minh", "Kết quả", "Chi tiết"],r.items.map(v=>[v.recipient_name||"—",datetime(v.due_on),datetime(v.evaluated_on),datetime(v.attempted_on),datetime(v.accepted_on),datetime(v.verified_on),el("div",{},v.label,v.reason?el("small",{},v.reason):null),button("Xem chi tiết",()=>{notice=v.id;page=1;load();})])):el("p",{},"Chưa có mốc thông báo được ghi nhận cho bữa cơm này."));
+                if(window.VPTUTQUI?.pager)area.append(window.VPTUTQUI.pager(r,n=>{page=n;load();},n=>{size=n;page=1;load();},"ghi nhận"));
+            }catch(e){if(token===seq&&root.isConnected)area.replaceChildren(el("p",{},"Không thể tải lịch sử thông báo."),button("Thử lại",load));}
+        };
+        queueMicrotask(load);return root;
     }
 
     function administrationHistory(events, meals) {
@@ -844,7 +878,10 @@
                     menu("Thao tác",
                         modalButton("Xem chi tiết", opener => modalFrom(opener, personName(row), [
                             recordedName(row),el("p", {}, conf.conference_name), el("p", {}, responseLabel(row, conf.meals)),
-                            el("ul", {}, registered.map(item => el("li", {}, mealLabel(item), " · ", item.venue))),
+                            el("ul", {}, conf.meals.map(item => el("li", {}, mealLabel(item), " · ", item.venue, " · ",
+                                row.answers[item.name]==="yes"?"Đăng ký cơm":row.answers[item.name]==="no"?"Không đăng ký":"Chưa phản hồi"))),
+                            row.responded_on?el("p",{},"Thời điểm phản hồi gần nhất · "+datetime(row.responded_on)):null,
+                            ["Zalo OA","Khách tự xác nhận","Điện thoại","Văn bản","Trực tiếp","Khác"].includes(row.response_source)?el("p",{},"Nguồn phản hồi · "+row.response_source):null,
                             office && row.response_note ? el("p", {}, row.response_note) : null,
                         ])),
                         office ? modalButton("Xem trước thông báo", async opener => modalFrom(opener, "Nội dung thông báo",
@@ -873,7 +910,7 @@
         search.addEventListener("input",()=>{invitePage=1;inviteSeq++;clearTimeout(inviteTimer);inviteTimer=setTimeout(draw,200);});
         for(const control of [response,meal,delivery])control.addEventListener("change",()=>{invitePage=1;draw();});
         queueMicrotask(draw);
-        const messages = conf.events.filter(event => event.details.transport === "mock" || (["zalo","zalo-v2-government-reply"].includes(event.details.transport) && event.details.notification));
+        const messages = conf.events.filter(event => event.details.transport === "mock" || (["zalo","zalo-v2-government-reply","zalo-v2-government-active-events"].includes(event.details.transport) && event.details.notification));
         const history = conf.events.filter(event => !event.details.transport);
         const serviceMeals = conf.closure.summary && (closed || conf.status === "Hoàn thành")
             ? conf.closure.summary.meals : conf.summary.meals;
@@ -887,7 +924,8 @@
         el("h2", {}, "Khách mời"), el("div", { class: "vpt-filters" }, search, response, meal, office ? delivery : null),org.node,
         office && sending ? selectedCount : null, invites,
         canReadOffice ? el("div", { class: "vpt-actions" },
-            modalButton("Lịch sử gửi thông báo", opener => modalFrom(opener, "Lịch sử gửi thông báo", notificationHistory(messages))),
+            modalButton("Lịch sử gửi thông báo", opener => modalFrom(opener, "Lịch sử gửi thông báo", conf.has_linked_notice_history===true?linkedNotificationHistory(name):notificationHistory(messages))),
+            modalButton("Lịch sử phản hồi", opener => modalFrom(opener, "Lịch sử phản hồi", administrationHistory(history.filter(v=>v.action==="Ghi nhận phản hồi"),conf.meals))),
             modalButton("Lịch sử hội nghị", opener => modalFrom(opener, "Lịch sử hội nghị", administrationHistory(history, conf.meals)))) : null);
     }
 
@@ -1127,7 +1165,7 @@
             tabs.replaceChildren(button("Đăng ký của tôi", () => {
                 activeGuestTab = "personal";
                 return showTab(activeGuestTab);
-            }, { "data-view": "personal" }), button(data.office ? "Quản lý hội nghị" : "Theo dõi hội nghị", () => {
+            }, { "data-view": "personal" }), button(data.office ? "Quản lý cơm hội nghị" : "Theo dõi cơm hội nghị", () => {
                 activeGuestTab = "manage";
                 return showTab(activeGuestTab);
             }, { "data-view": "manage" }));

@@ -506,6 +506,18 @@ def create_meals():
 
 
 @frappe.whitelist(allow_guest=True, methods=["GET"])
+def meal_notice_candidates(event_meal_id):
+    from .meal_service import meal_notice_candidates as execute
+    return execute(event_meal_id)
+
+
+@frappe.whitelist(allow_guest=True, methods=["POST"])
+def schedule_meal_notices():
+    from .meal_service import schedule_meal_notices as execute
+    return execute()
+
+
+@frappe.whitelist(allow_guest=True, methods=["GET"])
 def event_meals(event_id,page=1,page_size=25):
     from .meal_service import event_meals as execute
     return execute(event_id,page,page_size)

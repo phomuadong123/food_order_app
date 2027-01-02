@@ -289,8 +289,11 @@ MAX_MEALS_PER_REQUEST=20
 MAX_MEAL_NOTICE_TIMES=20
 
 
+def meal_fields_valid(value):
+    return isinstance(value,dict) and set(value) in (set(MEAL_FIELDS),set(MEAL_FIELDS)|{"notify_on_open"})
+
 def meal_metadata(value,event_guests):
-    require(isinstance(value,dict) and set(value)==set(MEAL_FIELDS),"Thông tin bữa cơm không hợp lệ.")
+    require(meal_fields_valid(value),"Thông tin bữa cơm không hợp lệ.")
     require(isinstance(value["meal_period"],str) and value["meal_period"] in MEAL_PERIODS,"Bữa ăn không hợp lệ.")
     require(isinstance(value["venue_category"],str) and value["venue_category"] in VENUE_CATEGORIES,"Phân loại địa điểm không hợp lệ.")
     start,end=local_datetime(value["meal_starts_on"]),local_datetime(value["meal_ends_on"])
@@ -303,12 +306,42 @@ def meal_metadata(value,event_guests):
     times=value["notify_times"]
     require(isinstance(times,list) and len(times)<=MAX_MEAL_NOTICE_TIMES,"Lịch thông báo bữa ăn không hợp lệ.")
     parsed=tuple(dict.fromkeys(local_datetime(item) for item in times))
-    require(all(item<=start for item in parsed),"Mốc thông báo phải trước hoặc tại lúc bắt đầu bữa ăn.")
-    return {"title":text(value["title"],maximum=140,required=True),
+    require(all(item<=start and item<deadline and (registration is None or item>=registration) for item in parsed),
+            "Mốc thông báo đăng ký phải từ khi mở đăng ký, trước hạn đăng ký và không sau giờ bắt đầu ăn.")
+    on_open=boolean(value.get("notify_on_open",False))
+    opening=boolean(value["open_registration"])
+    require(not on_open or opening,"Chỉ chọn thông báo khi mở đăng ký nếu mở đăng ký bữa cơm.")
+    require(bool(recipients)==bool(parsed or on_open),"Chọn đồng thời người nhận và mốc thông báo, hoặc bỏ gửi OA.")
+    require(len(parsed)+int(on_open)<=MAX_MEAL_NOTICE_TIMES,"Tối đa 20 mốc thông báo cho mỗi bữa.")
+    result={"title":text(value["title"],maximum=140,required=True),
         "organizer_agency":identifier(value["organizer_agency"]),"meal_period":value["meal_period"],
         "venue":text(value["venue"],maximum=140,required=True),"venue_category":value["venue_category"],
         "meal_starts_on":start.isoformat(sep=" "),"meal_ends_on":end.isoformat(sep=" "),
         "registration_starts_on":registration.isoformat(sep=" ") if registration else None,
         "deadline":deadline.isoformat(sep=" "),"guest_ids":tuple(sorted(guests)),
         "notify_ids":tuple(sorted(recipients)),"notify_times":tuple(item.isoformat(sep=" ") for item in sorted(parsed)),
-        "open_registration":boolean(value["open_registration"])}
+        "open_registration":opening}
+    # Preserve legacy normalized shape and raw request digest if flag absent.
+    if "notify_on_open" in value:result["notify_on_open"]=on_open
+    return result
+
+def resolve_meal_notify_times(spec,now):
+    """Resolve the explicit opening mốc on server time, never on client clocks."""
+    require(isinstance(now,datetime),"Thời điểm máy chủ không hợp lệ.")
+    deadline=local_datetime(spec["deadline"]);start=local_datetime(spec["meal_starts_on"])
+    registration=local_datetime(spec["registration_starts_on"]) if spec.get("registration_starts_on") else None
+    times={local_datetime(x) for x in spec["notify_times"]}
+    if spec.get("notify_on_open",False):
+        require(spec["open_registration"] and bool(spec["notify_ids"]),"Chọn người nhận và mở đăng ký trước khi gửi.")
+        first=now.replace(microsecond=0)+timedelta(seconds=2)
+        times.add(max(first,registration) if registration else first)
+    require(bool(spec["notify_ids"])==bool(times) and len(times)<=MAX_MEAL_NOTICE_TIMES,
+            "Chọn đồng thời người nhận và mốc thông báo, hoặc bỏ gửi OA.")
+    require(all(now<item<=start and item<deadline and (registration is None or item>=registration) for item in times),
+            "Mốc thông báo phải còn thời gian, từ khi mở đăng ký và trước hạn đăng ký.")
+    return tuple(item.isoformat(sep=" ") for item in sorted(times))
+
+def existing_meal_notice_times(values):
+    require(isinstance(values,list) and 1<=len(values)<=MAX_MEAL_NOTICE_TIMES,"Chọn ít nhất một mốc thông báo.")
+    return tuple(item.isoformat(sep=" ") for item in sorted(set(local_datetime(x) for x in values)))
+

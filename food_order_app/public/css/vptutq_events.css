@@ -85,3 +85,8 @@
   .vpt-events .ev-badge[data-tone="ongoing"]::before { animation:vpt-fallback-ring 1s cubic-bezier(0,0,.2,1) infinite; }
 }
 @keyframes vpt-fallback-ring { from{box-shadow:0 0 0 0 #f8717180} to{box-shadow:0 0 0 5px #f8717100} }
+
+/* Picker UI compact: scoped native business selection, no legacy/global changes. */
+.vpt-events .ev-guest-picker .ev-card{margin:6px 0;padding:12px}
+.vpt-events .ev-guest-picker .ev-card .ev-subtle{margin:4px 0 8px}
+.vpt-events .ev-guest-picker .ev-choose{margin-bottom:8px}

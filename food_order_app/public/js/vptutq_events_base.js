@@ -23,10 +23,10 @@
     let dialogReturn = null;
     const gets = new Set(["org_options","org_template","org_manage_list","org_manage_export","directory", "follower_sync_history", "groups", "group_members", "group_selection",
         "list_events", "event_detail", "event_edit_data", "event_guests", "event_notices", "event_audit",
-        "download_invitation", "meal_agencies", "event_meal_candidates", "event_meals", "event_meal_notices", "event_notice_logs", "event_meal_notice_logs", "event_inbound_logs", "report", "personal_history", "meal_guests", "filter_options"]);
+        "download_invitation", "meal_agencies", "event_meal_candidates", "meal_notice_candidates", "event_meals", "event_meal_notices", "event_notice_logs", "event_meal_notice_logs", "event_inbound_logs", "report", "personal_history", "meal_guests", "filter_options"]);
     const posts = new Set(["org_preview_import","org_apply_import","org_save_item","org_set_item_state","save_guest_profile", "sync_followers", "save_group", "archive_group", "selection_people",
-        "create_event", "update_event", "update_basic", "respond", "create_meals", "update_meal_basic", "retry_notice", "export_report"]);
-    const mutations = new Set(["org_apply_import","org_save_item","org_set_item_state","save_guest_profile","sync_followers","save_group","archive_group","create_event","update_event","update_basic","respond","create_meals","update_meal_basic","retry_notice"]);
+        "create_event", "update_event", "update_basic", "respond", "create_meals", "update_meal_basic", "schedule_meal_notices", "retry_notice", "export_report"]);
+    const mutations = new Set(["org_apply_import","org_save_item","org_set_item_state","save_guest_profile","sync_followers","save_group","archive_group","create_event","update_event","update_basic","respond","create_meals","update_meal_basic","schedule_meal_notices","retry_notice"]);
     const reportMethods = new Set(["report", "export_report", "personal_history", "meal_guests", "filter_options"]);
     const own = Object.prototype.hasOwnProperty;
     class RequestError extends Error {

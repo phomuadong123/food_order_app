@@ -105,3 +105,7 @@ body:has(.vpt-home){margin:0}
   .vpt-home .vpt-main .vpt-home-card:is(a,button),.vpt-home .vpt-home-card-icon,.vpt-home .vpt-home-card-arrow,.vpt-home .vpt-home-card-title,
   .vpt-home .vpt-main :is(.vpt-primary,.vpt-link-button,.vpt-home-pager button){transition:none;transform:none}
 }
+
+/* Separate event link uses the same responsive CTA as native meal form. */
+.vpt-home-brief>a.vpt-home-invite-action{flex:0 0 auto;text-align:center;display:inline-flex;justify-content:center;align-items:center;text-decoration:none}
+@media(max-width:599px){.vpt-home-brief>a.vpt-home-invite-action{width:100%}}

@@ -44,7 +44,7 @@
 <meta name="referrer" content="{{ 'same-origin' if native_handoff_document else 'no-referrer' }}">
 <div class="vpt-shell vpt-home"{% if dashboard.authenticated %} id="vpt-home-private"{% endif %}>
   {% include "templates/includes/vptutq_header.html" %}
-  <link rel="stylesheet" href="/assets/food_order_app/css/vptutq_home.css?v=5">
+  <link rel="stylesheet" href="/assets/food_order_app/css/vptutq_home.css?v=6">
 
   <main class="vpt-wrap vpt-main vpt-home-main">
     {% if not dashboard.authenticated %}
@@ -84,10 +84,7 @@
           <h2 class="vpt-home-section-title" id="vpt-home-events-title">Sự kiện và giấy mời</h2>
           <ul class="vpt-home-grid">
             <li data-home-card><a class="vpt-home-card" href="/su-kien">{{ card_content('manage', 'Quản lý sự kiện' if dashboard.can_office else 'Giấy mời của tôi', 'Tạo, quản lý giấy mời và liên kết cơm hội nghị.' if dashboard.can_office else 'Xem giấy mời và phản hồi tham dự của mình.') }}</a></li>
-            {% if dashboard.can_office %}
-              <li data-home-card><a class="vpt-home-card" href="/khach-moi">{{ card_content('guest', 'Khách mời', 'Tra cứu và cập nhật thông tin khách mời quan tâm OA.') }}</a></li>
-              <li data-home-card><a class="vpt-home-card" href="/nhom-khach-moi">{{ card_content('agency', 'Nhóm khách mời', 'Quản lý nhóm riêng và nhóm dùng chung.') }}</a></li>
-            {% endif %}
+
           </ul>
         </section>
       {% endif %}
@@ -101,10 +98,7 @@
               {{ nav_card('create', 'Tạo phiên đăng ký cơm', 'Tạo phiên cơm hội nghị và thiết lập hạn đăng ký.') }}
             {% endif %}
             {{ nav_card('service', 'Phục vụ cơm hội nghị', 'Theo dõi số suất đã chốt và tiến độ phục vụ.') }}
-            <li data-home-card><a class="vpt-home-card" href="/bao-cao-su-kien">{{ card_content('daily_reports', 'Báo cáo', 'Tra cứu và xuất báo cáo cơm hội nghị theo quyền.') }}</a></li>
-            {% if dashboard.can_office %}
-              <li data-home-card><a class="vpt-home-card" href="/danh-muc-dung-chung">{{ card_content('agency', 'Danh mục dùng chung', 'Quản lý cơ quan, đơn vị, phòng ban, chức vụ và dân tộc.') }}</a></li>
-            {% endif %}
+
           </ul>
         </section>
       {% endif %}
@@ -121,15 +115,111 @@
           </ul>
         </section>
       {% endif %}
+      {% if dashboard.can_office or dashboard.can_manage %}
+        <section class="vpt-home-section" data-home-group aria-labelledby="vpt-home-common-title">
+          <h2 class="vpt-home-section-title" id="vpt-home-common-title">Quản lý dùng chung</h2>
+          <ul class="vpt-home-grid">
+            {% if dashboard.can_office %}
+              <li data-home-card><a class="vpt-home-card" href="/khach-moi">{{ card_content('guest', 'Người dùng', 'Tra cứu và cập nhật thông tin người quan tâm Zalo OA.') }}</a></li>
+              <li data-home-card><a class="vpt-home-card" href="/nhom-khach-moi">{{ card_content('agency', 'Nhóm người dùng', 'Quản lý nhóm tôi tạo và nhóm công khai.') }}</a></li>
+            {% endif %}
+            {% if dashboard.can_manage %}
+              <li data-home-card><a class="vpt-home-card" href="/bao-cao-su-kien">{{ card_content('daily_reports', 'Báo cáo', 'Tra cứu và xuất báo cáo theo quyền.') }}</a></li>
+              {% if dashboard.can_office %}
+                <li data-home-card><a class="vpt-home-card" href="/danh-muc-dung-chung">{{ card_content('agency', 'Danh mục dùng chung', 'Quản lý cơ quan, đơn vị, phòng ban, chức vụ và dân tộc.') }}</a></li>
+              {% endif %}
+            {% endif %}
+          </ul>
+        </section>
+      {% endif %}
       {% if dashboard.can_invites %}
+      <section class="vpt-home-section" id="vpt-home-event-invitations" aria-labelledby="vpt-home-event-invitations-title" data-vpt-timeline-clock="{{ dashboard.timeline_now | default('') | e }}">
+        <h2 class="vpt-home-section-title" id="vpt-home-event-invitations-title">Giấy mời sự kiện gần đây</h2>
+        {% if dashboard.can_invites %}
+        {% set pager = dashboard.event_invite_pager | default({'page':1,'page_size':20,'total_records':dashboard.event_invites | length,'total_pages':1}) %}
+        <form class="vpt-invite-search" method="get" action="/trang-chu#vpt-home-event-invitations">
+            <input type="hidden" name="invite_page" value="{{ dashboard.invite_pager.page | default(1) }}">
+            <input type="hidden" name="invite_page_size" value="{{ dashboard.invite_pager.page_size | default(20) }}">
+            <input type="hidden" name="invite_search" value="{{ dashboard.invite_search | default('') | e }}">
+          <label for="vpt-event-invite-search">Tìm sự kiện</label>
+          <div class="vpt-invite-search-row">
+            <input type="search" name="event_invite_search" id="vpt-event-invite-search" value="{{ dashboard.event_invite_search | default('') | e }}" maxlength="120" placeholder="Nhập tên sự kiện">
+            <input type="hidden" name="event_invite_page_size" value="{{ pager.page_size }}">
+            <button type="submit" class="vpt-primary">Tìm kiếm</button>
+          </div>
+        </form>
+        {% endif %}
+        {% if dashboard.event_invites %}
+
+          <ul class="vpt-home-invitations">
+            {% for invitation in dashboard.event_invites %}
+              <li class="vpt-home-brief">
+                <div>
+                  <h3>{{ invitation.title | e }}</h3>
+                  {% if invitation.starts_on and invitation.ends_on %}
+                    <span data-vpt-timeline-slot data-start="{{ invitation.starts_on | e }}" data-end="{{ invitation.ends_on | e }}" data-label="Lịch sự kiện"></span>
+                    {% if invitation.starts_label and invitation.ends_label %}<p class="vpt-home-list-note">{{ invitation.starts_label | e }} – {{ invitation.ends_label | e }}</p>{% endif %}
+                  {% endif %}
+                  <div class="vpt-home-invitation-meta">
+                    <span class="vpt-home-tag">{{ invitation.answer | e }}</span>
+                    {% if invitation.deadline_label %}<p>Hạn xác nhận: {{ invitation.deadline_label | e }}</p>{% endif %}
+                  </div>
+                </div>
+                <a class="vpt-primary vpt-home-invite-action" href="/su-kien?event={{ invitation.name | urlencode }}">Xem giấy mời</a>
+              </li>
+            {% endfor %}
+          </ul>
+        {% else %}
+          <p class="vpt-home-empty">{% if dashboard.event_invite_search %}Không tìm thấy sự kiện phù hợp.{% else %}Bạn chưa có giấy mời sự kiện.{% endif %}</p>
+        {% endif %}
+        {% if dashboard.can_invites %}
+        <nav class="vpt-list-pager vpt-home-pager" aria-label="Phân trang giấy mời sự kiện">
+          <span class="vpt-list-summary" role="status">{{ (pager.page - 1) * pager.page_size + 1 if pager.total_records else 0 }}–{{ [pager.page * pager.page_size, pager.total_records] | min }} / {{ pager.total_records }} bản ghi</span>
+          <form method="get" action="/trang-chu#vpt-home-event-invitations" class="vpt-list-size">
+            <input type="hidden" name="invite_page" value="{{ dashboard.invite_pager.page | default(1) }}">
+            <input type="hidden" name="invite_page_size" value="{{ dashboard.invite_pager.page_size | default(20) }}">
+            <input type="hidden" name="invite_search" value="{{ dashboard.invite_search | default('') | e }}">
+            <input type="hidden" name="event_invite_search" value="{{ dashboard.event_invite_search | default('') | e }}">
+            <label>Hiển thị <select name="event_invite_page_size" data-pager-size aria-label="Số giấy mời mỗi trang">
+              {% for size in dashboard.invite_page_sizes | default([10,20,50,100]) %}
+              <option value="{{ size }}"{% if size == pager.page_size %} selected{% endif %}>{{ size }}</option>
+              {% endfor %}
+            </select> dòng</label>
+            <noscript><button type="submit">Áp dụng</button></noscript>
+          </form>
+          {% if pager.total_pages > 1 %}
+          {% macro event_invite_link(label, target, disabled) -%}
+            {% if disabled %}<button type="button" disabled>{{ label }}</button>{% else %}
+            <a class="vpt-link-button" href="/trang-chu?event_invite_page={{ target }}&amp;event_invite_page_size={{ pager.page_size }}&amp;event_invite_search={{ dashboard.event_invite_search | default('') | urlencode }}&amp;invite_page={{ dashboard.invite_pager.page | default(1) }}&amp;invite_page_size={{ dashboard.invite_pager.page_size | default(20) }}&amp;invite_search={{ dashboard.invite_search | default('') | urlencode }}#vpt-home-event-invitations">{{ label }}</a>{% endif %}
+          {%- endmacro %}
+          <form method="get" action="/trang-chu#vpt-home-event-invitations" class="vpt-list-page-number">
+            <input type="hidden" name="invite_page" value="{{ dashboard.invite_pager.page | default(1) }}">
+            <input type="hidden" name="invite_page_size" value="{{ dashboard.invite_pager.page_size | default(20) }}">
+            <input type="hidden" name="invite_search" value="{{ dashboard.invite_search | default('') | e }}">
+            <input type="hidden" name="event_invite_page_size" value="{{ pager.page_size }}">
+            <input type="hidden" name="event_invite_search" value="{{ dashboard.event_invite_search | default('') | e }}">
+            <label>Trang <input name="event_invite_page" type="number" min="1" max="{{ pager.total_pages }}" value="{{ pager.page }}" inputmode="numeric" aria-label="Nhập số trang giấy mời"> / {{ pager.total_pages }}</label>
+            <noscript><button type="submit">Đi</button></noscript>
+          </form>
+          <div class="vpt-list-navigation">
+            {{ event_invite_link('Đầu',1,pager.page <= 1) }} {{ event_invite_link('Trước',pager.page-1,pager.page <= 1) }}
+            {{ event_invite_link('Sau',pager.page+1,pager.page >= pager.total_pages) }} {{ event_invite_link('Cuối',pager.total_pages,pager.page >= pager.total_pages) }}
+          </div>
+          {% endif %}
+        </nav>
+        {% endif %}
+      </section>
       <section class="vpt-home-section" id="vpt-home-invitations" aria-labelledby="vpt-home-invitations-title" data-vpt-timeline-clock="{{ dashboard.timeline_now | default('') | e }}">
-        <h2 class="vpt-home-section-title" id="vpt-home-invitations-title">Lời mời gần đây</h2>
+        <h2 class="vpt-home-section-title" id="vpt-home-invitations-title">Đăng ký cơm hội nghị gần đây</h2>
         {% if dashboard.can_invites %}
         {% set pager = dashboard.invite_pager | default({'page':1,'page_size':20,'total_records':dashboard.invites | length,'total_pages':1}) %}
         <form class="vpt-invite-search" method="get" action="/trang-chu#vpt-home-invitations">
-          <label for="vpt-invite-search">Tìm lời mời</label>
+            <input type="hidden" name="event_invite_page" value="{{ dashboard.event_invite_pager.page | default(1) }}">
+            <input type="hidden" name="event_invite_page_size" value="{{ dashboard.event_invite_pager.page_size | default(20) }}">
+            <input type="hidden" name="event_invite_search" value="{{ dashboard.event_invite_search | default('') | e }}">
+          <label for="vpt-invite-search">Tìm cơm hội nghị</label>
           <div class="vpt-invite-search-row">
-            <input type="search" name="invite_search" id="vpt-invite-search" value="{{ dashboard.invite_search | default('') | e }}" maxlength="120" placeholder="Nhập tên hội nghị">
+            <input type="search" name="invite_search" id="vpt-invite-search" value="{{ dashboard.invite_search | default('') | e }}" maxlength="120" placeholder="Nhập tên phiên cơm">
             <input type="hidden" name="invite_page_size" value="{{ pager.page_size }}">
             <button type="submit" class="vpt-primary">Tìm kiếm</button>
           </div>
@@ -142,32 +232,37 @@
               <li class="vpt-home-brief">
                 <div>
                   <h3>{{ invitation.title | e }}</h3>
+                  <p class="vpt-home-list-note">{{ invitation.meal_period | e }}{% if invitation.meal_date_label %} · {{ invitation.meal_date_label | e }}{% endif %}</p>
                   {% if invitation.starts_on and invitation.ends_on %}
-                    <span data-vpt-timeline-slot data-start="{{ invitation.starts_on | e }}" data-end="{{ invitation.ends_on | e }}" data-registration="{{ invitation.status | e }}" data-label="Lịch hội nghị"></span>
+                    <span data-vpt-timeline-slot data-start="{{ invitation.starts_on | e }}" data-end="{{ invitation.ends_on | e }}" data-registration="{{ invitation.status | e }}" data-label="Lịch đăng ký cơm"></span>
                     {% if invitation.starts_label and invitation.ends_label %}<p class="vpt-home-list-note">{{ invitation.starts_label | e }} – {{ invitation.ends_label | e }}</p>{% endif %}
                   {% endif %}
                   <div class="vpt-home-invitation-meta">
-                    {% if invitation.deadline_label %}<p>Hạn xác nhận: {{ invitation.deadline_label | e }}</p>{% endif %}
+                    <span class="vpt-home-tag">{{ invitation.answer | e }}</span>
+                    {% if invitation.deadline_label %}<p>Hạn đăng ký: {{ invitation.deadline_label | e }}</p>{% endif %}
                     {% if invitation.status %}<span class="vpt-home-tag{% if invitation.status == 'Đang lấy ý kiến' %} vpt-home-tag-open{% endif %}">{{ invitation.status | e }}</span>{% endif %}
                   </div>
                 </div>
                 <form method="post" action="/api/method/food_order_app.dashboard.enter">
                   {{ authorization_fields() }}
                   <input type="hidden" name="conference_id" value="{{ invitation.name | e }}">
-                  <button class="vpt-primary vpt-home-invite-action" type="submit" name="target" value="conference">Xem đăng ký</button>
+                  <button class="vpt-primary vpt-home-invite-action" type="submit" name="target" value="conference">Xem đăng ký cơm</button>
                 </form>
               </li>
             {% endfor %}
           </ul>
         {% else %}
-          <p class="vpt-home-empty">{% if dashboard.invite_search %}Không tìm thấy lời mời phù hợp.{% else %}Bạn chưa có lời mời hội nghị.{% endif %}</p>
+          <p class="vpt-home-empty">{% if dashboard.invite_search %}Không tìm thấy phiên cơm phù hợp.{% else %}Bạn chưa có lời mời đăng ký cơm.{% endif %}</p>
         {% endif %}
         {% if dashboard.can_invites %}
-        <nav class="vpt-list-pager vpt-home-pager" aria-label="Phân trang lời mời">
+        <nav class="vpt-list-pager vpt-home-pager" aria-label="Phân trang đăng ký cơm">
           <span class="vpt-list-summary" role="status">{{ (pager.page - 1) * pager.page_size + 1 if pager.total_records else 0 }}–{{ [pager.page * pager.page_size, pager.total_records] | min }} / {{ pager.total_records }} bản ghi</span>
           <form method="get" action="/trang-chu#vpt-home-invitations" class="vpt-list-size">
+            <input type="hidden" name="event_invite_page" value="{{ dashboard.event_invite_pager.page | default(1) }}">
+            <input type="hidden" name="event_invite_page_size" value="{{ dashboard.event_invite_pager.page_size | default(20) }}">
+            <input type="hidden" name="event_invite_search" value="{{ dashboard.event_invite_search | default('') | e }}">
             <input type="hidden" name="invite_search" value="{{ dashboard.invite_search | default('') | e }}">
-            <label>Hiển thị <select name="invite_page_size" data-pager-size aria-label="Số lời mời mỗi trang">
+            <label>Hiển thị <select name="invite_page_size" data-pager-size aria-label="Số bữa mỗi trang">
               {% for size in dashboard.invite_page_sizes | default([10,20,50,100]) %}
               <option value="{{ size }}"{% if size == pager.page_size %} selected{% endif %}>{{ size }}</option>
               {% endfor %}
@@ -177,12 +272,15 @@
           {% if pager.total_pages > 1 %}
           {% macro invite_link(label, target, disabled) -%}
             {% if disabled %}<button type="button" disabled>{{ label }}</button>{% else %}
-            <a class="vpt-link-button" href="/trang-chu?invite_page={{ target }}&amp;invite_page_size={{ pager.page_size }}&amp;invite_search={{ dashboard.invite_search | default('') | urlencode }}#vpt-home-invitations">{{ label }}</a>{% endif %}
+            <a class="vpt-link-button" href="/trang-chu?invite_page={{ target }}&amp;invite_page_size={{ pager.page_size }}&amp;invite_search={{ dashboard.invite_search | default('') | urlencode }}&amp;event_invite_page={{ dashboard.event_invite_pager.page | default(1) }}&amp;event_invite_page_size={{ dashboard.event_invite_pager.page_size | default(20) }}&amp;event_invite_search={{ dashboard.event_invite_search | default('') | urlencode }}#vpt-home-invitations">{{ label }}</a>{% endif %}
           {%- endmacro %}
           <form method="get" action="/trang-chu#vpt-home-invitations" class="vpt-list-page-number">
+            <input type="hidden" name="event_invite_page" value="{{ dashboard.event_invite_pager.page | default(1) }}">
+            <input type="hidden" name="event_invite_page_size" value="{{ dashboard.event_invite_pager.page_size | default(20) }}">
+            <input type="hidden" name="event_invite_search" value="{{ dashboard.event_invite_search | default('') | e }}">
             <input type="hidden" name="invite_page_size" value="{{ pager.page_size }}">
             <input type="hidden" name="invite_search" value="{{ dashboard.invite_search | default('') | e }}">
-            <label>Trang <input name="invite_page" type="number" min="1" max="{{ pager.total_pages }}" value="{{ pager.page }}" inputmode="numeric" aria-label="Nhập số trang lời mời"> / {{ pager.total_pages }}</label>
+            <label>Trang <input name="invite_page" type="number" min="1" max="{{ pager.total_pages }}" value="{{ pager.page }}" inputmode="numeric" aria-label="Nhập số trang bữa cơm"> / {{ pager.total_pages }}</label>
             <noscript><button type="submit">Đi</button></noscript>
           </form>
           <div class="vpt-list-navigation">

@@ -180,8 +180,8 @@
                             def(p),U.historyEventOpen(p)?actions(U.link("Xem giấy mời",href)):null));
                     }else{
                         const status=reg[p.registration_state]||"Chưa có thông tin";
-                        body.append(card(p.conference_name||"Bữa cơm hội nghị",el("p",{class:"ev-subtle"},p.title+" · "+date(p.meal_starts_on)),badge(status,p.registration_state==="Registered"?"ok":""),
-                            defMeal(p),U.historyMealTarget(p)?actions(button("Xem đăng ký",()=>U.enterConference(p.conference_id,U.historyMealTarget(p)))):
+                        body.append(card(p.conference_name||"Bữa cơm hội nghị",el("p",{class:"ev-subtle"},[p.meal_period,date(p.meal_starts_on||p.meal_date)].filter(Boolean).join(" · ")),badge(status,p.registration_state==="Registered"?"ok":""),
+                            defMeal(p),U.historyMealTarget(p)?actions(button("Xem đăng ký cơm",()=>U.enterConference(p.conference_id,U.historyMealTarget(p)))):
                                 p.conference_status==="Bản nháp"?info("Bữa cơm chưa công bố. Chỉ xem thông tin lịch sử."):null));
                     }
                 }
@@ -189,8 +189,8 @@
             }catch(e){if(U.alive(token)&&id===seq){clear(body);body.append(info(e.message),button("Thử lại",()=>load(page)));}}
             finally{if(id===seq)body.removeAttribute("aria-busy")}
         }
-        const def=p=>U.deflist([["Phản hồi",U.responseNames[p.response_state]||"—"],["Thời điểm phản hồi",date(p.responded_on)],["Tham dự thực tế",nullText(p.actual_attendance)]]);
-        const defMeal=p=>U.deflist([["Địa điểm",p.venue],["Hạn đăng ký",date(p.deadline)],["Thời điểm phản hồi",date(p.responded_on)],["Phục vụ thực tế",nullText(p.actual_served)]]);
+        const def=p=>U.deflist([["Hạn xác nhận",date(p.response_deadline)],["Phản hồi",U.responseNames[p.response_state]||"—"],["Thời điểm phản hồi",date(p.responded_on)],["Tham dự thực tế",nullText(p.actual_attendance)]]);
+        const defMeal=p=>U.deflist([["Sự kiện liên quan",p.title||"—"],["Địa điểm",p.venue],["Hạn đăng ký",date(p.deadline)],["Thời điểm phản hồi",date(p.responded_on)],["Phục vụ thực tế",nullText(p.actual_served)]]);
         tab();load(1);
     }
     if(U.page==="reports")reports();

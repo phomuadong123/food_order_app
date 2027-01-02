@@ -86,7 +86,7 @@ def _batch_rows(batch_key):
 def request_specs(specs, *, optional=False):
     if not isinstance(specs,list) or not (0 if optional else 1)<=len(specs)<=d.MAX_MEALS_PER_REQUEST:
         a.fail("Số bữa ăn trong yêu cầu không hợp lệ.")
-    if any(not isinstance(item,dict) or set(item)!=set(d.MEAL_FIELDS) for item in specs):
+    if any(not d.meal_fields_valid(item) for item in specs):
         a.fail("Thông tin bữa cơm không hợp lệ.")
     return specs
 
@@ -151,10 +151,11 @@ def _create_meals_for_event(user,doc,request_id,specs,*,prepared=None,expected_g
         specs=prepared
     else:
         specs=prepare_specs(specs,doc,allowed)
+    now=now_datetime()
+    specs=[{**spec,"notify_times":a.checked(d.resolve_meal_notify_times,spec,now)} for spec in specs]
     if sum(len(spec["guest_ids"]) for spec in specs)>d.MAX_SELECTION or sum(
             len(spec["notify_ids"])*len(spec["notify_times"]) for spec in specs)>50000:
         a.fail("Yêu cầu có quá nhiều danh sách. Vui lòng chia thành các nhóm bữa nhỏ hơn.")
-    now=now_datetime()
     if get_datetime(doc.ends_on)<=now:
         a.fail("Sự kiện đã kết thúc. Chỉ được cập nhật thông tin được phép.")
     # Validate complete batch before any native writes.
@@ -205,7 +206,9 @@ def _create_meals_for_event(user,doc,request_id,specs,*,prepared=None,expected_g
             native._transition(conf_id,"open",zalo_user=user,actor=actor)
         events._audit(doc.name,user,"Tạo cơm hội nghị",{"meal_id":row.name,"title":spec["title"],
             "venue_category":spec["venue_category"],"guest_count":len(spec["guest_ids"]),
-            "deadline":spec["deadline"],"open_registration":spec["open_registration"]})
+            "deadline":spec["deadline"],"open_registration":spec["open_registration"],
+            "notify_count":len(spec["notify_ids"]),"notice_count":len(spec["notify_ids"])*len(spec["notify_times"]),
+            "notify_on_open":bool(spec.get("notify_on_open",False))})
         created.append(row)
     return _created_rows(created,repeated=False)
 
@@ -270,6 +273,85 @@ def _link_row(event_meal_id,*,lock=False):
         identity.deny()
     return row
 
+
+def meal_notice_candidates(event_meal_id):
+    """Only exact linked meal invitation roster, current authorized event editor."""
+    user=identity.read_user(admin_only=True)
+    row=_link_row(event_meal_id)
+    scope=linked_scope.permissions(user,row.conference)
+    if not scope["linked"] or not scope["edit"]:identity.deny()
+    conf=native._conference(row.conference)
+    follower,params=follower_membership.predicate()
+    invitations=frappe.db.sql(f"""SELECT ci.zalo_user,ci.guest_name,ci.guest_name_source,ci.position,
+        ci.agency_name AS organization,ci.unit_name AS unit,ci.department_name AS department,
+        ci.agency_ref,ci.unit_ref,ci.department_ref,ci.job_title_ref,
+        CASE WHEN COALESCE(u.zalo_id,'')<>'' AND ({follower}) THEN 1 ELSE 0 END AS eligible
+        FROM `tabConference Invitation` ci LEFT JOIN `tabZalo User Map` u ON u.name=ci.zalo_user
+        WHERE ci.conference=%s ORDER BY ci.guest_name,ci.name LIMIT %s""",(*params,conf.name,d.MAX_SELECTION+1),as_dict=True)
+    if len(invitations)>d.MAX_SELECTION or len({x.zalo_user for x in invitations})!=len(invitations):
+        a.fail("Danh sách khách mời cần được đối soát.")
+    current=a._people(tuple(x.zalo_user for x in invitations),require_all=False)
+    now=now_datetime()
+    return {"id":row.name,"revision":int(row.revision),"can_schedule":bool(not row.ended_on and
+        native._state(conf,now)==native.OPEN and now<get_datetime(conf.deadline) and now<get_datetime(conf.starts_on)),
+        "server_now":str(now.replace(microsecond=0)),"deadline":str(conf.deadline),
+        "meal_starts_on":str(conf.starts_on),"registration_starts_on":str(conf.registration_starts_on) if conf.registration_starts_on else None,
+        "items":[{"id":x.zalo_user,"full_name":x.guest_name,"eligible":bool(x.eligible),
+            **person_names.snapshot(x,{"real_name":current[x.zalo_user].get("real_name"),
+                "full_name":current[x.zalo_user].get("zalo_name")} if x.zalo_user in current else None),
+            **org.public_bits(x)} for x in invitations]}
+
+def schedule_meal_notices():
+    """Explicit new future mốc for an existing linked meal; no historical reset."""
+    user,body=a.post_payload()
+    a.checked_keys(body,{"event_meal_id","revision","notify_ids","notify_times"})
+    row=_link_row(body["event_meal_id"],lock=True)
+    scope=linked_scope.permissions(user,row.conference,mutation=True)
+    if not scope["linked"] or not scope["edit"]:identity.deny()
+    if a.checked(d.positive_int,body["revision"],maximum=2147483646)!=int(row.revision):
+        a.fail("Bữa cơm đã thay đổi. Vui lòng tải lại.")
+    conf=native._conference(row.conference,True)
+    if row.ended_on or get_datetime(row.meal_ends_on)<=now_datetime():
+        a.fail("Bữa cơm đã kết thúc.")
+    invites=frappe.db.sql("""SELECT name,zalo_user FROM `tabConference Invitation`
+      WHERE conference=%s ORDER BY zalo_user FOR UPDATE""",(conf.name,),as_dict=True)
+    by_user={x.zalo_user:x.name for x in invites}
+    if len(by_user)!=len(invites):a.fail("Danh sách khách mời không khớp.")
+    recipients=a.checked(d.selection_subset,body["notify_ids"],list(by_user))
+    times=a.checked(d.existing_meal_notice_times,body["notify_times"])
+    if not recipients or len(recipients)*len(times)>50000:a.fail("Chọn người nhận và mốc thông báo hợp lệ.")
+    now=now_datetime();deadline=get_datetime(conf.deadline);start=get_datetime(conf.starts_on)
+    registration=get_datetime(conf.registration_starts_on) if conf.registration_starts_on else None
+    pending=[];reused=0
+    for when in times:
+        due=get_datetime(when)
+        for recipient in sorted(recipients):
+            key=d.digest(["event-meal-notice-v1",row.name,recipient,when])
+            existing=frappe.db.sql("""SELECT event_meal,invitation,recipient_zalo,due_on FROM `tabVPTUTQ Meal Notice`
+              WHERE BINARY notice_key=BINARY %s LIMIT 2 FOR UPDATE""",(key,),as_dict=True)
+            if existing:
+                if len(existing)!=1 or (existing[0].event_meal,existing[0].invitation,existing[0].recipient_zalo,get_datetime(existing[0].due_on))!=(row.name,by_user[recipient],recipient,due):
+                    a.fail("Mốc thông báo không khớp với yêu cầu đã lưu.")
+                reused+=1;continue
+            if native._state(conf,now)!=native.OPEN or not now<due<=start or due>=deadline or registration and due<registration:
+                a.fail("Chỉ thêm mốc thông báo còn thời gian khi đăng ký đang mở, trước hạn đăng ký.")
+            pending.append({"event_meal":row.name,"invitation":by_user[recipient],"recipient_zalo":recipient,
+                "notice_key":key,"due_on":when,"state":"Planned"})
+    # Existing keys are never replayed, even if eligibility changed since send.
+    # Newly selected recipients must still have exact current Following evidence.
+    new_recipients=sorted({item["recipient_zalo"] for item in pending})
+    follower,params=follower_membership.predicate()
+    for offset in range(0,len(new_recipients),250):
+        chunk=new_recipients[offset:offset+250];marks=", ".join(["%s"]*len(chunk))
+        eligible=frappe.db.sql(f"""SELECT u.name FROM `tabZalo User Map` u WHERE u.name IN ({marks})
+            AND COALESCE(u.zalo_id,'')<>'' AND ({follower})""",(*chunk,*params),as_dict=True)
+        if {x.name for x in eligible}!=set(chunk):a.fail("Có người nhận không còn đủ điều kiện nhận OA.")
+    # Validate all exact targets before insertion; deterministic notice keys make
+    # duplicate requests return existing rows without rearming prior delivery.
+    for item in pending:a.insert(MEAL_NOTICE,item)
+    if pending:events._audit(row.event,user,"Thêm mốc thông báo cơm hội nghị",{"meal_id":row.name,
+        "recipient_count":len(recipients),"new_notice_count":len(pending),"existing_notice_count":reused})
+    return {"id":row.name,"revision":int(row.revision),"new_notice_count":len(pending),"existing_notice_count":reused}
 
 def update_meal_basic():
     user,body=a.post_payload(admin_only=False)

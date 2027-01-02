@@ -141,19 +141,30 @@ def _display_actor(actor):
     return _actor_info(actor)["actor_name"]
 
 
-def _public_event(event):
+def _public_event(event, active_index=None):
     data = _data(event.details, {})
     info=_actor_info(event.actor,data.pop("_actor_name_source",None))
     guest_source=data.pop("_guest_name_source",None)
     recipient_source=data.pop("_recipient_name_source",None)
     if data.get("source")=="Zalo OA":
         data.pop("oa_receipt_ref",None)  # native-only provider receipt witness
+        from food_order_app.conference.meal_history import local_time
+        times=[local_time(data.get(k)) for k in ("provider_occurred_on","fetched_on","processed_on")]
+        if all(times) and times[0]<=times[1]<=times[2]:
+            data.update(zip(("provider_occurred_on","fetched_on","processed_on"),times))
+        else:
+            for k in ("provider_occurred_on","fetched_on","processed_on"):data.pop(k,None)
     if data.get("transport"):
         safe = {key: data.get(key) for key in ("recipient", "transport", "kind")}
         from food_order_app import secure_oa
-        if data["transport"] in ("zalo","zalo-v2-government-reply","zalo-v2-government-active-events") and secure_oa.required(getattr(frappe,"conf",{})):
-            # _detail only retrieves these records for the existing office role.
-            # No provider IDs, credential/capability URLs or raw payload.
+        if data["transport"]=="zalo-v2-government-active-events":
+            # Durable authorized native history remains visible even if sending is OFF.
+            from food_order_app.conference import meal_history
+            from food_order_app.vptutq_events.notice_audit import site_time
+            safe["kind"] = data.get("kind") if data.get("kind") in ("all", "selected", "pending", "new", "tracking") else None
+            safe.update(meal_history.active_projection(data,event.action,event,active_index or {},notifications._notice_text,site_time))
+        elif data["transport"] in ("zalo","zalo-v2-government-reply") and secure_oa.required(getattr(frappe,"conf",{})):
+            # Existing legacy authorized projection unchanged.
             safe["kind"] = data.get("kind") if data.get("kind") in ("all", "selected", "pending", "new", "tracking") else None
             safe.update(notifications.public_delivery_details(data,event.action))
         data=safe
@@ -169,7 +180,7 @@ def _public_event(event):
         else:
             recorded=person_names.recorded(data["recipient"])
             data.update(recipient_display_name=recorded["display_name"],recipient_name_source=recorded["name_source"])
-    return dict(event, actor=info["actor_name"], details=data, **info)
+    return dict({k:event[k] for k in ("action","actor","creation","details","invitation")}, actor=info["actor_name"], details=data, **info)
 
 
 def _invites(conf, lock=False):
@@ -379,16 +390,20 @@ def _conferences_page(user,page,page_size,search,state,start,end):
 
 
 @frappe.whitelist(allow_guest=True, methods=["GET"])
-def detail(name,compact=0):
+def detail(name,compact=0,history_page=None,history_page_size=25,history_notice=None):
     access.no_store()
     user = access.check_management("kitchen")
     scope = linked_scope.require(user, name, "read")
     _check(type(compact) in (str,int) and str(compact) in ("0","1"),"Yêu cầu không hợp lệ.")
     office=access.capabilities(user)["office"]
+    if history_page is not None or history_notice is not None:
+        _require(office and scope["linked"] and history_page is not None)
+        from food_order_app.conference import meal_history
+        return meal_history.linked_read(name,history_page,history_page_size,history_notice)
     result = _detail(_conference(name),office,compact=True) if str(compact)=="1" else _detail(_conference(name),office)
     if scope["linked"]:
         if str(compact)=="1":result.pop("invited_user_ids",None)
-        result.update(linked_event_meal=True, can_manage=scope["edit"], can_service=scope["service"],
+        result.update(linked_event_meal=True, has_linked_notice_history=bool(office), can_manage=scope["edit"], can_service=scope["service"],
                       can_notify=False, can_adjust_closed=bool(scope["edit"] and result["can_adjust_closed"]))
     return result
 
@@ -487,12 +502,14 @@ def _detail(conf, office, *, compact=False):
         elif isinstance(closure.get("invites"),list):
             closure["invites"]=[dict(row,**person_names.snapshot(row,maps.get(row.get("zalo_user"))),**org.public_bits(row,native=True)) for row in closure["invites"]]
     events = frappe.get_all(EVENT, filters={"conference": conf.name},
-                            fields=("action", "actor", "creation", "details", "invitation"),
+                            fields=("name","conference","recipient_zalo_user","action", "actor", "creation", "details", "invitation"),
                             order_by="creation desc, name") if office else []
+    from food_order_app.conference import meal_history
+    active_index={e.name:e for e in events if e.action in meal_history.INTERNAL}
     roster=_compact_roster(conf,office,meals) if compact else {}
     result=dict(name=conf.name, **{field: conf.get(field) for field in CONFERENCE_FIELDS},
                 organizer_label=org.node_label(conf.organizer),status=_state(conf), invites=invites, meals=meals, summary=roster.pop("summary") if compact else _summary(meals, invites),
-                events=[_public_event(event) for event in events],
+                events=[_public_event(event,active_index) for event in events if event.action not in meal_history.INTERNAL],
                 can_notify=bool(office and notifications.transport_mode()),
                 closure=closure, service=_data(conf.service, {}),
                 can_adjust_closed=bool(office and _can_adjust_closed(conf)),
