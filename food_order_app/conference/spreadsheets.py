@@ -92,6 +92,14 @@ def _conference_sheets(book, detail):
 @frappe.whitelist(allow_guest=True, methods=["GET"])
 def export_xlsx(kind, conference=None, filters=None):
     access.no_store()
+    if kind in ("official_summary", "official_detail"):
+        user=access.check_management("office")
+        supplied=frappe.parse_json(filters) if filters else {}
+        api._check(type(supplied) in (dict, frappe._dict) and set(supplied)=={"meal_id"},"Báo cáo không hợp lệ.")
+        from food_order_app.vptutq_events import official_reporting
+        filename,content=official_reporting.export_payload(user,{"kind":"meal","official_format":kind.removeprefix("official_"),"conference_id":conference,"meal_id":supplied["meal_id"]})
+        frappe.response.update(filename=filename,filecontent=content,type="download")
+        return
     access.check_management("kitchen" if kind in ("conference", "conferences", "service", "daily") else "office")
     book = Workbook()
     book.remove(book.active)

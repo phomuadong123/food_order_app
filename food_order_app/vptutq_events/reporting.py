@@ -313,7 +313,9 @@ def _chunks(values):
         yield chunk, ", ".join(["%s"] * len(chunk))
 
 
-def _invites(conferences, filters, actor, *, role, include_people=False):
+def _invites(conferences, filters, actor, *, role, include_people=False, official=False):
+    if official and (not include_people or role != "Admin"):
+        identity.deny()
     by_conference = {name: [] for name in conferences}
     total = 0
     for chunk, marks in _chunks(conferences):
@@ -334,6 +336,8 @@ def _invites(conferences, filters, actor, *, role, include_people=False):
                 WHERE l.conference=ci.conference AND ma.zalo_user=%s AND ma.enabled=1)"""
             params.append(actor)
         columns = ",ci.guest_name,ci.guest_name_source,ci.position,ci.agency_name,ci.unit_name,ci.department_name,ci.agency_ref,ci.unit_ref,ci.department_ref,ci.job_title_ref,ci.responded_on,guest_current.real_name AS map_real_name,guest_current.full_name AS map_zalo_name" if include_people else ""
+        if official:
+            columns += ",ci.zalo_user AS report_actor,ci.response_note"
         join = " LEFT JOIN `tabZalo User Map` guest_current ON guest_current.name=ci.zalo_user" if include_people else ""
         rows = frappe.db.sql(f"""SELECT ci.conference,ci.name AS invite_id,ci.answers{columns}
             FROM `tabConference Invitation` ci{join} WHERE ci.conference IN ({marks}) {condition}
@@ -726,6 +730,11 @@ def _workbook(kind, data):
 @frappe.whitelist(allow_guest=True, methods=["POST"])
 def export_report():
     user, body = a.post_payload(admin_only=False)
+    if "official_format" in body:
+        from . import official_reporting
+        filename, content = official_reporting.export_payload(user, body)
+        frappe.response.update(filename=filename, filecontent=content, type="download")
+        return
     if not set(r.FILTER_KEYS)<=set(body) or not set(body)<=set(r.FILTER_KEYS)|{"search",*r.CATALOG_KEYS}:
         a.fail("Thông tin yêu cầu không hợp lệ.")
     filters = _filter(user, **body)

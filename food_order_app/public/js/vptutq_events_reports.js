@@ -107,7 +107,7 @@
                 ["Không tham dự",sm.event_absent_count],["Dự thay",sm.event_substitute_count],["Chưa phản hồi",sm.event_pending_count]);
             if(used.kind!=="event")cards.push(["Bữa cơm",sm.meal_count],["Được mời ăn",sm.meal_invited_count],["Đăng ký ăn",sm.meal_registered_count],
                 ["Suất đã chốt",sm.meal_closed_count],["Suất phục vụ thực tế",sm.served_count],["Bữa tại bếp",sm.meal_kitchen_count],["Bữa ngoài bếp",sm.meal_external_count]);
-            const head=title(labels[used.kind],"Số liệu theo bộ lọc đã áp dụng · "+nullText(r.total_rows)+" dòng",exportBtn);
+            const head=title(labels[used.kind],"Số liệu theo bộ lọc đã áp dụng · "+nullText(r.total_rows)+" dòng",exportBtn,U.admin&&used.kind==="event"&&used.event_id?U.officialExportButtons({kind:"event",event_id:used.event_id},status):null);
             const filterSummary=el("p",{class:"ev-subtle"},"Kỳ: "+(used.start?date(used.start):"Tất cả")+" – "+(used.end?date(used.end):"Tất cả")+
                 (used.search?" · Từ khóa: "+used.search:""));
             let detail;
@@ -125,11 +125,11 @@
                         p.conference_name||"—",[loc[p.venue_category],p.venue].filter(Boolean).join(" · ")||"—",date(p.meal_starts_on),
                         nullText(p.invited_count),nullText(p.registered_count),nullText(p.closed_count),p.service_status||"—",nullText(p.served_count)];
                     if(combined)values.push(el("div",{},el("small",{},"Mời: "+nullText(p.event_invited_count)),el("small",{},"Tham dự: "+nullText(p.event_attend_count)),el("small",{},"Không tham dự: "+nullText(p.event_absent_count)),el("small",{},"Dự thay: "+nullText(p.event_substitute_count)),el("small",{},"Chưa phản hồi: "+nullText(p.event_pending_count))));
-                    values.push(p.conference_id&&p.meal_id?actions(button("Xem khách mời",()=>mealRoster(p,used)),U.kitchen&&p.event_id?U.link("Bữa được giao","/su-kien?view=assigned-meals&event="+encodeURIComponent(p.event_id)):null):"—");
+                    values.push(p.conference_id&&p.meal_id?actions(button("Xem khách mời",()=>mealRoster(p,used)),U.admin?U.officialExportButtons({kind:"meal",conference_id:p.conference_id,meal_id:p.meal_id},status):null,U.kitchen&&p.event_id?U.link("Bữa được giao","/su-kien?view=assigned-meals&event="+encodeURIComponent(p.event_id)):null):"—");
                     return values;
                 }));
             }
-            return card("",head,filterSummary,r.group_basis_label?el("p",{class:"ev-subtle"},r.group_basis_label):null,
+            return card("",head,filterSummary,U.admin?info(used.kind==="event"&&!used.event_id?"Chọn một sự kiện để xuất mẫu tổng hợp hoặc chi tiết. Xuất Excel hiện có vẫn theo bộ lọc.":"Xuất tổng hợp hoặc chi tiết theo mẫu lấy toàn bộ danh sách của sự kiện hoặc bữa được chọn, theo nhóm hiện tại có quyền xem. Xuất Excel hiện có vẫn theo bộ lọc.") :null,r.group_basis_label?el("p",{class:"ev-subtle"},r.group_basis_label):null,
                 r.date_basis_label?el("p",{class:"ev-subtle"},r.date_basis_label):null,
                 r.measurement_note?info(r.measurement_note):null,metrics(cards),detail,info("Dấu —: chưa có số liệu thực tế hoặc không áp dụng. Phản hồi, đăng ký và phục vụ là các dữ liệu riêng."));
         }

@@ -238,7 +238,7 @@ def event_meals(event_id,page=1,page_size=25):
         scope=" AND ("+own+")"
     rows,pager=a.sql_page("""
         SELECT m.name,m.conference,m.venue_category,m.meal_starts_on,m.meal_ends_on,m.revision,m.ended_on,
-               c.conference_name,c.deadline,c.registration_starts_on,c.status,c.coordinator,c.contact,c.notes,cm.meal_period,cm.venue,
+               c.conference_name,c.deadline,c.registration_starts_on,c.status,c.coordinator,c.contact,c.notes,cm.name AS native_meal_id,cm.meal_period,cm.venue,
                (SELECT COUNT(*) FROM `tabConference Invitation` i WHERE i.conference=m.conference) AS invited_count
         FROM `tabVPTUTQ Event Meal` m JOIN `tabMeal Conference` c ON c.name=m.conference
         JOIN `tabConference Meal` cm ON cm.parent=c.name AND cm.parenttype='Meal Conference' AND cm.parentfield='meals'
@@ -248,6 +248,7 @@ def event_meals(event_id,page=1,page_size=25):
     for row in rows:
         permissions=linked_scope.permissions(user,row.conference)
         results.append({"id":row.name,"conference_id":row.conference,"title":row.conference_name,
+            **({"meal_id":row.native_meal_id} if admin else {}),
             "venue_category":row.venue_category,"venue":row.venue,"meal_period":row.meal_period,
             "meal_starts_on":str(row.meal_starts_on),"meal_ends_on":str(row.meal_ends_on),
             "deadline":str(row.deadline),"registration_starts_on":str(row.registration_starts_on or ""),

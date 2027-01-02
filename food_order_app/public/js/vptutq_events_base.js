@@ -86,6 +86,7 @@
         "Thông tin bắt buộc hoặc vượt độ dài.", "Thời gian kết thúc phải sau thời gian bắt đầu.",
         "Chọn thêm đối tượng.", "Một hoặc nhiều khách mời không còn trong danh sách OA. Vui lòng cập nhật lựa chọn.",
         "Nhóm đã thay đổi. Vui lòng tải lại.", "Sự kiện đã thay đổi. Vui lòng tải lại.", "Bữa cơm đã thay đổi. Vui lòng tải lại.",
+        "Dữ liệu báo cáo không hợp lệ, cần đối soát.", "Thời gian báo cáo cần được đối soát.", "Báo cáo vượt giới hạn nhóm khách mời. Vui lòng đối soát.",
         "Đã hết hạn phản hồi hoặc chưa có hạn phản hồi.", "Tệp giấy mời vượt giới hạn hoặc không có nội dung.",
         "Tệp giấy mời gửi Zalo OA phải đúng định dạng PDF, DOC, DOCX hoặc CSV, tối đa 5 MB. Tệp PowerPoint (PPTX) cần xuất PDF rồi chọn lại.", "Tệp giấy mời hiện có không thể đối soát. Vui lòng chọn lại tệp PDF, DOC, DOCX hoặc CSV đúng định dạng, tối đa 5 MB.",
         "Danh sách lựa chọn nằm ngoài phạm vi cho phép.", "Tên tệp giấy mời không hợp lệ.",
@@ -355,5 +356,19 @@
     document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")try{current();}catch(_){}});
     window.addEventListener("beforeunload",e=>{if(dirty&&!concealed){e.preventDefault();e.returnValue="";}});
     document.addEventListener("click",e=>{const a=e.target.closest("a");if(a && a.getAttribute("href")?.startsWith("/") && !allowLeave())e.preventDefault();});
-    window.VPTUTQEvents=Object.freeze({app,content,live,page,admin,kitchen,call,el,clear,text,status,localStatus,start,alive,show,setDirty,allowLeave,button,actions,link,historyMealTarget,historyEventOpen,enterConference,title,card,field,input,select,check,badge,info,empty,table,pager,metrics,deflist,tabs,date,responseNames,responseBadge,pcResponseCommands,eventState,modal,guarded,closeModal,saveBlob,pageRequest,selectionCoordinator,requireSelectionReady,RequestError,current});
+    function officialExportButtons(target,node=live){
+        if(!admin)return null;
+        const args={...target};
+        if(args.kind!=="event"&&args.kind!=="meal")return null;
+        const make=(variant,label)=>{
+            const btn=button(label,()=>guarded(btn,async()=>{
+                const blob=await call("export_report",{...args,official_format:variant},{write:true,download:true});
+                saveBlob(blob,"vptutq-"+(args.kind==="event"?"su-kien":"com-hoi-nghi")+"-"+(variant==="summary"?"tong-hop":"chi-tiet")+".xlsx");
+                localStatus(node,"Đã tải báo cáo Excel theo mẫu.");
+            },node),false);
+            return btn;
+        };
+        return actions(make("summary","Xuất tổng hợp"),make("detail","Xuất chi tiết"));
+    }
+    window.VPTUTQEvents=Object.freeze({app,content,live,page,admin,kitchen,call,officialExportButtons,el,clear,text,status,localStatus,start,alive,show,setDirty,allowLeave,button,actions,link,historyMealTarget,historyEventOpen,enterConference,title,card,field,input,select,check,badge,info,empty,table,pager,metrics,deflist,tabs,date,responseNames,responseBadge,pcResponseCommands,eventState,modal,guarded,closeModal,saveBlob,pageRequest,selectionCoordinator,requireSelectionReady,RequestError,current});
 })();

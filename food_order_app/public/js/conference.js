@@ -879,9 +879,10 @@
             ? conf.closure.summary.meals : conf.summary.meals;
         replaceConferenceSections(content, el("h2", {}, "Quản lý đăng ký"), commands, tally,
         table(["Ngày ăn", "Bữa ăn", "Địa điểm", closed || conf.status === "Hoàn thành" ? "Số suất đã chốt" : "Số suất dự kiến",
-            "Tiến độ phục vụ"], serviceMeals.map(row => [
+            "Tiến độ phục vụ",...(canReadOffice?["Báo cáo Excel"]:[])], serviceMeals.map(row => [
             date(row.meal_date), row.meal_period, row.venue, row.quantity,
             closed || conf.status === "Hoàn thành" ? conf.service[row.name]?.status || "Chờ phục vụ" : "—",
+            ...(canReadOffice?[row.name?el("div",{class:"vpt-actions"},excel("Xuất tổng hợp","official_summary",name,{meal_id:row.name}),excel("Xuất chi tiết","official_detail",name,{meal_id:row.name})):"—"]:[]),
         ])),
         el("h2", {}, "Khách mời"), el("div", { class: "vpt-filters" }, search, response, meal, office ? delivery : null),org.node,
         office && sending ? selectedCount : null, invites,

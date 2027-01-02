@@ -586,6 +586,7 @@
             if(!U.alive(token))return;
             const heading=title(d.title,[d.event_code,d.event_type,d.organizer].filter(Boolean).join(" · "),
                 button(U.admin?"Danh sách sự kiện":"Giấy mời của tôi",()=>nav("list")),
+                U.admin?U.officialExportButtons({kind:"event",event_id:d.id}):null,
                 U.admin&&d.can_edit_full?button("Chỉnh sửa sự kiện",()=>nav("edit",id),false):null,
                 U.admin&&d.can_edit_basic&&!d.can_edit_full?button("Cập nhật thông tin cơ bản",()=>editBasic(d,()=>eventDetail(id)),false):null,
                 U.admin&&d.can_edit_basic&&d.state!=="Ended"&&window.VPTUTQEventMeals?button("Tạo cơm hội nghị",()=>nav("meal-create",id),true):null);
