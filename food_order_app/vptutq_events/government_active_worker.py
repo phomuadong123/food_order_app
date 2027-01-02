@@ -125,6 +125,29 @@ def verify_receipt(fr,receipt,ref,row,scope,*,for_callback=False):
 class ActiveStore(n.FrappeNoticeStore):
     def __init__(self,settings):
         super().__init__(account_key=prod.account_key(settings));self.settings=settings;self.spec=None;self.problem=None;self.lock=policy.account_lock(self._account_key)
+    def due(self,now,limit):
+        from . import owner_pilot_reservation_native as reserve
+        reserved=frozenset(reserve.active_reserved_refs(frappe,now))
+        # At most two exact owner notice refs; release native reservation locks
+        # before the ordinary read scan. Overfetch backfills reserved rows so
+        # unrelated users cannot be starved by holding pilot notices.
+        frappe.db.rollback()
+        if len(reserved)>2:raise n.Hold("invalid_owner_pilot_reservation")
+        rows=[]
+        for doctype in n.TABLES:
+            values=frappe.db.sql(f"""
+                SELECT name,due_on FROM `tab{doctype}` WHERE creation>=%s AND due_on<=%s
+                 AND (state='Planned' OR (state IN ('Needs review','Cancelled')
+                       AND evaluated_on IS NULL AND COALESCE(attempt_count,0)=0
+                       AND COALESCE(failure_code,'')<>'notice_worker_interrupted'))
+                ORDER BY due_on,name LIMIT %s
+            """,(self.settings.government_cutover,now,limit+len(reserved)),as_dict=True)
+            rows.extend((get_datetime(value.due_on),doctype,value.name) for value in values)
+        result=[(doctype,name) for _,doctype,name in sorted(rows) if (doctype,name) not in reserved][:limit]
+        # The due scan is only a hint. Never keep that older REPEATABLE READ
+        # snapshot across a later atomic claim or metadata edit.
+        frappe.db.rollback()
+        return result
     def allow_begin(self,row):
         return row.state=="Planned"and old._zero_attempt(row)and not row.evaluated_on and not self._progress(row)
     def intended(self,ref,row,profile,parent,conf,now):
@@ -300,7 +323,7 @@ def _run_one(settings,ref):
 
 def run_configured(settings,*,offline=None,reconcile=None):
     if prod.approved_settings()!=settings or not policy.policy(frappe,settings)or frappe.db.get_single_value("System Settings","time_zone")!="Asia/Ho_Chi_Minh":
-        frappe.db.rollback();return {"delivery_enabled":False,**(offline("provider_unconfigured")if callable(offline)else {})}
+        frappe.db.rollback();return {"delivery_enabled":False,"reason":"active_event_policy_unavailable","active_offline_evaluation_deferred":True,"provider_calls":0}
     frappe.db.rollback()
     from collections import Counter
     counts=Counter()

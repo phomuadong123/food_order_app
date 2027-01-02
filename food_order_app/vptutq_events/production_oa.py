@@ -432,6 +432,8 @@ def verify_messages(settings,recipient_uid,expected,*,pilot=None):
 def dispatch_configured(run,*,offline=None,reconcile=None):
     """Always evaluate due lifecycle; live OA is a separate approved transport."""
     def disabled(reason):
+        if frappe.conf.get("vptutq_event_notice_transport")=="zalo-v2-government-active-events":
+            return {"delivery_enabled":False,"reason":reason,"active_offline_evaluation_deferred":True,"provider_calls":0}
         evaluated=offline(reason) if callable(offline) else {}
         return {"delivery_enabled":False,**evaluated}
     unavailable=None

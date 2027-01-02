@@ -6,7 +6,7 @@ from food_order_app import secure_oa
 MODE="zalo-v2-government-active-events"
 POLICY="vptutq_government_active_event_policy"
 SCHEMA="vptutq-government-active-event-policy-v1"
-SIGNER_PUBLIC_KEY_HEX=None
+SIGNER_PUBLIC_KEY_HEX='6831f719a708b9712f71c34ed21ab54aa7e27ebafb103e2f05460250c6588934'
 FIELDS={"schema","site","origin","app_id","oa_id","credential_name","issued_on","valid_until","cutover",
         "official_free_policy_sha","exclusive_writer_evidence_sha","approval_sha","file_sequence","no_paid_fallback","no_retry"}
 def validate(manifest,signature,settings,now):
