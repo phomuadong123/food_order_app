@@ -370,5 +370,9 @@
         };
         return actions(make("summary","Xuất tổng hợp"),make("detail","Xuất chi tiết"));
     }
-    window.VPTUTQEvents=Object.freeze({app,content,live,page,admin,kitchen,call,officialExportButtons,el,clear,text,status,localStatus,start,alive,show,setDirty,allowLeave,button,actions,link,historyMealTarget,historyEventOpen,enterConference,title,card,field,input,select,check,badge,info,empty,table,pager,metrics,deflist,tabs,date,responseNames,responseBadge,pcResponseCommands,eventState,modal,guarded,closeModal,saveBlob,pageRequest,selectionCoordinator,requireSelectionReady,RequestError,current});
+    function officialReportPanel(entries){
+        if(!admin||!entries.length)return null;
+        return el("section",{class:"vpt-report-export","aria-label":"Xuất báo cáo"},el("h3",{},"Xuất báo cáo"),entries.map(entry=>el("div",{class:"vpt-report-export-row"},entry.label?el("strong",{},entry.label):null,officialExportButtons(entry.target,entry.status||live))));
+    }
+    window.VPTUTQEvents=Object.freeze({app,content,live,page,admin,kitchen,call,officialExportButtons,officialReportPanel,el,clear,text,status,localStatus,start,alive,show,setDirty,allowLeave,button,actions,link,historyMealTarget,historyEventOpen,enterConference,title,card,field,input,select,check,badge,info,empty,table,pager,metrics,deflist,tabs,date,responseNames,responseBadge,pcResponseCommands,eventState,modal,guarded,closeModal,saveBlob,pageRequest,selectionCoordinator,requireSelectionReady,RequestError,current});
 })();

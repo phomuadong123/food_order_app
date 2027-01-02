@@ -1,11 +1,11 @@
-<link rel="stylesheet" href="/assets/food_order_app/css/vptutq_theme.css?v=15">
+<link rel="stylesheet" href="/assets/food_order_app/css/vptutq_theme.css?v=16">
 <header class="vpt-brand">
   <div class="vpt-wrap">
-    <div class="vpt-brand-identity">
+    <a class="vpt-brand-identity vpt-brand-home" href="/trang-chu" aria-label="Trang chủ">
       {% set header_logo = brand.header_logo | default(brand.logo) %}
       {% if header_logo %}<img src="{{ header_logo | e }}" alt="" width="48" height="48">{% endif %}
       <div class="vpt-brand-heading"><span>{{ brand.unit | upper }}</span><strong>{{ brand.title | upper }}</strong></div>
-    </div>
+    </a>
     {% set account_profile = profile_available | default(false) %}
     {% set account_home = dashboard is defined and dashboard.authenticated %}
     {% if account_profile or account_home %}

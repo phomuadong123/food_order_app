@@ -28,11 +28,10 @@
                         window.VPTUTQTimeline?.create({start:v.meal_starts_on,end:v.meal_ends_on,state:v.ended?"Ended":"",registration:v.state,label:"Lịch bữa ăn"}),
                         el("div",{},el("small",{},"Đăng ký: "),badge(v.state||"—")),v.ended&&v.ended_on?el("small",{},"Kết thúc: "+date(v.ended_on)):v.ended?el("small",{},"Đã qua thời điểm kết thúc"):null),
                     actions(button(v.can_manage?"Quản lý bữa cơm":v.can_service?"Xem phục vụ":"Xem đăng ký",()=>U.enterConference(v.conference_id)),
-                    U.admin&&v.meal_id?U.officialExportButtons({kind:"meal",conference_id:v.conference_id,meal_id:v.meal_id}):null,
                     v.can_edit_basic===true&&v.basic&&Object.keys(v.basic).length?button("Cập nhật thông tin",()=>editBasic(v,()=>load(page))):null,
                     U.admin&&v.can_manage===true&&!v.ended?button("Lập lịch thông báo",()=>scheduleFutureNotices(v,()=>load(page))):null,
                      (U.admin||U.kitchen)&&v.can_view_notices===true?button("Thông báo",()=>notices(v)):null)])),
-                    pager(r,n=>load(n),n=>{size=n;load(1)}));
+                    pager(r,n=>load(n),n=>{size=n;load(1)}),U.officialReportPanel(items.filter(v=>v.meal_id&&v.conference_id).map(v=>({label:v.title||"Bữa cơm hội nghị",target:{kind:"meal",conference_id:v.conference_id,meal_id:v.meal_id}}))));
             }catch(e){if(U.alive(token)&&id===seq&&root.isConnected){clear(area);area.append(info(e.message),button("Thử lại",()=>load(page)));}}
             finally{if(id===seq)area.removeAttribute("aria-busy");}
         }

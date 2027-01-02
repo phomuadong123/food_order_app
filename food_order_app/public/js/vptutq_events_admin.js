@@ -554,7 +554,7 @@
             }catch(e){U.localStatus(formErrors,e.message,true);}
         },true);
         form=el("div",{},
-            title(editing?"Chỉnh sửa sự kiện":"Tạo sự kiện","",button(editing?"Về chi tiết sự kiện":"Danh sách sự kiện",()=>editing?nav("detail",existing.id):nav("list"))),
+            title(editing?"Chỉnh sửa sự kiện":"Tạo sự kiện","",button("← Quay lại",()=>editing?nav("detail",existing.id):nav("list"))),
             card("1. Thông tin sự kiện",el("div",{class:"ev-grid"},field("Tên sự kiện *",meta.title),field("Loại sự kiện *",meta.event_type),
                 organizer.node,field("Địa điểm",meta.venue),field("Bắt đầu *",meta.starts_on),field("Kết thúc *",meta.ends_on),
                 field("Hạn phản hồi *",responseDeadline,"Thiết lập hạn riêng, không sau thời điểm kết thúc sự kiện.")),field("Tóm tắt gửi khách mời",meta.summary),field("Lưu ý chuẩn bị",meta.preparation),field("Đầu mối liên hệ (nếu có)",meta.contact),editing?field("Thao tác với giấy mời",attachmentAction):null,field("Văn bản/giấy mời đính kèm",file,"Chỉ người có quyền mới tải được."),attachmentHint),
@@ -587,8 +587,7 @@
             const d=await U.call("event_detail",{event_id:id});
             if(!U.alive(token))return;
             const heading=title(d.title,[d.event_type,d.organizer].filter(Boolean).join(" · "),
-                button(U.admin?"Danh sách sự kiện":"Giấy mời của tôi",()=>nav("list")),
-                U.admin?U.officialExportButtons({kind:"event",event_id:d.id}):null,
+                button("← Quay lại",()=>nav("list")),
                 U.admin&&d.can_edit_full?button("Chỉnh sửa sự kiện",()=>nav("edit",id),false):null,
                 U.admin&&d.can_edit_basic&&!d.can_edit_full?button("Cập nhật thông tin cơ bản",()=>editBasic(d,()=>eventDetail(id)),false):null,
                 U.admin&&d.can_edit_basic&&d.state!=="Ended"&&window.VPTUTQEventMeals?button("Tạo cơm hội nghị",()=>nav("meal-create",id),true):null);
@@ -624,7 +623,7 @@
                     }
                     if(t==="audit")tabArea.append(renderPaged("event_audit",{event_id:id},token,["Ngày giờ","Người thực hiện","Thao tác","Nội dung"],p=>[date(p.creation),actorName(p),p.action||"—",auditDetails(p.details)],"Nhật ký sự kiện").node);
                 }
-                U.show(el("div",{},details,navArea,tabArea));tab("overview");
+                U.show(el("div",{},details,U.officialReportPanel([{target:{kind:"event",event_id:d.id}}]),navArea,tabArea));tab("overview");
             }
             U.status("");
         }catch(e){if(U.alive(token)){U.show(el("div",{},info(e.message),button("Thử lại",()=>eventDetail(id)),button("Về danh sách",()=>nav("list"))));U.status("");}}

@@ -35,12 +35,11 @@
         ["abbreviation", "Tên viết tắt"], ["active", "Hoạt động", "checkbox"], ["notes", "Ghi chú", "textarea"],
     ];
     const conferenceFields = [
-        ["conference_name", "Tên hội nghị", "text", true],
-        ["organizer", "Đơn vị tổ chức", "agency", true], ["description", "Nội dung", "textarea"],
-        ["starts_on", "Hội nghị bắt đầu", "datetime-local", true], ["ends_on", "Hội nghị kết thúc", "datetime-local", true],
-        ["registration_starts_on", "Bắt đầu đăng ký", "datetime-local", true],
-        ["venue", "Địa điểm hội nghị", "text", true], ["deadline", "Hạn đăng ký", "datetime-local", true],
-        ["coordinator", "Người phụ trách"], ["contact", "Thông tin liên hệ"],
+        ["conference_name", "Tên phiên cơm", "text", true],
+        ["organizer", "Đơn vị tổ chức", "agency", true],
+        ["venue", "Địa điểm phục vụ", "text", true],
+        ["registration_starts_on", "Mở đăng ký", "datetime-local", true], ["deadline", "Hạn đăng ký", "datetime-local", true],
+        ["description", "Nội dung", "textarea"], ["coordinator", "Người phụ trách"], ["contact", "Thông tin liên hệ"],
         ["message", "Nội dung thông báo", "textarea"], ["notes", "Ghi chú", "textarea"],
     ];
 
@@ -373,13 +372,41 @@
             el("div", { class: "vpt-filters" }, search, kind === "guest" ? agencyFilter : null, active), results);
     }
 
-    function conferenceCreateChoice(opener=content.querySelector("[data-vpt-create-trigger]")){
-        modalFrom(opener,"Tạo phiên đăng ký",[
-            el("p",{},"Bạn muốn tạo cơm hội nghị theo sự kiện có sẵn hay tạo phiên độc lập?"),
-            el("div",{class:"vpt-dialog-choice"},
-                el("a",{class:"vpt-link-button vpt-primary",href:"/su-kien?view=meal-select"},"Theo sự kiện có sẵn"),
-                button("Tạo phiên độc lập",async()=>{const original=dialogReturn;dialog.close();try{await conferenceForm({},original);}catch(error){status(error.message,true);}}))
-        ]);
+    // Standalone native session: child dates/periods are the real meal roster;
+    // only one shared service envelope is stored by the existing native schema.
+    // Do not invent individual hours for multiple children or require an event.
+    function standaloneMealPayload(form, rows, organizerId, record = {}) {
+        const fail=message=>{throw new Error(message);};
+        const day=v=>typeof v==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v+"T00:00:00Z"))&&new Date(v+"T00:00:00Z").toISOString().slice(0,10)===v;
+        const clock=v=>typeof v==="string"&&/^([01]\d|2[0-3]):[0-5]\d$/.test(v);
+        const dt=v=>typeof v==="string"&&v.length===16&&v[10]==="T"&&day(v.slice(0,10))&&clock(v.slice(11));
+        const title=String(form.conference_name||"").trim(), venue=String(form.venue||"").trim();
+        if(!title||!venue||!organizerId)fail("Nhập tên phiên cơm, đơn vị tổ chức và địa điểm phục vụ.");
+        if(!Array.isArray(rows)||!rows.length||rows.some(r=>!day(r.meal_date)||!periods.includes(r.meal_period)))fail("Chọn ngày ăn và bữa ăn hợp lệ.");
+        const keys=rows.map(r=>r.meal_date+"|"+r.meal_period);
+        if(new Set(keys).size!==keys.length)fail("Không nhập trùng ngày và bữa ăn.");
+        if(!clock(form.service_start)||!clock(form.service_end))fail("Nhập giờ bắt đầu và kết thúc phục vụ.");
+        const days=rows.map(r=>r.meal_date).sort();
+        let start=days[0]+"T"+form.service_start,end=days[days.length-1]+"T"+form.service_end;
+        // When editing an established draft, preserve existing native envelope
+        // byte-for-byte if meal dates and service clocks were not changed.
+        const previousDays=(record.meals||[]).map(r=>r.meal_date).sort();
+        if(record.name&&previousDays.length===days.length&&previousDays.every((v,i)=>v===days[i])&&
+            String(record.starts_on||"").slice(11,16)===form.service_start&&String(record.ends_on||"").slice(11,16)===form.service_end){
+            start=String(record.starts_on).replace(" ","T");end=String(record.ends_on).replace(" ","T");
+        }
+        if(start>=end)fail("Giờ kết thúc phục vụ phải sau giờ bắt đầu.");
+        if(!dt(form.registration_starts_on)||!dt(form.deadline)||form.registration_starts_on>=form.deadline)fail("Thời điểm mở đăng ký phải trước hạn đăng ký.");
+        const data=Object.fromEntries(conferenceFields.map(([key])=>[key,form[key]||""]));
+        Object.assign(data,{conference_name:title,organizer:organizerId,venue,starts_on:start,ends_on:end,
+            meals:rows.map(r=>({meal_date:r.meal_date,meal_period:r.meal_period,venue:String(r.meal_venue||"").trim()||venue}))});
+        return data;
+    }
+
+    async function conferenceCreateChoice(opener=content.querySelector("[data-vpt-create-trigger]")){
+        // Open standalone directly. Linking an existing event is an explicit
+        // alternative, never a prerequisite or hidden default.
+        try{await conferenceForm({},opener);}catch(error){status(error.message,true);}
     }
     async function conferenceForm(record = {}, opener) {
         const agencies=record.name&&!record.organizer_label?await api("catalog",{kind:"agency"}):[];
@@ -392,33 +419,31 @@
             const index = meals.children.length + 1;
             const fields = el("div", { class: "vpt-grid vpt-meal-editor", "data-meal": index },
                 field(["meal_date", "Ngày ăn", "date", true], row.meal_date),
-                field(["meal_period", "Bữa ăn", periods], row.meal_period),
-                field(["venue", "Địa điểm phục vụ", "text", true], row.venue),
+                field(["meal_period", "Bữa ăn", periods, true], row.meal_period||"Trưa"),
+                el("details",{class:"vpt-disclosure",open:Boolean(row.venue&&row.venue!==record.venue)},el("summary",{},"Địa điểm riêng của bữa (nếu khác)"),
+                    field(["meal_venue", "Địa điểm riêng", "text"], row.venue&&row.venue!==record.venue?row.venue:"")),
                 button("Xóa bữa", () => { if (meals.children.length > 1) fields.remove(); }));
             meals.append(fields);
         }
-        for (const row of record.meals || [{}]) addMeal(row);
-        const registrationFields = new Set(["registration_starts_on", "deadline"]);
-        const optionalFields = new Set(["message", "notes"]);
-        const renderFields = definitions => el("div", { class: "vpt-grid" }, definitions.map(def => def[0]==="organizer"?organizer.node:
+        for (const row of record.meals?.length?record.meals:[{}]) addMeal(row);
+        const renderFields = keys => el("div", { class: "vpt-grid" }, conferenceFields.filter(def=>keys.includes(def[0])).map(def => def[0]==="organizer"?organizer.node:
             field(def, record[def[0]], agencies.filter(row => row.active || row.name === record.organizer))));
-        modalFrom(opener, record.name ? "Cập nhật phiên đăng ký" : "Tạo phiên đăng ký", [
-            el("h3", {}, "Thông tin hội nghị"),
-            renderFields(conferenceFields.filter(def => !registrationFields.has(def[0]) && !optionalFields.has(def[0]))),
-            el("h3", {}, "Thời gian đăng ký"), renderFields(conferenceFields.filter(def => registrationFields.has(def[0]))),
-            el("h3", {}, "Danh sách bữa ăn"), meals, button("Thêm bữa", () => addMeal()),
+        modalFrom(opener, record.name ? "Cập nhật phiên cơm" : "Tạo phiên cơm độc lập", [
+            !record.name?el("p",{class:"vpt-subtle"},"Không cần tạo sự kiện trước. ",el("a",{class:"vpt-link-button",href:"/su-kien?view=meal-select"},"Gắn sự kiện đã có")):null,
+            renderFields(["conference_name","organizer","venue"]),
+            el("h3", {}, "Bữa ăn và phục vụ"), meals, button("Thêm bữa", () => addMeal()),
+            el("div", {class:"vpt-grid"},field(["service_start","Giờ bắt đầu phục vụ (ngày ăn đầu tiên)","time",true],String(record.starts_on||"").slice(11,16)),
+                field(["service_end","Giờ kết thúc phục vụ (ngày ăn cuối cùng)","time",true],String(record.ends_on||"").slice(11,16))),
+            el("h3", {}, "Thời gian đăng ký"), renderFields(["registration_starts_on","deadline"]),
             picker ? el("details", { class: "vpt-disclosure",open:true }, el("summary", {}, "Chọn khách mời"), picker.node) : null,
             el("details", { class: "vpt-disclosure" }, el("summary", {}, "Thông tin bổ sung"),
-                renderFields(conferenceFields.filter(def => optionalFields.has(def[0])))),
+                renderFields(["description","coordinator","contact","message","notes"])),
         ], async form => {
-            const data = values(form);
-            data.organizer=organizer.values().organizer.id;if(!data.organizer)throw new Error("Vui lòng chọn đơn vị tổ chức trong danh mục.");
-            data.venue = form.querySelector("input[name=venue]").value;
-            data.meals = [...meals.children].map(row => Object.fromEntries(
-                [...row.querySelectorAll("[name]")].map(input => [input.name, input.value])));
+            const rows=[...meals.children].map(row=>Object.fromEntries([...row.querySelectorAll("[name]")].map(input=>[input.name,input.value])));
+            const data=standaloneMealPayload(values(form),rows,organizer.values().organizer.id,record);
             if (picker) { picker.ready(); data.zalo_users = [...picker.picked]; }
             const name = await api("save_conference", { name: record.name, values: data }, true);
-            window.VPTUTQUI?.flash(record.name?"Đã lưu thông tin hội nghị.":"Đã tạo bản nháp hội nghị.");
+            window.VPTUTQUI?.flash(record.name?"Đã lưu phiên cơm.":"Đã tạo bản nháp phiên cơm.");
             location.assign("/xac-nhan-com-hoi-nghi?" + new URLSearchParams({ conference: name }));
         }, "Lưu bản nháp");
     }
@@ -804,9 +829,10 @@
         };
         const sendButton = (mode, label) => modalButton(label, opener => send(mode, label, opener));
         const commands = el("div", { class: "vpt-actions" },
-            menu("Điều hướng", el("a", { href: "/com-hoi-nghi" }, "Danh sách hội nghị"),
+            el("a", {class:"vpt-link-button",href:"/com-hoi-nghi"}, "← Quay lại"),
+            menu("Điều hướng",
                 el("a", { href: "/com-hoi-nghi?view=service" }, "Tổng hợp phục vụ")),
-            canEditStructure && draft ? modalButton("Sửa hội nghị", opener => conferenceForm(conf, opener)) : null,
+            canEditStructure && draft ? modalButton("Sửa phiên cơm", opener => conferenceForm(conf, opener)) : null,
             office && draft ? button("Mở đăng ký", () => transition("open"), { class: "vpt-primary" }) : null,
             canEditStructure && canInvite ? menu("Quản lý khách mời", modalButton("Thêm khách mời", opener => chooseGuests(conf, refresh, opener)),
                 upload("invite", refresh, name), excel("Mẫu danh sách mời", "invite_template")) : null,
@@ -916,11 +942,11 @@
             ? conf.closure.summary.meals : conf.summary.meals;
         replaceConferenceSections(content, el("h2", {}, "Quản lý đăng ký"), commands, tally,
         table(["Ngày ăn", "Bữa ăn", "Địa điểm", closed || conf.status === "Hoàn thành" ? "Số suất đã chốt" : "Số suất dự kiến",
-            "Tiến độ phục vụ",...(canReadOffice?["Báo cáo Excel"]:[])], serviceMeals.map(row => [
+            "Tiến độ phục vụ"], serviceMeals.map(row => [
             date(row.meal_date), row.meal_period, row.venue, row.quantity,
             closed || conf.status === "Hoàn thành" ? conf.service[row.name]?.status || "Chờ phục vụ" : "—",
-            ...(canReadOffice?[row.name?el("div",{class:"vpt-actions"},excel("Xuất tổng hợp","official_summary",name,{meal_id:row.name}),excel("Xuất chi tiết","official_detail",name,{meal_id:row.name})):"—"]:[]),
         ])),
+        canReadOffice && serviceMeals.some(row=>row.name) ? el("section",{class:"vpt-report-export","aria-label":"Xuất báo cáo"},el("h3",{},"Xuất báo cáo"),serviceMeals.filter(row=>row.name).map(row=>el("div",{class:"vpt-report-export-row"},el("strong",{},mealLabel(row)),el("div",{class:"vpt-actions"},excel("Xuất tổng hợp","official_summary",name,{meal_id:row.name}),excel("Xuất chi tiết","official_detail",name,{meal_id:row.name}))))) : null,
         el("h2", {}, "Khách mời"), el("div", { class: "vpt-filters" }, search, response, meal, office ? delivery : null),org.node,
         office && sending ? selectedCount : null, invites,
         canReadOffice ? el("div", { class: "vpt-actions" },

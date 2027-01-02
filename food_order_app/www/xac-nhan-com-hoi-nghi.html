@@ -9,6 +9,7 @@
 <div class="vpt-shell vpt-conference">
 {% include "templates/includes/vptutq_header.html" %}
 <main class="vpt-wrap vpt-main">
+  <a class="vpt-link-button vpt-back-home" href="/trang-chu">← Quay lại trang chủ</a>
   <p id="vpt-status" role="status" aria-live="polite">Đang mở thông tin hội nghị…</p>
   <section id="vpt-guest" data-conference="{{ (conference or '') | e }}"
            data-auth-url="{{ auth_url | e }}" data-demo="{{ 1 if local_demo else 0 }}"
@@ -23,6 +24,6 @@
 <script defer src="/assets/food_order_app/js/vptutq_timeline.js?v=1"></script>
 <script defer src="/assets/food_order_app/js/vptutq_ui.js?v=2"></script>
 <script defer src="/assets/food_order_app/js/vptutq_org_selector.js?v=3"></script>
-<script defer src="/assets/food_order_app/js/conference.js?v=21"></script>
+<script defer src="/assets/food_order_app/js/conference.js?v=23"></script>
 {% endblock %}
 {% block footer %}{% endblock %}

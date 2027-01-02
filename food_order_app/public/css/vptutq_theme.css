@@ -389,3 +389,16 @@ body:not(:has(.vpt-vote-layout)) .vote-btn.vote-btn-secondary:not(:disabled):not
 .vpt-shell:is(.vpt-events,.vpt-conference,.vpt-home,.vpt-profile-shell) .vpt-main :is(button,a.vpt-link-button,a.vpt-primary) {
     font-weight:500;
 }
+
+/* Official export panel and ordinary same-origin Home/back navigation. */
+.vpt-shell .vpt-brand .vpt-brand-home { color:inherit;text-decoration:none;cursor:pointer;min-width:0; }
+.vpt-shell .vpt-brand .vpt-brand-home:focus-visible { outline:2px solid #fff7df;outline-offset:4px;border-radius:5px; }
+.vpt-shell .vpt-brand .vpt-brand-home:hover .vpt-brand-heading { text-decoration:underline;text-underline-offset:3px; }
+.vpt-shell .vpt-back-home { display:inline-flex;align-items:center;margin:8px 0;text-decoration:none; }
+.vpt-shell .vpt-report-export { border:1px solid #cddad3;background:#fff;border-radius:8px;padding:14px;margin:14px 0;min-width:0; }
+.vpt-shell .vpt-report-export h3 { font-size:16px;margin:0 0 10px;color:#23463c; }
+.vpt-shell .vpt-report-export-row { display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding:8px 0;min-width:0; }
+.vpt-shell .vpt-report-export-row + .vpt-report-export-row { border-top:1px solid #e6ece8; }
+.vpt-shell .vpt-report-export-row > strong { flex:1 1 110px;overflow-wrap:anywhere;min-width:0; }
+.vpt-shell .vpt-report-export :is(.ev-actions,.vpt-actions) { flex-wrap:wrap;margin:0; }
+@media(max-width:550px){.vpt-shell .vpt-report-export{padding:10px}.vpt-shell .vpt-report-export-row{align-items:start;justify-content:start}.vpt-shell .vpt-report-export-row > strong{flex-basis:100%;}}

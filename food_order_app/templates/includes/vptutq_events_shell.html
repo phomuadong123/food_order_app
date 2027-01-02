@@ -7,7 +7,7 @@
   {% include "templates/includes/vptutq_header.html" %}
   <div class="vpt-wrap">
     <nav class="vpt-tabs ev-nav" aria-label="Nghiệp vụ">
-      <a href="/trang-chu">Trang chủ</a>
+      <a href="/trang-chu" class="vpt-back-home">← Quay lại trang chủ</a>
       {% if event_admin %}
       <a href="/su-kien"{% if page_key == 'events' %} aria-current="page"{% endif %}>Sự kiện</a>
       <a href="/khach-moi"{% if page_key == 'directory' %} aria-current="page"{% endif %}>Khách mời</a>
@@ -34,9 +34,9 @@
 <script defer src="/assets/food_order_app/js/vptutq_timeline.js?v=1"></script>
 <script defer src="/assets/food_order_app/js/vptutq_ui.js?v=2"></script>
 <script defer src="/assets/food_order_app/js/vptutq_org_selector.js?v=3"></script>
-<script defer src="/assets/food_order_app/js/vptutq_events_base.js?v=12"></script>
+<script defer src="/assets/food_order_app/js/vptutq_events_base.js?v=13"></script>
 <script defer src="/assets/food_order_app/js/vptutq_events_notice_history.js?v=7"></script>
-<script defer src="/assets/food_order_app/js/vptutq_events_meals.js?v=9"></script>
-<script defer src="/assets/food_order_app/js/vptutq_events_admin.js?v=13"></script>
-<script defer src="/assets/food_order_app/js/vptutq_events_reports.js?v=7"></script>
+<script defer src="/assets/food_order_app/js/vptutq_events_meals.js?v=10"></script>
+<script defer src="/assets/food_order_app/js/vptutq_events_admin.js?v=14"></script>
+<script defer src="/assets/food_order_app/js/vptutq_events_reports.js?v=8"></script>
 {% if page_key == 'catalog' %}<script defer src="/assets/food_order_app/js/vptutq_catalog_admin.js?v=3"></script>{% endif %}

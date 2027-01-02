@@ -5,7 +5,7 @@ from io import BytesIO
 from math import ceil
 from openpyxl import Workbook
 from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
-from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+from openpyxl.styles import Alignment, Border, Font, Side
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.page import PageMargins
 
@@ -97,7 +97,7 @@ def _cell(sheet,r,c,v,*,bold=False,italic=False,center=False,border=False,fmt=No
     cell=sheet.cell(r,c,safe(v))
     if isinstance(v,str):cell.data_type="s" # untrusted text cannot be a formula
     cell.font=Font(name=FONT,size=14,bold=bold,italic=italic,color="000000")
-    cell.alignment=Alignment(horizontal="center" if center else "left",vertical="center",wrap_text=True)
+    cell.alignment=Alignment(horizontal="center" if center else "left",wrap_text=True)
     if border:
         edge=Side(style="thin",color="000000");cell.border=Border(left=edge,right=edge,top=edge,bottom=edge)
     if fmt and v is not None:cell.number_format=fmt
@@ -110,12 +110,13 @@ def _merge(sheet,r,a,b,v,**kw):
 def _detail_height(values):
     lines=max(1,max(sum(max(1,ceil(len(line)/max(4,width-2))) for line in str(v or "").splitlines()or [""])
                     for v,width in zip(values,WIDTHS)))
-    return min(409,max(18,18*lines+4))
+    return None if lines==1 else min(409,15.75*lines+3)
 
 def _detail_row(sheet,r,values,*,header=False):
     need(len(values)==7)
     for i,v in enumerate(values,1):
-        _cell(sheet,r,i,v,bold=header,center=header or i in (1,4,5,6),border=True)
+        cell=_cell(sheet,r,i,v,bold=header,center=header or i in (1,4,5,6,7),border=True)
+        cell.alignment=Alignment(horizontal="center" if header or i in (1,4,5,6,7) else "left",vertical="center" if header else ("top" if i==3 else None),wrap_text=header or i in (2,3,5,6,7))
     sheet.row_dimensions[r].height=59.25 if header else _detail_height(values)
 
 def _summary_row(sheet,r,label,values,*,header=False,total=False):
@@ -137,23 +138,24 @@ def _subtitle(kind,meta):
     location=meta.get("venue")or ""
     return " · ".join(x for x in (when,location)if x)
 
-def _metadata(sheet,kind,variant,meta):
+def _title(sheet,kind,variant,meta):
     title=("TỔNG HỢP XÁC NHẬN THAM DỰ" if variant=="summary"else "DANH SÁCH XÁC NHẬN THAM DỰ") if kind=="event"else ("TỔNG HỢP ĐĂNG KÝ CƠM HỘI NGHỊ" if variant=="summary"else "DANH SÁCH ĐĂNG KÝ CƠM HỘI NGHỊ")
     name=meta.get("title");need(type(name)is str and name)
     for r,x,italic,height in ((1,title,False,17.25),(2,name,False,17.25),(3,_subtitle(kind,meta),True,18)):
         _merge(sheet,r,1,6,x,bold=True,italic=italic,center=True)
         sheet.row_dimensions[r].height=height if len(x)<=115 else max(height,18*ceil(len(x)/115))
-    # Metadata appears as independent typed Excel cells as well as the
-    # customer-style merged title/subtitle. Do not invent standalone meal times.
+
+def _metadata(sheet,kind,meta,row):
+    # Typed source metadata remains available below the original customer layout.
     if kind=="event":
-        _merge(sheet,4,1,2,"Bắt đầu",bold=True);_cell(sheet,4,3,temporal(meta.get("start")),fmt=TITLE_FMT,center=True)
-        _merge(sheet,4,4,5,"Kết thúc",bold=True);_merge(sheet,4,6,7,temporal(meta.get("end")),fmt=TITLE_FMT,center=True)
+        _merge(sheet,row,1,2,"Bắt đầu",bold=True);_cell(sheet,row,3,temporal(meta.get("start")),fmt=TITLE_FMT,center=True)
+        _merge(sheet,row,4,5,"Kết thúc",bold=True);_merge(sheet,row,6,7,temporal(meta.get("end")),fmt=TITLE_FMT,center=True)
     else:
-        _merge(sheet,4,1,2,"Ngày ăn",bold=True);_cell(sheet,4,3,temporal(meta.get("meal_date"),only_date=True),fmt=DATE_FMT,center=True)
-        _merge(sheet,4,4,5,"Bữa ăn",bold=True);_merge(sheet,4,6,7,meta.get("meal_period")or "",center=True)
-    _merge(sheet,5,1,2,"Địa điểm" if kind=="event"else "Địa điểm ăn",bold=True);_merge(sheet,5,3,7,meta.get("venue")or "")
-    _merge(sheet,6,1,2,"Đơn vị tổ chức",bold=True);_merge(sheet,6,3,7,meta.get("organizer")or "")
-    row=7
+        _merge(sheet,row,1,2,"Ngày ăn",bold=True);_cell(sheet,row,3,temporal(meta.get("meal_date"),only_date=True),fmt=DATE_FMT,center=True)
+        _merge(sheet,row,4,5,"Bữa ăn",bold=True);_merge(sheet,row,6,7,meta.get("meal_period")or "",center=True)
+    row+=1
+    _merge(sheet,row,1,2,"Địa điểm" if kind=="event"else "Địa điểm ăn",bold=True);_merge(sheet,row,3,7,meta.get("venue")or "");row+=1
+    _merge(sheet,row,1,2,"Đơn vị tổ chức",bold=True);_merge(sheet,row,3,7,meta.get("organizer")or "");row+=1
     if kind=="meal":
         _merge(sheet,row,1,2,"Giờ bữa ăn",bold=True);_cell(sheet,row,3,temporal(meta.get("start")),fmt=TITLE_FMT,center=True)
         _merge(sheet,row,4,5,"Kết thúc bữa",bold=True);_merge(sheet,row,6,7,temporal(meta.get("end")),fmt=TITLE_FMT,center=True);row+=1
@@ -161,6 +163,22 @@ def _metadata(sheet,kind,variant,meta):
         _merge(sheet,row,1,2,"Bắt đầu hội nghị",bold=True);_cell(sheet,row,3,temporal(meta.get("conference_start")),fmt=TITLE_FMT,center=True)
         _merge(sheet,row,4,5,"Kết thúc hội nghị",bold=True);_merge(sheet,row,6,7,temporal(meta.get("conference_end")),fmt=TITLE_FMT,center=True);row+=1
     return row
+
+
+def _compact_groups(sheet,kind,groups,states,labels):
+    # Customer template B:C / D:E, three status lines per pair at rows 4–6.
+    # Counts are actual integers; the reconciliation below retains every status.
+    primary=3 if kind=="event" else 3
+    row=4
+    for offset in range(0,len(groups),2):
+        for j,(label,_,count) in enumerate(groups[offset:offset+2]):
+            col=2+j*2
+            for k in range(primary):
+                cell=_cell(sheet,row+k,col,f"{label} {labels[k]} có:")
+                cell.alignment=Alignment(horizontal="left",wrap_text=True)
+                _cell(sheet,row+k,col+1,count.get(states[k],0),center=True)
+        row+=primary
+    return max(7,row)+1
 
 def build(kind,variant,meta,rows):
     need(kind in ("event","meal")and variant in ("summary","detail")and type(meta)is dict)
@@ -170,7 +188,36 @@ def build(kind,variant,meta,rows):
     state_display=dict(zip(states,labels))
     book=Workbook();sheet=book.active;sheet.title="Tổng hợp"if variant=="summary"else("Xác nhận"if kind=="event"else"Đăng ký cơm")
     for i,width in enumerate(WIDTHS,1):sheet.column_dimensions[get_column_letter(i)].width=width
-    row=_metadata(sheet,kind,variant,meta)
+    sheet.sheet_format.defaultRowHeight=15.75
+    sheet.sheet_format.defaultColWidth=12.63
+    _title(sheet,kind,variant,meta)
+    row=_compact_groups(sheet,kind,original_groups,states,labels)
+    if variant=="detail":
+        heads=["STT","Họ tên","Chức vụ/đơn vị","Ban Chỉ đạo" if kind=="event" else "Vai trò","Tham dự/Vắng/Đi thay" if kind=="event"else"Đăng ký cơm","Lý do","Ghi chú"]
+        _detail_row(sheet,row,heads,header=True);row+=1
+        for section,(label,members,_) in enumerate(groups):
+            # First section naturally follows the first summary group, like the original.
+            # When overlapping groups are partitioned, identify the first section explicitly.
+            if section or overlap or (original_groups and label!=original_groups[0][0]):
+                if section:
+                    for _ in range(6):
+                        for col in range(1,8):_cell(sheet,row,col,None,border=True,center=col in (1,4,5,6,7))
+                        row+=1
+                for col in range(1,8):_cell(sheet,row,col,str(section+1)+"." if col==1 else label if col==2 else None,bold=col in (1,2),center=col in (1,4,5,6,7),border=True)
+                sheet.row_dimensions[row].height=_detail_height([None,label,None,None,None,None,None]);row+=1
+            for i,p in enumerate(members,1):
+                orgs=list(dict.fromkeys(v for v in [p.get("position"),p.get("organization"),p.get("unit"),p.get("department")] if v))
+                notes=[]
+                if kind=="event" and p["state"]=="Substitute":
+                    substitute=[v for v in (p.get("substitute_name"),p.get("substitute_organization"))if v]
+                    if substitute:notes.append("Dự thay: "+" - ".join(substitute))
+                if p.get("recorded_name_if_different"):notes.append("Tên khi mời: "+p["recorded_name_if_different"])
+                if p.get("note"):notes.append(p["note"])
+                vals=[i,p.get("display_name")or "", " / ".join(orgs),p.get("business_role")or "",state_display[p["state"]],p.get("reason")or "","; ".join(notes)]
+                _detail_row(sheet,row,vals);row+=1
+        if not groups:_merge(sheet,row,1,7,"Không có khách mời trong phạm vi báo cáo.");row+=1
+        row+=2
+    _merge(sheet,row,1,7,"TỔNG HỢP VÀ ĐỐI SOÁT",bold=True,center=True);row+=1
     _summary_row(sheet,row,"Nhóm khách mời",["Tổng số",*labels],header=True);row+=1
     for label,members,c in original_groups:
         _summary_row(sheet,row,label,[len(members),*[c.get(st,0)for st in states]]);row+=1
@@ -183,28 +230,10 @@ def build(kind,variant,meta,rows):
         _cell(sheet,row,3,closed,center=True);_merge(sheet,row,4,7,"Theo danh sách chốt native, không đồng nhất với phục vụ thực tế.");row+=1
         if meta.get("start")is None:_merge(sheet,row,1,7,"Bữa độc lập chưa có giờ bữa cụ thể trong dữ liệu native; ngày và bữa được giữ đúng.",italic=True);row+=1
     _merge(sheet,row,1,7,"Phản hồi/đăng ký không phải điểm danh hay phục vụ thực tế. Cột Lý do, Vai trò, Ghi chú không có dữ liệu thì để trống.",italic=True);sheet.row_dimensions[row].height=32;row+=1
-    if variant=="detail":
-        heads=["STT","Họ tên","Chức vụ / Đơn vị","Ban Chỉ đạo / Vai trò","Xác nhận"if kind=="event"else"Đăng ký cơm","Lý do","Ghi chú"]
-        for label,members,_ in groups:
-            row+=1;_merge(sheet,row,1,7,label,bold=True);sheet.row_dimensions[row].height=25;row+=1
-            _detail_row(sheet,row,heads,header=True);row+=1
-            for i,p in enumerate(members,1):
-                orgs=list(dict.fromkeys(v for v in [p.get("position"),p.get("organization"),p.get("unit"),p.get("department")] if v))
-                notes=[]
-                if kind=="event" and p["state"]=="Substitute":
-                    substitute=[v for v in (p.get("substitute_name"),p.get("substitute_organization"))if v]
-                    if substitute:notes.append("Dự thay: "+" - ".join(substitute))
-                if p.get("recorded_name_if_different"):notes.append("Tên khi mời: "+p["recorded_name_if_different"])
-                if p.get("note"):notes.append(p["note"])
-                vals=[i,p.get("display_name")or "", " / ".join(orgs),p.get("business_role")or "",state_display[p["state"]],p.get("reason")or "","; ".join(notes)]
-                _detail_row(sheet,row,vals);row+=1
-        if not groups:_merge(sheet,row,1,7,"Không có khách mời trong phạm vi báo cáo.")
-    sheet.sheet_view.showGridLines=False
-    sheet.freeze_panes="A4"
-    sheet.print_options.horizontalCentered=True
-    sheet.page_setup.orientation="landscape";sheet.page_setup.paperSize=sheet.PAPERSIZE_A4
-    sheet.sheet_properties.pageSetUpPr.fitToPage=True;sheet.page_setup.fitToWidth=1;sheet.page_setup.fitToHeight=0
+    row+=1
+    _metadata(sheet,kind,meta,row)
+    # Original workbook is not frozen, forced landscape, or footer-numbered.
+    # Limit the print area to actual output, never trailing blank template cells.
     sheet.page_margins=PageMargins(left=.75,right=.75,top=1,bottom=1,header=.5,footer=.5)
-    sheet.print_title_rows="1:3";sheet.print_area=f"A1:G{sheet.max_row}"
-    sheet.oddFooter.center.text="Trang &P / &N"
+    sheet.print_area=f"A1:G{sheet.max_row}"
     out=BytesIO();book.save(out);return out.getvalue()
