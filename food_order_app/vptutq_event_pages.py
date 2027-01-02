@@ -50,6 +50,10 @@ def get_page_context(context, page):
     context.brand = brand()
     context.page_key = page
     context.event_admin = role == "Admin"
+    # Nonsecret UI hint only; save-time validation remains native and exact.
+    from food_order_app.vptutq_events.government_active_event_policy import MODE
+    context.event_oa_invitation_files = bool(page == "events" and context.event_admin and
+        getattr(frappe, "conf", {}).get("vptutq_event_notice_transport") == MODE)
     context.event_kitchen = role == "Quản trị bếp"
     from food_order_app import person_names
     context.person = person_names.greeting(user)

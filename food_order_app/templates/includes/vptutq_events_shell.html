@@ -24,7 +24,7 @@
       {% endif %}
     </nav>
   </div>
-  <main class="vpt-wrap vpt-main" id="vpt-event-app" data-page="{{ page_key | e }}" data-admin="{{ 1 if event_admin else 0 }}" data-kitchen="{{ 1 if event_kitchen else 0 }}" data-dashboard-csrf="{{ event_dashboard_csrf | e }}" data-frappe-csrf="{{ event_frappe_csrf | e }}">
+  <main class="vpt-wrap vpt-main" id="vpt-event-app" data-page="{{ page_key | e }}" data-admin="{{ 1 if event_admin else 0 }}" data-kitchen="{{ 1 if event_kitchen else 0 }}" data-oa-invitation-files="{{ 1 if event_oa_invitation_files else 0 }}" data-dashboard-csrf="{{ event_dashboard_csrf | e }}" data-frappe-csrf="{{ event_frappe_csrf | e }}">
     <p class="ev-status" id="vpt-event-status" role="status" aria-live="polite">Đang tải thông tin…</p>
     <section id="vpt-event-content" aria-live="off" tabindex="-1"></section>
     <dialog id="vpt-event-dialog" aria-labelledby="vpt-event-dialog-title"></dialog>
@@ -34,9 +34,9 @@
 <script defer src="/assets/food_order_app/js/vptutq_timeline.js?v=1"></script>
 <script defer src="/assets/food_order_app/js/vptutq_ui.js?v=2"></script>
 <script defer src="/assets/food_order_app/js/vptutq_org_selector.js?v=3"></script>
-<script defer src="/assets/food_order_app/js/vptutq_events_base.js?v=9"></script>
-<script defer src="/assets/food_order_app/js/vptutq_events_notice_history.js?v=6"></script>
+<script defer src="/assets/food_order_app/js/vptutq_events_base.js?v=10"></script>
+<script defer src="/assets/food_order_app/js/vptutq_events_notice_history.js?v=7"></script>
 <script defer src="/assets/food_order_app/js/vptutq_events_meals.js?v=7"></script>
-<script defer src="/assets/food_order_app/js/vptutq_events_admin.js?v=10"></script>
+<script defer src="/assets/food_order_app/js/vptutq_events_admin.js?v=11"></script>
 <script defer src="/assets/food_order_app/js/vptutq_events_reports.js?v=5"></script>
 {% if page_key == 'catalog' %}<script defer src="/assets/food_order_app/js/vptutq_catalog_admin.js?v=3"></script>{% endif %}

@@ -462,7 +462,15 @@
             chosenSummary.textContent=selected.size+" khách mời đã chọn";
             mealEditor?.refresh();
             reviewStatus.textContent=selected.size+" khách mời · "+recipients.size+" người nhận · "+Object.values(checks).filter(c=>c.checked).length+" mốc thông báo"+(accompany?.checked?" · "+(mealEditor?.count()||0)+" bữa cơm":"");
-            attachmentHint.hidden=!(recipients.size>0&&["creation","before_24h","before_1h"].some(k=>checks[k].checked)&&!file.files?.length&&!(editing&&existing.has_attachment&&attachmentAction.value==="keep"));attachmentHint.textContent="Nếu lịch có mốc gửi giấy mời hợp lệ thì cần đính kèm tệp. Hệ thống kiểm tra mốc thực tế trước khi lưu.";
+            const possibleInvitation=recipients.size>0&&["creation","before_24h","before_1h"].some(k=>checks[k].checked);
+            const oaInvitation=U.app.dataset.oaInvitationFiles==="1"&&possibleInvitation;
+            // Advisory picker only: the server checks the actual planned
+            // Invitation, exact file bytes and stored private attachment.
+            if(oaInvitation)file.setAttribute("accept",".pdf,.doc,.docx,.csv");
+            else file.removeAttribute("accept");
+            const missing=possibleInvitation&&!file.files?.length&&!(editing&&existing.has_attachment&&attachmentAction.value==="keep");
+            attachmentHint.hidden=!(oaInvitation||missing);
+            attachmentHint.textContent=oaInvitation?"Zalo OA hỗ trợ giấy mời PDF, DOC, DOCX hoặc CSV đúng định dạng, tối đa 5 MB. Nếu là PowerPoint (PPTX), xuất PDF rồi chọn lại. Hệ thống kiểm tra tệp và mốc gửi trước khi lưu.":"Nếu lịch có mốc gửi giấy mời hợp lệ thì cần đính kèm tệp. Hệ thống kiểm tra mốc thực tế trước khi lưu.";
         }
         async function chooseRecipients(){
             try{U.requireSelectionReady(pickerUI.busy);}catch(e){U.localStatus(formErrors,e.message,true);return;}

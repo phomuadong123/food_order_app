@@ -163,6 +163,35 @@ def _file_digest(file):
     return [file[0],sha256(file[1]).hexdigest()] if file else None
 
 
+
+OA_INVITATION_FILE_ERROR = 'Tệp giấy mời gửi Zalo OA phải đúng định dạng PDF, DOC, DOCX hoặc CSV, tối đa 5 MB. Tệp PowerPoint (PPTX) cần xuất PDF rồi chọn lại.'
+OA_EXISTING_INVITATION_FILE_ERROR = 'Tệp giấy mời hiện có không thể đối soát. Vui lòng chọn lại tệp PDF, DOC, DOCX hoặc CSV đúng định dạng, tối đa 5 MB.'
+
+
+def _ordinary_active_invitation_file_required(plans):
+    # Scope only ordinary Gov active invitations that actually have a planned
+    # send. Legacy/private-only attachments and past milestones retain behavior.
+    from .government_active_event_policy import MODE
+    return (getattr(frappe, "conf", {}).get("vptutq_event_notice_transport") == MODE
+            and any(plan["purpose"] == "Invitation" and plan["state"] == "Planned" for plan in plans))
+
+
+def _check_ordinary_active_invitation_file(plans, file=None, *, existing_event=None):
+    if not _ordinary_active_invitation_file_required(plans):
+        return
+    from . import government_reply_contract as g
+    if existing_event is not None:
+        # Reuse exact native private owner/attachment lock and digest/size
+        # readback; never accept an arbitrary File ID or alternate path.
+        from . import event_notifications as n
+        try:
+            file = n._file(existing_event)
+        except (n.Hold, frappe.DoesNotExistError, OSError):
+            a.fail(OA_EXISTING_INVITATION_FILE_ERROR)
+    if type(file) is not tuple or len(file) != 2 or not g.valid_file(*file):
+        a.fail(OA_INVITATION_FILE_ERROR)
+
+
 def _attach(doc,file):
     if not file:
         return
@@ -259,6 +288,7 @@ def _create_event_body(user,body,file):
                        meta["starts_on"],meta["ends_on"],created_on=now,response_deadline=response_deadline)
     if any(row["purpose"]=="Invitation" for row in preflight) and not file:
         a.fail("Cần đính kèm tệp giấy mời khi cấu hình gửi giấy mời.")
+    _check_ordinary_active_invitation_file(preflight,file)
     prepared=meal_service.prepare_specs(meal_specs,{**meta,"organizer_agency":organizer_link},list(guests)) if meal_specs else None
     doc=a.insert(a.EVENT,{**meta,**({"organizer_agency":organizer_link} if organizer_link else {}),"event_code":"SK-"+uuid4().hex[:16].upper(),
         "creator_zalo":user.name,"response_deadline":response_deadline,
@@ -292,6 +322,8 @@ def _create_event_body(user,body,file):
     # File is the final mutation after all meal/native rows and audit/readback
     # checks. All DB rows and the private File use Frappe's same POST transaction.
     _attach(doc,file)
+    if file:
+        _check_ordinary_active_invitation_file(preflight,existing_event=doc)
     return result
 
 
@@ -616,6 +648,7 @@ def update_event():
     has_file=bool(file) if attachment_action=="replace" else bool(doc.invitation_file and attachment_action=="keep")
     if any(plan["purpose"]=="Invitation" and plan["state"]=="Planned" for plan in planned) and not has_file:
         a.fail("Cần đính kèm tệp giấy mời cho lịch gửi giấy mời đã chọn.")
+    _check_ordinary_active_invitation_file(planned,file,existing_event=doc if attachment_action=="keep" else None)
     before_meta={key:str(doc.get(key) or "") if key in ("starts_on","ends_on") else doc.get(key) or "" for key in d.EVENT_FIELDS}
     before={"metadata":before_meta,"response_deadline":str(doc.response_deadline),"milestones":json.loads(doc.milestones or "{}"),
         "guest_count":len(active),"notified_count":sum(bool(row.notify_selected) for row in active.values())}
@@ -670,6 +703,7 @@ def update_event():
     doc.save(ignore_permissions=True)
     if attachment_action=="replace":
         _attach(doc,file)
+        _check_ordinary_active_invitation_file(planned,existing_event=doc)
     after={"metadata":meta,"response_deadline":deadline,"milestones":flags,"guest_count":len(guests),"notified_count":len(notify)}
     _audit(doc.name,user,"Cập nhật sự kiện trước giờ bắt đầu",{"before":before,"after":after,
         "withdrawn":[person_names.snapshot(active[key])["display_name"] for key in removed],
